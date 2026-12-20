@@ -381,15 +381,15 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-2xl">
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Account Age</p>
-                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.account_age || 'Established'}</p>
+                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.account_age || 'Not provided by supplier'}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Audience / Followers</p>
-                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.followers_count || 'Standard'}</p>
+                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.followers_count || 'Not provided by supplier'}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Verification</p>
-                  <p className="text-xs font-bold text-slate-900 capitalize">{detailsModalProduct.verification_status || 'Standard'}</p>
+                  <p className="text-xs font-bold text-slate-900 capitalize">{detailsModalProduct.verification_status || 'Not provided by supplier'}</p>
                 </div>
               </div>
 
