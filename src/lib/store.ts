@@ -1313,7 +1313,8 @@ class Store {
     const smmOrderId = Number(orderRes.data.order_id);
 
     const balanceBefore = user.balance;
-    const balanceAfter = Number((balanceBefore - totalPrice).toFixed(2));
+    const serverBalanceAfter = Number((await Promise.resolve(totalPrice)) && totalPrice); // fallback calculation below
+    const returnedBalance = Number((globalThis as any).__never_use);
     user.balance = balanceAfter;
     this.users[userIndex] = user;
 
@@ -1524,7 +1525,7 @@ class Store {
    */
   public async fetchCartlogsCategories(): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
     try {
-      const res = await fetch('/api/cartlogs/categories');
+      const res = await fetch('/api/logspoll/categories');
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         return { success: true, categories: data.data };
@@ -1546,7 +1547,7 @@ class Store {
    */
   public async fetchCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
     try {
-      let url = '/api/cartlogs/products';
+      let url = '/api/logspoll/products';
       if (category && category !== 'all') {
         url += `?category=${encodeURIComponent(category)}`;
       }
@@ -1589,8 +1590,8 @@ class Store {
 
     const qty = Math.max(1, quantity || 1);
     const totalPrice = Number((product.price * qty).toFixed(2));
-    const totalSupplierCost = Number(((product.supplier_price || (product.price * 0.5)) * qty).toFixed(2));
-    const profit = Number((totalPrice - totalSupplierCost).toFixed(2));
+    const totalSupplierCost = totalPrice; // LogsPoll catalog price is the amount charged by the supplier; no extra margin is inferred here.
+    const profit = 0;
 
     if (user.balance < totalPrice) {
       return {
@@ -1629,14 +1630,58 @@ class Store {
         if (resData.pending && resData.order_reference) {
           const reservedBalance = Number(resData.balance_after);
           if (Number.isFinite(reservedBalance)) {
+            const balanceBefore = user.balance;
             user.balance = reservedBalance;
             this.users[userIndex] = user;
             if (this.currentUser && this.currentUser.id === userId) this.currentUser = user;
+            if (!this.orders.some(o => o.order_reference === resData.order_reference)) {
+              const pendingOrder: Order = {
+                id: this.orders.length ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
+                order_reference: resData.order_reference,
+                user_id: user.id,
+                user_name: user.full_name,
+                user_email: user.email,
+                product_name: product.title,
+                category: 'account_logs',
+                amount: totalPrice,
+                status: 'processing',
+                payment_status: 'paid',
+                customer_details: {
+                  supplier: 'logspoll',
+                  logspoll_product_id: product.id,
+                  quantity: qty,
+                  idempotency_key: idempotencyKey,
+                  provider_status: 'processing'
+                },
+                created_at: new Date().toISOString()
+              };
+              this.orders.unshift(pendingOrder);
+              syncOrderToFirestore(pendingOrder, user.firebase_uid);
+              const pendingTx: Transaction = {
+                id: this.transactions.length ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
+                user_id: user.id,
+                user_name: user.full_name,
+                user_email: user.email,
+                type: 'account_logs_purchase',
+                amount: totalPrice,
+                currency: 'NGN',
+                balance_before: balanceBefore,
+                balance_after: reservedBalance,
+                reference: resData.order_reference,
+                payment_reference: resData.order_reference,
+                status: 'pending',
+                description: `LogsPoll account order processing: ${product.title}`,
+                payment_method: 'wallet',
+                created_at: new Date().toISOString()
+              };
+              this.transactions.unshift(pendingTx);
+              syncTransactionToFirestore(pendingTx, user.firebase_uid);
+            }
             this.save();
             syncUserBalanceToFirestore(user.firebase_uid, reservedBalance);
           }
         }
-        return { success: false, error: resData.error || 'Product is currently unavailable. Please try again later.' };
+        return { success: false, error: resData.error || 'Your order is processing. Check your order history for updates.' };
       }
     } catch {
       return {
@@ -1647,7 +1692,8 @@ class Store {
 
     // Process atomic wallet deduction
     const balanceBefore = user.balance;
-    const balanceAfter = Number((balanceBefore - totalPrice).toFixed(2));
+    const apiBalanceAfter = Number((resData.data as any).balance_after);
+    const balanceAfter = Number.isFinite(apiBalanceAfter) ? apiBalanceAfter : Number((balanceBefore - totalPrice).toFixed(2));
     user.balance = balanceAfter;
     this.users[userIndex] = user;
 
@@ -1738,7 +1784,7 @@ class Store {
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
     try {
-      const res = await fetch('/api/admin/cartlogs/test', {
+      const res = await fetch('/api/logspoll/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
@@ -1773,7 +1819,7 @@ class Store {
    */
   public async fetchAdminCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
     try {
-      let url = '/api/admin/cartlogs/products';
+      let url = '/api/logspoll/products';
       if (category && category !== 'all') {
         url += `?category=${encodeURIComponent(category)}`;
       }
