@@ -1576,7 +1576,7 @@ class Store {
     _userId: number,
     _product: CartlogsProduct,
     _quantity: number = 1
-  ): Promise<{ success: false; error: string }> {
+  ): Promise<{ success: boolean; error?: string; order?: Order }> {
     // Fail closed: never deduct from the browser/local wallet or create a paid order.
     // Re-enable only after an authoritative atomic wallet reservation/refund ledger exists.
     return {
