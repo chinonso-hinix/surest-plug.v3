@@ -131,7 +131,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     'products': 'Products Catalog',
     'orders': 'Orders Management',
     'followspanel': 'FollowSPanel SMM',
-    'cartlogs': 'Cartlogs Logs',
+    'cartlogs': 'LogsPoll Accounts & Logs',
     'numbers': 'International Numbers',
     'reseller': 'Reseller API & Margins',
     'deposits': 'Deposit Approvals',
@@ -823,7 +823,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   className="p-4 rounded-2xl bg-slate-800 hover:bg-slate-750 text-left border border-slate-700/60 transition-all cursor-pointer"
                 >
                   <span className="text-2xl block mb-2">🔐</span>
-                  <div className="font-bold text-sm text-white">Cartlogs Logs</div>
+                  <div className="font-bold text-sm text-white">LogsPoll Accounts & Logs</div>
                   <div className="text-xs text-cyan-400">Accounts & Inventory</div>
                 </button>
 
