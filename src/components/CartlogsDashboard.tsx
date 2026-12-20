@@ -1,11 +1,11 @@
 /**
- * Surest Plug - Admin Cartlogs Dashboard Component
+ * Surest Plug - Admin LogsPoll Accounts & Logs Dashboard Component
  * 
- * Provider: Cartlogs API (https://logspoll.com/api/v1)
+ * Provider: LogsPoll API (https://logspoll.com/api/v1)
  * 
  * Features:
  * - Real-time connection testing & latency benchmark
- * - Cartlogs products synchronization & category inspection
+ * - LogsPoll product synchronization & category inspection
  * - International OTP capabilities verification
  * - Supplier cost vs Selling price profit margin analysis
  * - Secure credentials inspector for administrator oversight
@@ -48,7 +48,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
 
   useBodyScrollLock(Boolean(selectedOrderDetails));
 
-  // Filter Cartlogs-only orders
+  // Filter Accounts & Logs orders
   const cartlogsOrders = useMemo(() => {
     return orders.filter(o => 
       o.customer_details?.supplier === 'cartlogs' || o.customer_details?.supplier === 'logspoll' || 
@@ -82,7 +82,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     };
   }, [cartlogsOrders]);
 
-  // Load live products & categories from Cartlogs
+  // Load live products & categories from LogsPoll
   const loadCartlogsData = useCallback(async (isSilent = false) => {
     if (!isSilent) setSyncingProducts(true);
     try {
@@ -129,7 +129,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     } catch (err: any) {
       setConnectionResult({
         connected: false,
-        provider: 'Cartlogs',
+        provider: 'LogsPoll',
         error: err.message || 'Unable to connect to LogsPoll API'
       });
     } finally {
@@ -325,7 +325,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               International Phone / OTP Service Inspection
             </h4>
             <p className="text-xs text-slate-600 mt-0.5">
-              {otpCapability?.message || 'Inspecting Cartlogs API for virtual verification numbers...'}
+              {otpCapability?.message || 'Checking documented LogsPoll capabilities...'}
             </p>
           </div>
         </div>
@@ -354,7 +354,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-bold text-slate-900">
-              Cartlogs Order History & Credentials
+              LogsPoll Order History & Credentials
             </h3>
             <p className="text-slate-500 text-xs mt-0.5">
               Review fulfilled account orders, compare supplier cost vs customer price, and inspect decrypted credentials.
@@ -389,7 +389,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <svg className="w-12 h-12 mx-auto text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            <p className="text-sm font-semibold text-slate-600">No Cartlogs orders recorded yet</p>
+            <p className="text-sm font-semibold text-slate-600">No Accounts & Logs orders recorded yet</p>
             <p className="text-xs text-slate-400">When customers purchase social media logs, orders will appear here.</p>
           </div>
         ) : (
