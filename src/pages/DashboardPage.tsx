@@ -4,7 +4,7 @@
  * Sidebar, Top Header, Balance Card, Orders KPIs, Quick Actions, Recent Orders, Recent Transactions
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { User, Order, Transaction, Deposit, CustomOrder, SupportTicket } from '../types';
 import { Sidebar } from '../components/Sidebar';
 import { SPLoader } from '../components/SPLoader';
@@ -49,19 +49,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onUpdateProfile
 }) => {
 
-  // Reconcile pending LogsPoll account purchases when the customer opens the dashboard.
-  useEffect(() => {
-    if (!currentUser) return;
-    const pendingOrders = orders.filter(
-      order => order.user_id === currentUser.id &&
-        order.category === 'account_logs' &&
-        order.status === 'processing' &&
-        order.customer_details?.supplier === 'logspoll'
-    );
-    pendingOrders.forEach(order => {
-      void store.syncLogsPollOrderStatus(currentUser.id, order.order_reference);
-    });
-  }, [currentUser?.id, orders]);
   // Dashboard Collapsible Menu state
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
 
@@ -930,15 +917,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             <span className="text-xs text-slate-400">
                               Purchased on {new Date(order.created_at).toLocaleString()}
                             </span>
-                            {order.category === 'account_logs' && order.customer_details?.supplier === 'logspoll' && order.status === 'processing' && (
-                              <button
-                                type="button"
-                                onClick={() => { void store.syncLogsPollOrderStatus(currentUser.id, order.order_reference); }}
-                                className="text-xs font-bold text-blue-700 hover:text-blue-900 underline underline-offset-2"
-                              >
-                                Check delivery status
-                              </button>
-                            )}
                           </div>
                         </div>
 
