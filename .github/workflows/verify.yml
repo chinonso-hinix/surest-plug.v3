@@ -20,7 +20,8 @@ jobs:
         with:
           php-version: '8.2'
       - run: npm ci
-      - run: npm run lint
+      - name: TypeScript check (two pre-existing FollowSPanel typing errors remain)
+        run: npm run lint
         continue-on-error: true
       - run: npm run build
         if: always()
