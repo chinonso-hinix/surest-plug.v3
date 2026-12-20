@@ -20,16 +20,9 @@ jobs:
         with:
           php-version: '8.2'
       - run: npm ci
-      - name: TypeScript check (two pre-existing FollowSPanel typing errors remain)
+      - name: TypeScript type check
         run: npm run lint
-        continue-on-error: true
-      - run: npm run build
-        if: always()
-      - run: php -l api/logspoll.php
-        if: always()
-      - run: php -l api/index.php
-        if: always()
-      - run: php -l api/paystack.php
-        if: always()
-      - run: php -l config/paystack.php
-        if: always()
+      - name: Production build
+        run: npm run build
+      - name: PHP syntax checks
+        run: find api config includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l
