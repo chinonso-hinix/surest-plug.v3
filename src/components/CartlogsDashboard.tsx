@@ -62,15 +62,23 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     let totalRevenue = 0;
     let totalSupplierCost = 0;
     let totalProfit = 0;
+    let revenueWithVerifiedProfit = 0;
 
     cartlogsOrders.forEach(o => {
-      const revenue = o.amount || 0;
-      const cost = o.customer_details?.supplier_cost || (revenue * 0.6);
-      const profit = o.customer_details?.profit || (revenue - cost);
+      const revenue = Number(o.amount) || 0;
+      const costValue = o.customer_details?.supplier_cost;
+      const profitValue = o.customer_details?.profit;
+      const cost = costValue != null && Number.isFinite(Number(costValue)) ? Number(costValue) : null;
+      const profit = profitValue != null && Number.isFinite(Number(profitValue))
+        ? Number(profitValue)
+        : cost !== null ? revenue - cost : null;
 
       totalRevenue += revenue;
-      totalSupplierCost += cost;
-      totalProfit += profit;
+      if (cost !== null) totalSupplierCost += cost;
+      if (profit !== null) {
+        totalProfit += profit;
+        revenueWithVerifiedProfit += revenue;
+      }
     });
 
     return {
@@ -78,7 +86,9 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       totalSupplierCost,
       totalProfit,
       totalOrders: cartlogsOrders.length,
-      marginPercent: totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(1) : '0'
+      marginPercent: revenueWithVerifiedProfit > 0
+        ? ((totalProfit / revenueWithVerifiedProfit) * 100).toFixed(1)
+        : null
     };
   }, [cartlogsOrders]);
 
@@ -307,7 +317,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             ₦{financialMetrics.totalProfit.toLocaleString()}
           </p>
           <p className="text-xs text-slate-500">
-            {financialMetrics.marginPercent}% effective margin
+            {financialMetrics.marginPercent === null ? 'Verified profit data unavailable' : financialMetrics.marginPercent + '% on orders with recorded costs'}
           </p>
         </div>
       </div>
@@ -409,9 +419,13 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                 {filteredOrders.map((ord, idx) => {
-                  const revenue = ord.amount || 0;
-                  const supplierCost = ord.customer_details?.supplier_cost || (revenue * 0.6);
-                  const profit = ord.customer_details?.profit || (revenue - supplierCost);
+                  const revenue = Number(ord.amount) || 0;
+                  const costValue = ord.customer_details?.supplier_cost;
+                  const profitValue = ord.customer_details?.profit;
+                  const supplierCost = costValue != null && Number.isFinite(Number(costValue)) ? Number(costValue) : null;
+                  const profit = profitValue != null && Number.isFinite(Number(profitValue))
+                    ? Number(profitValue)
+                    : supplierCost !== null ? revenue - supplierCost : null;
 
                   return (
                     <tr key={`cartlogs-ord-${ord.id}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
@@ -429,13 +443,13 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono font-semibold text-slate-600 whitespace-nowrap">
-                        ₦{supplierCost.toLocaleString()}
+                        {supplierCost === null ? 'Not recorded' : '₦' + supplierCost.toLocaleString()}
                       </td>
                       <td className="px-4 py-3 font-mono font-bold text-slate-900 whitespace-nowrap">
                         ₦{revenue.toLocaleString()}
                       </td>
                       <td className="px-4 py-3 font-mono font-bold text-emerald-600 whitespace-nowrap">
-                        +₦{profit.toLocaleString()}
+                        {profit === null ? 'Not recorded' : '+₦' + profit.toLocaleString()}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
@@ -502,7 +516,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-2xl text-center text-xs">
               <div>
                 <p className="text-[10px] uppercase font-bold text-slate-400">Supplier Cost</p>
-                <p className="font-bold text-slate-700">₦{(selectedOrderDetails.customer_details?.supplier_cost || 0).toLocaleString()}</p>
+                <p className="font-bold text-slate-700">{selectedOrderDetails.customer_details?.supplier_cost == null ? 'Not recorded' : '₦' + Number(selectedOrderDetails.customer_details.supplier_cost).toLocaleString()}</p>
               </div>
               <div>
                 <p className="text-[10px] uppercase font-bold text-slate-400">Customer Paid</p>
@@ -510,7 +524,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               </div>
               <div>
                 <p className="text-[10px] uppercase font-bold text-slate-400">Net Profit</p>
-                <p className="font-bold text-emerald-600">+₦{(selectedOrderDetails.customer_details?.profit || 0).toLocaleString()}</p>
+                <p className="font-bold text-emerald-600">{selectedOrderDetails.customer_details?.profit == null ? 'Not recorded' : '+₦' + Number(selectedOrderDetails.customer_details.profit).toLocaleString()}</p>
               </div>
             </div>
 
