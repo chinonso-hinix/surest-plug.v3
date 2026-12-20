@@ -195,13 +195,16 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <span className="px-3 py-1 bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded-full text-xs font-bold uppercase tracking-wider">
               Supplier Integration
             </span>
-            <span className="text-xs text-slate-400 font-mono">api.cartlogs.com/api/v1/</span>
+            <span className="text-xs text-slate-400 font-mono">logspoll.com/api/v1</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
             LogsPoll Accounts & Logs
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-            Direct connector for social media logs, aged profiles, and account credentials with automated pricing formula calculations and customer credential delivery.
+            Live LogsPoll catalogue and stock for Accounts & Logs. Supplier prices are displayed as returned; no extra markup is applied here.
+          </p>
+          <p className="mt-3 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">
+            Customer and reseller purchases remain disabled until wallet balances, order records, and refunds use one authoritative ledger.
           </p>
         </div>
 
