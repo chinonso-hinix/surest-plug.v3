@@ -89,8 +89,8 @@ function lpData(array $body): array {
     return $body;
 }
 function lpPrice(array $p): float {
-    if (isset($p['price']) && is_numeric($p['price'])) return (float)$p['price'];
-    if (isset($p['price_minor']) && is_numeric($p['price_minor'])) return ((float)$p['price_minor']) / 100;
+    if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
+    if (isset($p['price_minor']) && is_numeric($p['price_minor']) && (float)$p['price_minor'] > 0) return ((float)$p['price_minor']) / 100;
     return 0.0;
 }
 function lpSellingPrice(float $supplierPrice): float {
