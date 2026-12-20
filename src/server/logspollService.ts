@@ -78,7 +78,7 @@ export async function getLogsPollCategories(isAdmin = false) {
 
 export async function getLogsPollProducts(category?: string, isAdmin = false) {
   const allProducts: any[] = [];
-  const maxPages = 1000;
+  const maxPages = 20;
   for (let page = 1; page <= maxPages; page++) {
     const params = new URLSearchParams({ limit: '200', availability: 'in-stock', page: String(page) });
     if (category && category !== 'all') params.set('category', category);
