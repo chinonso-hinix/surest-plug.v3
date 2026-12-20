@@ -1608,13 +1608,12 @@ class Store {
     let providerStatus = 'completed';
 
     try {
-      const response = await fetch('/api/cartlogs/order', {
+      const response = await fetch('/api/logspoll/order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productId: product.id,
           quantity: qty,
-          orderReference: orderRef,
           idempotencyKey
         })
       });
@@ -1623,11 +1622,21 @@ class Store {
 
       if (response.ok && resData.success && resData.data) {
         serverCredentials = resData.data.credentials;
+        cartlogsOrderId = resData.data.supplier_order_id || resData.data.order_id;
         providerStatus = resData.data.status || 'completed';
       } else {
-        // If live Cartlogs returned an error, check if failure message is customer friendly
-        const errMsg = resData.error || 'Product is currently unavailable. Please try again later.';
-        return { success: false, error: errMsg };
+        // Pending means the MySQL wallet has been reserved; mirror the authoritative balance.
+        if (resData.pending && resData.order_reference) {
+          const reservedBalance = Number(resData.balance_after);
+          if (Number.isFinite(reservedBalance)) {
+            user.balance = reservedBalance;
+            this.users[userIndex] = user;
+            if (this.currentUser && this.currentUser.id === userId) this.currentUser = user;
+            this.save();
+            syncUserBalanceToFirestore(user.firebase_uid, reservedBalance);
+          }
+        }
+        return { success: false, error: resData.error || 'Product is currently unavailable. Please try again later.' };
       }
     } catch {
       return {
@@ -1667,9 +1676,9 @@ class Store {
       status: 'completed',
       payment_status: 'paid',
       customer_details: {
-        supplier: 'cartlogs',
-        cartlogs_product_id: product.id,
-        cartlogs_order_id: cartlogsOrderId,
+        supplier: 'logspoll',
+        logspoll_product_id: product.id,
+        logspoll_order_id: cartlogsOrderId,
         product_title: product.title,
         category: product.category,
         quantity: qty,
