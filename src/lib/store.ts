@@ -1573,157 +1573,16 @@ class Store {
    * - Customer receives secure credentials & order reference
    */
   public async submitCartlogsOrder(
-    userId: number,
-    product: CartlogsProduct,
-    quantity: number = 1
-  ): Promise<{ success: boolean; error?: string; order?: Order }> {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User account not found.' };
-    }
-
-    const user = this.users[userIndex];
-    if (user.account_status === 'suspended') {
-      return { success: false, error: 'Account is suspended. Please contact support.' };
-    }
-
-    const qty = Math.max(1, quantity || 1);
-    const totalPrice = Number((product.price * qty).toFixed(2));
-    const totalSupplierCost = totalPrice; // LogsPoll catalog price is the amount charged by the supplier; no extra margin is inferred here.
-    const profit = 0;
-
-    if (user.balance < totalPrice) {
-      return {
-        success: false,
-        error: `Insufficient balance (Balance: ₦${user.balance.toLocaleString()}, Required: ₦${totalPrice.toLocaleString()}). Please fund your wallet.`
-      };
-    }
-
-    let orderRef = `SP-LOG-${Math.floor(100000 + Math.random() * 900000)}`;
-    const idempotencyKey = `sp_cartlogs_${orderRef}_${Date.now()}`;
-
-    // Execute server-side Cartlogs order call
-    let serverCredentials: CartlogsOrderCredentials | undefined = undefined;
-    let cartlogsOrderId: string | number | undefined = undefined;
-    let providerStatus = 'completed';
-    let serverBalanceAfter: number | undefined;
-
-    try {
-      const response = await fetch('/api/logspoll/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user.id,
-          productId: product.id,
-          quantity: qty,
-          idempotencyKey
-        })
-      });
-
-      const resData = await response.json();
-
-      if (response.ok && resData.success && resData.data) {
-        serverCredentials = resData.data.credentials;
-        orderRef = resData.data.order_reference || orderRef;
-        serverBalanceAfter = Number(resData.data.balance_after);
-        cartlogsOrderId = resData.data.supplier_order_id || resData.data.order_id;
-        providerStatus = resData.data.status || 'completed';
-      } else {
-        return { success: false, error: resData.error || 'Accounts & Logs purchases are temporarily unavailable.' };
-      }
-    } catch {
-      return {
-        success: false,
-        error: 'Order could not be processed at this time. Please try again later.'
-      };
-    }
-
-    // Process atomic wallet deduction
-    const balanceBefore = user.balance;
-    const balanceAfter = Number.isFinite(serverBalanceAfter) ? serverBalanceAfter as number : Number((balanceBefore - totalPrice).toFixed(2));
-    user.balance = balanceAfter;
-    this.users[userIndex] = user;
-
-    if (this.currentUser && this.currentUser.id === userId) {
-      this.currentUser = user;
-    }
-
-    // Never mark an account order paid/completed without real supplier credentials.
-    if (!serverCredentials || (!serverCredentials.raw_details && !serverCredentials.username && !serverCredentials.email)) {
-      return {
-        success: false,
-        error: 'The supplier has not delivered account credentials yet. No wallet deduction was made.'
-      };
-    }
-    const finalCredentials: CartlogsOrderCredentials = serverCredentials;
-
-    const newOrder: Order = {
-      id: this.orders.length > 0 ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
-      order_reference: orderRef,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      product_name: product.title,
-      category: 'account_logs',
-      amount: totalPrice,
-      status: 'completed',
-      payment_status: 'paid',
-      customer_details: {
-        supplier: 'logspoll',
-        logspoll_product_id: product.id,
-        logspoll_order_id: cartlogsOrderId,
-        product_title: product.title,
-        category: product.category,
-        quantity: qty,
-        supplier_cost: totalSupplierCost, // Admin only
-        customer_price: totalPrice,
-        profit, // Admin only
-        idempotency_key: idempotencyKey,
-        credentials: finalCredentials,
-        provider_status: providerStatus,
-        last_sync: new Date().toISOString()
-      },
-      created_at: new Date().toISOString()
+    _userId: number,
+    _product: CartlogsProduct,
+    _quantity: number = 1
+  ): Promise<{ success: false; error: string }> {
+    // Fail closed: never deduct from the browser/local wallet or create a paid order.
+    // Re-enable only after an authoritative atomic wallet reservation/refund ledger exists.
+    return {
+      success: false,
+      error: 'Accounts & Logs purchases are temporarily paused while secure wallet and refund protections are completed. No money has been deducted.'
     };
-
-    this.orders.unshift(newOrder);
-    syncOrderToFirestore(newOrder, user.firebase_uid);
-
-    // Save transaction
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: 'account_logs_purchase',
-      amount: totalPrice,
-      currency: 'NGN',
-      balance_before: balanceBefore,
-      balance_after: balanceAfter,
-      reference: orderRef,
-      payment_reference: orderRef,
-      status: 'successful',
-      description: `Account Purchase: ${product.title} (${qty} item${qty > 1 ? 's' : ''})`,
-      payment_method: 'wallet',
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    // Notification
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: 'Account Purchase Ready! 🔐',
-      message: `Your account credentials for "${product.title}" are ready. View them securely on your Orders page.`,
-      type: 'order',
-      link_route: 'orders',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    this.save();
-    return { success: true, order: newOrder };
   }
 
   /**
