@@ -7,7 +7,6 @@
  * - /api/paystack/*              -> api/paystack.php
  * - /api/smm/*                   -> api/smm.php
  * - /api/admin/followspanel/*    -> api/smm.php
-find . -maxdepth 2 -type f \( -name 'index.php' -o -name 'bootstrap.php' -o -name 'autoload.php' \) -not -path './node_modules/*' -not -path './dist/*' -not -path './.git/*' -print
  * - /api/logspoll/*             -> api/logspoll.php
  * - /api/admin/cartlogs/*        -> legacy compatibility route
  * - /api/health                  -> API status
