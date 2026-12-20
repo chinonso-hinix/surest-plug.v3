@@ -884,7 +884,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="space-y-6 animate-tab-enter">
             <div>
               <h1 className="text-2xl font-bold text-slate-900">My Orders</h1>
-              <p className="text-slate-500 text-sm">All ready-made website downloads and boosting purchases</p>
+              <p className="text-slate-500 text-sm">Your website, boosting, and Accounts & Logs purchases</p>
             </div>
 
             <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -926,9 +926,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </span>
                             )}
                           </div>
-                          <span className="text-xs text-slate-400">
-                            Purchased on {new Date(order.created_at).toLocaleString()}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-xs text-slate-400">
+                              Purchased on {new Date(order.created_at).toLocaleString()}
+                            </span>
+                            {order.category === 'account_logs' && order.customer_details?.supplier === 'logspoll' && order.status === 'processing' && (
+                              <button
+                                type="button"
+                                onClick={() => { void store.syncLogsPollOrderStatus(currentUser.id, order.order_reference); }}
+                                className="text-xs font-bold text-blue-700 hover:text-blue-900 underline underline-offset-2"
+                              >
+                                Check delivery status
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* If this is a Ready-Made Website Order */}
