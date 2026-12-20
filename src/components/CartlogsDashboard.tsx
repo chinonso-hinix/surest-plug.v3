@@ -211,7 +211,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             LogsPoll Accounts & Logs
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-            Live LogsPoll catalogue and stock for Accounts & Logs. Supplier prices are displayed as returned; no extra markup is applied here.
+            Live LogsPoll catalogue and stock for Accounts & Logs. Supplier costs are kept separate; customer prices use Surest Plug’s existing pricing formula.
           </p>
           <p className="mt-3 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">
             Customer and reseller purchases remain disabled until wallet balances, order records, and refunds use one authoritative ledger.
