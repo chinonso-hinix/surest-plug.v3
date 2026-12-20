@@ -160,12 +160,15 @@ try {
             if ($productCategory === '') $productCategory = trim((string)($p['category'] ?? 'Accounts & Logs'));
             $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . ($productCategory !== '' ? $productCategory : 'Accounts & Logs'));
             if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
+            $productId = trim((string)($p['id'] ?? ''));
+            if ($productId === '') $productId = trim((string)($p['slug'] ?? ''));
+            if ($productId === '') continue;
             $stock = (int)($p['available_quantity'] ?? 0);
             $supplierPrice = lpPrice($p);
             $sellingPrice = lpSellingPrice($supplierPrice);
             if ($supplierPrice <= 0 || $sellingPrice <= 0) continue;
             $out[] = [
-                'id' => (string)($p['id'] ?? $p['slug'] ?? ''),
+                'id' => $productId,
                 'title' => $productName !== '' ? $productName : 'Account',
                 'category' => $productCategory !== '' ? $productCategory : 'Accounts & Logs',
                 'description' => (string)($p['description'] ?? ''),
