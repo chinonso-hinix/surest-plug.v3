@@ -8,11 +8,12 @@
  * - /api/smm/*                   -> api/smm.php
  * - /api/admin/followspanel/*    -> api/smm.php
 find . -maxdepth 2 -type f \( -name 'index.php' -o -name 'bootstrap.php' -o -name 'autoload.php' \) -not -path './node_modules/*' -not -path './dist/*' -not -path './.git/*' -print
- * - /api/admin/cartlogs/*        -> api/cartlogs.php
+ * - /api/logspoll/*             -> api/logspoll.php
+ * - /api/admin/cartlogs/*        -> legacy compatibility route
  * - /api/health                  -> API status
  *
  * CRITICAL SECURITY:
- * All third-party secrets (InstantNums, Paystack, FollowSPanel, Cartlogs) are kept strictly
+ * All third-party secrets (InstantNums, Paystack, FollowSPanel, LogsPoll) are kept strictly
  * server-side and never exposed to the client or browser network inspection.
  */
 
