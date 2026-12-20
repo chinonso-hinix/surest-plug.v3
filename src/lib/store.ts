@@ -1782,6 +1782,77 @@ class Store {
   }
 
   /**
+   * Reconcile a pending LogsPoll order against the authenticated MySQL order record.
+   */
+  public async syncLogsPollOrderStatus(userId: number, orderReference: string): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/logspoll/status?orderReference=${encodeURIComponent(orderReference)}`, {
+        method: 'GET',
+        credentials: 'include'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.data) return false;
+      const data = result.data;
+      const order = this.orders.find(o => o.user_id === userId && o.order_reference === orderReference);
+      if (!order) return false;
+
+      const nextStatus = data.status === 'completed' || data.status === 'refunded' ? data.status : 'processing';
+      order.status = nextStatus;
+      order.payment_status = data.payment_status || (nextStatus === 'refunded' ? 'refunded' : 'paid');
+      order.updated_at = new Date().toISOString();
+      order.customer_details = {
+        ...(order.customer_details || {}),
+        provider_status: nextStatus,
+        ...(data.credentials ? { credentials: data.credentials } : {})
+      };
+
+      const user = this.users.find(u => u.id === userId);
+      const balanceAfter = Number(data.balance_after);
+      if (user && Number.isFinite(balanceAfter)) {
+        user.balance = balanceAfter;
+        if (this.currentUser?.id === userId) this.currentUser = user;
+        syncUserBalanceToFirestore(user.firebase_uid, balanceAfter);
+      }
+
+      const purchaseTx = this.transactions.find(t => t.user_id === userId && t.reference === orderReference);
+      if (purchaseTx && nextStatus === 'completed') {
+        purchaseTx.status = 'successful';
+        purchaseTx.order_status = 'completed';
+        purchaseTx.delivery_status = 'delivered';
+      } else if (purchaseTx && nextStatus === 'refunded') {
+        purchaseTx.status = 'failed';
+        purchaseTx.order_status = 'refunded';
+        if (!this.transactions.some(t => t.reference === `${orderReference}-RF`)) {
+          const balanceBefore = Number.isFinite(balanceAfter) ? balanceAfter - Number(data.amount || order.amount) : Number(user?.balance || 0);
+          const refundTx: Transaction = {
+            id: this.transactions.length ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
+            user_id: userId,
+            user_name: user?.full_name,
+            user_email: user?.email,
+            type: 'refund',
+            amount: Number(data.amount || order.amount),
+            currency: 'NGN',
+            balance_before: balanceBefore,
+            balance_after: Number.isFinite(balanceAfter) ? balanceAfter : balanceBefore + order.amount,
+            reference: `${orderReference}-RF`,
+            status: 'successful',
+            description: `LogsPoll account order refund: ${order.product_name}`,
+            payment_method: 'wallet',
+            created_at: new Date().toISOString()
+          };
+          this.transactions.unshift(refundTx);
+          syncTransactionToFirestore(refundTx, user?.firebase_uid);
+        }
+      }
+      this.save();
+      if (nextStatus === 'completed') syncOrderToFirestore(order, user?.firebase_uid);
+      return nextStatus !== 'processing';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Admin Cartlogs Connection Diagnostic
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
