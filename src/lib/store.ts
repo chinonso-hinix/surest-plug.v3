@@ -1613,6 +1613,7 @@ class Store {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          userId: user.id,
           productId: product.id,
           quantity: qty,
           idempotencyKey
@@ -1785,7 +1786,7 @@ class Store {
    */
   public async syncLogsPollOrderStatus(userId: number, orderReference: string): Promise<boolean> {
     try {
-      const response = await fetch(`/api/logspoll/status?orderReference=${encodeURIComponent(orderReference)}`, {
+      const response = await fetch(`/api/logspoll/status?orderReference=${encodeURIComponent(orderReference)}&userId=${encodeURIComponent(String(userId))}`, {
         method: 'GET',
         credentials: 'include'
       });
