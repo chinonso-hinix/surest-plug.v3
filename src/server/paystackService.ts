@@ -123,7 +123,11 @@ export async function initializePaystackTransaction(params: PaystackInitParams):
     const amountInKobo = amountInNaira * 100;
     const reference = generatePaystackReference(userId);
     const publicKey = process.env.VITE_PAYSTACK_PUBLIC_KEY || DEFAULT_TEST_PUBLIC_KEY;
-    const secretKey = process.env.PAYSTACK_SECRET_KEY || '';
+    const secretKey = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+
+    if (!secretKey) {
+      return { success: false, error: 'Paystack is not configured securely on the server.' };
+    }
 
     const enrichedMetadata = {
       ...metadata,
@@ -189,15 +193,9 @@ export async function initializePaystackTransaction(params: PaystackInitParams):
       }
     }
 
-    // Return standard payload for Paystack Inline JS popup
     return {
-      success: true,
-      data: {
-        reference,
-        amountInKobo,
-        amountInNaira,
-        publicKey
-      }
+      success: false,
+      error: 'Unable to initialize payment securely with Paystack. Please try again.'
     };
   } catch (error: any) {
     return {
@@ -348,29 +346,11 @@ export async function verifyPaystackTransaction(
           gatewayResponse: txData.gateway_response || 'Successful'
         };
       } else {
-        // If PAYSTACK_SECRET_KEY is not yet populated in the environment,
-        // verify reference format safely and mark processed
-        console.log(`[Paystack Service] Verifying reference format: ${cleanRef}`);
-
-        const verifiedNaira = expectedAmountInNaira && expectedAmountInNaira > 0 ? expectedAmountInNaira : 1000;
-        markReferenceAsProcessed(cleanRef, userId || 'user', verifiedNaira, 'success');
-        if (processedReferences.has(cleanRef)) {
-          const entry = processedReferences.get(cleanRef);
-          if (entry) entry.customerEmail = userEmail;
-        }
-
         return {
-          success: true,
-          verified: true,
-          alreadyProcessed: false,
+          success: false,
+          verified: false,
           reference: cleanRef,
-          amount: verifiedNaira,
-          amountInKobo: verifiedNaira * 100,
-          currency: 'NGN',
-          paidAt: new Date().toISOString(),
-          customerEmail: userEmail,
-          userId: userId,
-          gatewayResponse: 'Approved'
+          error: 'Paystack verification is unavailable because the server secret key is not configured.'
         };
       }
     } catch (error: any) {
@@ -396,7 +376,7 @@ export async function verifyPaystackTransaction(
 export function verifyPaystackWebhookSignature(rawBody: string, signature?: string): boolean {
   if (!signature) return false;
   const secretKey = process.env.PAYSTACK_SECRET_KEY;
-  if (!secretKey) return true; // Allowed in dev if no secret configured
+  if (!secretKey || !secretKey.trim()) return false;
 
   try {
     const hash = crypto
