@@ -93,7 +93,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   }, [cartlogsOrders]);
 
   // Load live products & categories from LogsPoll
-  const loadCartlogsData = useCallback(async (isSilent = false) => {
+  const loadCartlogsData = useCallback(async (isSilent = false): Promise<boolean> => {
     if (!isSilent) setSyncingProducts(true);
     try {
       const [catRes, prodRes] = await Promise.all([
@@ -101,15 +101,20 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         store.fetchAdminCartlogsProducts()
       ]);
 
-      if (catRes.success && catRes.categories) {
-        setCartlogsCategories(catRes.categories);
+      if (!catRes.success || !prodRes.success || !catRes.categories || !prodRes.products) {
+        if (!isSilent) {
+          setSyncMessage(catRes.error || prodRes.error || 'LogsPoll catalogue could not be fully loaded.');
+        }
+        return false;
       }
-      if (prodRes.success && prodRes.products) {
-        setCartlogsProducts(prodRes.products);
-      }
+
+      setCartlogsCategories(catRes.categories);
+      setCartlogsProducts(prodRes.products);
       setLastSyncedAt(new Date().toLocaleTimeString());
+      return true;
     } catch {
-      // Handled silently
+      if (!isSilent) setSyncMessage('Failed to load the LogsPoll catalogue.');
+      return false;
     } finally {
       if (!isSilent) setSyncingProducts(false);
     }
@@ -169,9 +174,10 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     setSyncingProducts(true);
     setSyncMessage(null);
     try {
-      await loadCartlogsData(false);
-      setSyncMessage('Successfully synchronized catalog with LogsPoll.');
-      setTimeout(() => setSyncMessage(null), 4000);
+      const synced = await loadCartlogsData(false);
+      if (synced) setSyncMessage('Successfully synchronized catalog with LogsPoll.');
+      else setSyncMessage('Failed to synchronize catalog with LogsPoll.');
+      setTimeout(() => setSyncMessage(null), 5000);
     } catch {
       setSyncMessage('Failed to synchronize catalog with LogsPoll.');
       setTimeout(() => setSyncMessage(null), 4000);
