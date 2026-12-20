@@ -65,8 +65,11 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
     return ['ok' => true, 'status' => $status, 'body' => $body];
 }
 function lpData(array $body): array {
-    if (isset($body['product']) && is_array($body['product'])) return $body['product'];
-    if (isset($body['data']) && is_array($body['data'])) return $body['data'];
+    for ($i = 0; $i < 3; $i++) {
+        if (isset($body['product']) && is_array($body['product'])) { $body = $body['product']; continue; }
+        if (isset($body['data']) && is_array($body['data'])) { $body = $body['data']; continue; }
+        break;
+    }
     return $body;
 }
 function lpPrice(array $p): float {
@@ -114,7 +117,7 @@ try {
     if ($action === 'categories' && $method === 'GET') {
         $r = lpRequest('/categories');
         if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
-        $rows = $r['body']['records'] ?? $r['body']['categories'] ?? [];
+        $rows = $r['body']['records'] ?? $r['body']['categories'] ?? $r['body']['data']['records'] ?? $r['body']['data']['categories'] ?? [];
         $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
             $label = strtolower((string)($c['name'] ?? $c['slug'] ?? ''));
             return !preg_match('/smm|boost|follower|likes|views|subscriber/', $label);
@@ -131,7 +134,7 @@ try {
         if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
         $r = lpRequest($query);
         if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
-        $rows = $r['body']['products'] ?? [];
+        $rows = $r['body']['products'] ?? $r['body']['data']['products'] ?? [];
         $out = [];
         foreach (is_array($rows) ? $rows : [] as $p) {
             $label = strtolower((string)($p['name'] ?? '') . ' ' . (string)($p['category_name'] ?? ''));
@@ -160,7 +163,7 @@ try {
         if (!$balance['ok']) lpJson(['success' => false, 'error' => $balance['error']], 503);
         $cats = lpRequest('/categories');
         $prods = lpRequest('/products?limit=1');
-        $b = $balance['body'];
+        $b = lpData($balance['body']);
         lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'balance' => $b['balance'] ?? $b['wallet']['balance'] ?? 0, 'currency' => $b['currency'] ?? $b['wallet']['currency'] ?? 'NGN', 'categories_count' => count($cats['body']['records'] ?? []), 'products_count' => (int)($prods['body']['total'] ?? count($prods['body']['products'] ?? []))]]);
     }
 
