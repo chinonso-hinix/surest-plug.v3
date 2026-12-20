@@ -279,8 +279,8 @@ export async function verifyPaystackTransaction(
           };
         }
 
-        // Verify currency is NGN
-        if (txData.currency && txData.currency !== 'NGN') {
+        // Verify currency is explicitly NGN; missing currency is not trusted.
+        if (txData.currency !== 'NGN') {
           return {
             success: false,
             verified: false,
@@ -318,9 +318,30 @@ export async function verifyPaystackTransaction(
           }
         }
 
-        // Check user match if provided
-        const verifiedEmail = txData.customer?.email || userEmail;
-        const verifiedUserId = userId || txData.metadata?.userId || txData.metadata?.user_id || 'unknown';
+        // Bind the verified gateway transaction to the account requesting the credit.
+        const gatewayEmail = String(txData.customer?.email || '').trim().toLowerCase();
+        if (userEmail && gatewayEmail !== String(userEmail).trim().toLowerCase()) {
+          return {
+            success: false,
+            verified: false,
+            reference: cleanRef,
+            error: 'The Paystack customer email does not match the signed-in account.'
+          };
+        }
+
+        const metadataUserId = txData.metadata?.userId ?? txData.metadata?.user_id;
+        if (userId !== undefined && userId !== null &&
+            String(metadataUserId ?? '') !== String(userId)) {
+          return {
+            success: false,
+            verified: false,
+            reference: cleanRef,
+            error: 'The Paystack transaction does not belong to this account.'
+          };
+        }
+
+        const verifiedEmail = gatewayEmail;
+        const verifiedUserId = metadataUserId ?? userId ?? 'unknown';
 
         // Atomically mark reference as processed
         markReferenceAsProcessed(cleanRef, verifiedUserId, paidNaira, 'success');
