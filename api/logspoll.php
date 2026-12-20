@@ -162,7 +162,7 @@ try {
             $out[] = [
                 'id' => (string)($p['id'] ?? $p['slug'] ?? ''),
                 'title' => (string)($p['name'] ?? 'Account'),
-                'category' => (string)($p['category_name'] ?? 'Accounts & Logs'),
+                'category' => (string)($p['category_name'] ?? $p['category'] ?? 'Accounts & Logs'),
                 'description' => (string)($p['description'] ?? ''),
                 'supplier_price' => $supplierPrice,
                 'price' => $sellingPrice,
