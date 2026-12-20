@@ -149,6 +149,58 @@ try {
         lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'balance' => $b['balance'] ?? $b['wallet']['balance'] ?? 0, 'currency' => $b['currency'] ?? $b['wallet']['currency'] ?? 'NGN', 'categories_count' => count($cats['body']['records'] ?? []), 'products_count' => (int)($prods['body']['total'] ?? count($prods['body']['products'] ?? []))]]);
     }
 
+    if ($action === 'status' && $method === 'GET') {
+        $user = getCurrentUser();
+        if (!$user) lpJson(['success' => false, 'error' => 'Please sign in again.'], 401);
+        $reference = trim((string)($_GET['orderReference'] ?? $_GET['reference'] ?? ''));
+        if ($reference === '') lpJson(['success' => false, 'error' => 'Order reference is required.'], 400);
+        $pdo = getDBConnection();
+        $stmt = $pdo->prepare("SELECT id, order_reference, product_name, amount, status, payment_status, customer_details, created_at FROM orders WHERE order_reference = ? AND user_id = ? AND category = 'account_logs' LIMIT 1");
+        $stmt->execute([$reference, (int)$user['id']]);
+        $order = $stmt->fetch();
+        if (!$order) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
+        $details = json_decode((string)$order['customer_details'], true) ?: [];
+        if ($order['status'] === 'processing' && !empty($details['supplier_order_id'])) {
+            $check = lpRequest('/orders/' . rawurlencode((string)$details['supplier_order_id']), true);
+            if ($check['ok']) {
+                $body = $check['body'];
+                $data = lpData($body);
+                $fulfillment = strtolower((string)($data['fulfillment_status'] ?? $data['status'] ?? 'processing'));
+                $credentials = lpDeliveredDetails($body);
+                $pdo->beginTransaction();
+                $lock = $pdo->prepare("SELECT id, status, customer_details FROM orders WHERE id = ? FOR UPDATE");
+                $lock->execute([$order['id']]);
+                $fresh = $lock->fetch();
+                if ($fresh && $fresh['status'] === 'processing') {
+                    $freshDetails = json_decode((string)$fresh['customer_details'], true) ?: [];
+                    if ($credentials && $fulfillment === 'delivered') {
+                        $freshDetails['credentials'] = $credentials;
+                        $freshDetails['provider_status'] = 'delivered';
+                        $pdo->prepare("UPDATE orders SET status = 'completed', customer_details = ? WHERE id = ?")->execute([json_encode($freshDetails, JSON_UNESCAPED_SLASHES), $order['id']]);
+                        $details = $freshDetails;
+                        $order['status'] = 'completed';
+                    } elseif (in_array($fulfillment, ['failed', 'cancelled', 'canceled', 'refunded'], true)) {
+                        $lockBalance = $pdo->prepare("SELECT balance FROM users WHERE id = ? FOR UPDATE");
+                        $lockBalance->execute([(int)$user['id']]);
+                        $before = (float)$lockBalance->fetchColumn();
+                        $amount = (float)$order['amount'];
+                        $after = round($before + $amount, 2);
+                        $pdo->prepare("UPDATE users SET balance = ? WHERE id = ?")->execute([$after, (int)$user['id']]);
+                        $pdo->prepare("UPDATE orders SET status = 'refunded', payment_status = 'refunded' WHERE id = ?")->execute([$order['id']]);
+                        $pdo->prepare("INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description) VALUES (?, 'refund', ?, ?, ?, ?, ?)")->execute([(int)$user['id'], $amount, $before, $after, $reference . '-RF', 'LogsPoll order failed; automatic wallet refund.']);
+                        $order['status'] = 'refunded';
+                    } else {
+                        $freshDetails['provider_status'] = $fulfillment;
+                        $pdo->prepare("UPDATE orders SET customer_details = ? WHERE id = ?")->execute([json_encode($freshDetails, JSON_UNESCAPED_SLASHES), $order['id']]);
+                        $details = $freshDetails;
+                    }
+                }
+                $pdo->commit();
+            }
+        }
+        lpJson(['success' => true, 'data' => ['order_reference' => $order['order_reference'], 'product_name' => $order['product_name'], 'amount' => (float)$order['amount'], 'status' => $order['status'], 'payment_status' => $order['payment_status'], 'credentials' => $details['credentials'] ?? null, 'created_at' => $order['created_at']]]);
+    }
+
     if ($action === 'order' && $method === 'POST') {
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'Please sign in again before purchasing.'], 401);
@@ -229,7 +281,9 @@ try {
                 $pdo->commit();
                 lpJson(['success' => false, 'error' => $supplier['error'] . ' Your wallet has been refunded.'], 502);
             }
-            lpJson(['success' => false, 'pending' => true, 'order_reference' => $orderRef, 'error' => 'Your order is being verified with the supplier. Your wallet has been reserved; please check your order history shortly.'], 202);
+            $balanceQuery = $pdo->prepare("SELECT balance FROM users WHERE id = ? LIMIT 1");
+            $balanceQuery->execute([$userId]);
+            lpJson(['success' => false, 'pending' => true, 'order_reference' => $orderRef, 'balance_after' => (float)$balanceQuery->fetchColumn(), 'error' => 'Your order is being verified with the supplier. Your wallet has been reserved; please check your order history shortly.'], 202);
         }
 
         $body = $supplier['body'];
@@ -257,7 +311,9 @@ try {
         if ($credentials && $fulfillment === 'delivered') {
             lpJson(['success' => true, 'data' => ['order_reference' => $orderRef, 'order_id' => $row['id'] ?? null, 'status' => 'completed', 'credentials' => $credentials, 'amount' => $total, 'supplier_order_id' => $supplierOrderId]]);
         }
-        lpJson(['success' => false, 'pending' => true, 'order_reference' => $orderRef, 'supplier_order_id' => $supplierOrderId, 'error' => 'Your payment is secured and the supplier is processing delivery. Check your order history for updates.'], 202);
+        $balanceQuery = $pdo->prepare("SELECT balance FROM users WHERE id = ? LIMIT 1");
+        $balanceQuery->execute([$userId]);
+        lpJson(['success' => false, 'pending' => true, 'order_reference' => $orderRef, 'supplier_order_id' => $supplierOrderId, 'balance_after' => (float)$balanceQuery->fetchColumn(), 'error' => 'Your payment is secured and the supplier is processing delivery. Check your order history for updates.'], 202);
     }
 
     lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
