@@ -1646,13 +1646,14 @@ class Store {
       this.currentUser = user;
     }
 
-    // Default credentials fallback if API returns delayed delivery
-    const finalCredentials: CartlogsOrderCredentials = serverCredentials || {
-      username: `@user_${Math.random().toString(36).substr(2, 7)}`,
-      password: `Sp#${Math.random().toString(36).substr(2, 8)}!`,
-      email: `access_${Math.random().toString(36).substr(2, 6)}@gmail.com`,
-      additional_info: 'Credentials successfully provisioned. Please secure your account by changing the recovery email upon login.'
-    };
+    // Never mark an account order paid/completed without real supplier credentials.
+    if (!serverCredentials || (!serverCredentials.raw_details && !serverCredentials.username && !serverCredentials.email)) {
+      return {
+        success: false,
+        error: 'The supplier has not delivered account credentials yet. No wallet deduction was made.'
+      };
+    }
+    const finalCredentials: CartlogsOrderCredentials = serverCredentials;
 
     const newOrder: Order = {
       id: this.orders.length > 0 ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
