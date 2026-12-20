@@ -1,47 +1,3 @@
-/**
- * Surest Plug - LogsPoll Accounts & Logs provider.
- * Catalog endpoints are public. Supplier credentials are server-only.
- * SMM remains isolated in smmService.ts.
- */
-const BASE_URL = (process.env.LOGSPOLL_API_BASE_URL || 'https://logspoll.com/api/v1').replace(/\/+$/, '');
-
-export interface LogsPollCategory {
-  id: string;
-  name: string;
-  slug: string;
-  product_count: number;
-}
-
-export interface LogsPollProduct {
-  id: string;
-  title: string;
-  category: string;
-  description: string;
-  supplier_price: number;
-  price: number;
-  stock: number;
-  in_stock: boolean;
-  features: string[];
-}
-
-function apiKey(): string {
-  return (process.env.LOGSPOLL_API_KEY || '').trim();
-}
-
-async function request<T>(path: string, authenticated = false): Promise<{ success: boolean; data?: T; error?: string; code?: number }> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (authenticated) {
-    const key = apiKey();
-    if (!key) return { success: false, error: 'LogsPoll API key is not configured on the server.', code: 503 };
-    headers.Authorization = `Bearer ${key}`;
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  try {
-    const response = await fetch(`${BASE_URL}${path}`, { headers, signal: controller.signal });
-    const body = await response.json().catch(() => null);
-    if (!response.ok) {
-      return { success: false, error: response.status === 401 ? 'LogsPoll authentication failed. Check the server API key.' : (body?.message || body?.error || `LogsPoll returned HTTP ${response.status}.`), code: response.status };
     }
     return { success: true, data: body as T };
   } catch (error: any) {
@@ -55,6 +11,7 @@ function records<T>(value: any): T[] {
   if (Array.isArray(value)) return value;
   if (Array.isArray(value?.records)) return value.records;
   if (Array.isArray(value?.products)) return value.products;
+  if (Array.isArray(value?.categories)) return value.categories;
   if (value?.data && typeof value.data === 'object') return records<T>(value.data);
   return [];
 }
@@ -120,7 +77,10 @@ export async function testLogsPollConnection() {
     request<any>('/categories'),
     request<any>('/products?limit=1')
   ]);
-  if (!balance.success) return { success: false, error: balance.error };
+  if (!balance.success || !categories.success || !products.success) {
+    const error = !balance.success ? balance.error : !categories.success ? categories.error : products.error;
+    return { success: false, error: error || 'LogsPoll connection check failed.' };
+  }
   return {
     success: true,
     data: {
