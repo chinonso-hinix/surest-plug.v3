@@ -1313,8 +1313,7 @@ class Store {
     const smmOrderId = Number(orderRes.data.order_id);
 
     const balanceBefore = user.balance;
-    const serverBalanceAfter = Number((await Promise.resolve(totalPrice)) && totalPrice); // fallback calculation below
-    const returnedBalance = Number((globalThis as any).__never_use);
+    const balanceAfter = Number((balanceBefore - totalPrice).toFixed(2));
     user.balance = balanceAfter;
     this.users[userIndex] = user;
 
