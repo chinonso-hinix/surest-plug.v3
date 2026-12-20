@@ -127,7 +127,7 @@ try {
 
     if ($action === 'products' && $method === 'GET') {
         $allRows = [];
-        $maxPages = 10;
+        $maxPages = 1000;
         for ($page = 1; $page <= $maxPages; $page++) {
             $query = '/products?availability=in-stock&limit=200&page=' . $page;
             if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
@@ -135,14 +135,21 @@ try {
             $r = lpRequest($query);
             if (!$r['ok']) {
                 if ($page === 1) lpJson(['success' => false, 'error' => $r['error']], 503);
-                break;
+                lpJson(['success' => false, 'error' => 'LogsPoll catalogue pagination failed; an incomplete product list was not returned.'], 503);
             }
             $pageData = lpData($r['body']);
             $rows = $pageData['products'] ?? [];
             if (!is_array($rows) || !$rows) break;
             $allRows = array_merge($allRows, $rows);
-            $pages = (int)($pageData['pages'] ?? 1);
-            if ($page >= max(1, $pages)) break;
+            $reportedPages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : 0;
+            if ($reportedPages > 0) {
+                if ($page >= $reportedPages) break;
+                if ($page === $maxPages) lpJson(['success' => false, 'error' => 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.'], 503);
+            } elseif (count($rows) < 200) {
+                break;
+            } elseif ($page === $maxPages) {
+                lpJson(['success' => false, 'error' => 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.'], 503);
+            }
         }
         $out = [];
         foreach ($allRows as $p) {
