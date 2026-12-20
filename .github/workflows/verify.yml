@@ -29,3 +29,7 @@ jobs:
         if: always()
       - run: php -l api/index.php
         if: always()
+      - run: php -l api/paystack.php
+        if: always()
+      - run: php -l config/paystack.php
+        if: always()
