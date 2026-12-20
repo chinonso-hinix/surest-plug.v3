@@ -93,6 +93,13 @@ function lpPrice(array $p): float {
     if (isset($p['price_minor']) && is_numeric($p['price_minor'])) return ((float)$p['price_minor']) / 100;
     return 0.0;
 }
+function lpSellingPrice(float $supplierPrice): float {
+    if (!is_finite($supplierPrice) || $supplierPrice <= 0) return 0.0;
+    if ($supplierPrice < 10000) return round($supplierPrice * 2);
+    if ($supplierPrice <= 100000) return round($supplierPrice + 5000);
+    if ($supplierPrice <= 500000) return round($supplierPrice + 15000);
+    return round($supplierPrice + 25000);
+}
 
 function lpJson(array $data, int $status = 200): void {
     http_response_code($status);
@@ -142,15 +149,16 @@ try {
             $label = strtolower((string)($p['name'] ?? '') . ' ' . (string)($p['category_name'] ?? ''));
             if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
             $stock = (int)($p['available_quantity'] ?? 0);
-            $price = lpPrice($p);
-            if ($price <= 0) continue;
+            $supplierPrice = lpPrice($p);
+            $sellingPrice = lpSellingPrice($supplierPrice);
+            if ($supplierPrice <= 0 || $sellingPrice <= 0) continue;
             $out[] = [
                 'id' => (string)($p['id'] ?? $p['slug'] ?? ''),
                 'title' => (string)($p['name'] ?? 'Account'),
                 'category' => (string)($p['category_name'] ?? 'Accounts & Logs'),
                 'description' => (string)($p['description'] ?? ''),
-                'supplier_price' => 0,
-                'price' => $price,
+                'supplier_price' => $supplierPrice,
+                'price' => $sellingPrice,
                 'stock' => $stock,
                 'in_stock' => $stock > 0,
                 'features' => []
