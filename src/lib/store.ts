@@ -1795,8 +1795,9 @@ class Store {
       const data = result.data;
       const order = this.orders.find(o => o.user_id === userId && o.order_reference === orderReference);
       if (!order) return false;
+      if (data.status !== 'completed' && data.status !== 'refunded') return false;
 
-      const nextStatus = data.status === 'completed' || data.status === 'refunded' ? data.status : 'processing';
+      const nextStatus = data.status;
       order.status = nextStatus;
       order.payment_status = data.payment_status || (nextStatus === 'refunded' ? 'refunded' : 'paid');
       order.updated_at = new Date().toISOString();
