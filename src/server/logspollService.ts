@@ -106,8 +106,14 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
     .map(p => {
       // LogsPoll returns NGN supplier prices. Keep the existing Surest Plug selling-price
       // formula unchanged and retain the real supplier cost separately for admin accounting.
-      const supplierPrice = Number(p.price ?? (Number(p.price_minor || 0) / 100));
-      const sellingPrice = Number.isFinite(supplierPrice) ? calculateSellingPrice(supplierPrice) : 0;
+      const directPrice = Number(p.price);
+      const minorPrice = Number(p.price_minor);
+      const supplierPrice = Number.isFinite(directPrice) && directPrice > 0
+        ? directPrice
+        : Number.isFinite(minorPrice) && minorPrice > 0
+          ? minorPrice / 100
+          : 0;
+      const sellingPrice = supplierPrice > 0 ? calculateSellingPrice(supplierPrice) : 0;
       const stock = Number(p.available_quantity ?? 0);
       return {
         id: String(p.id || p.slug || ''),
