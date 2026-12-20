@@ -317,7 +317,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             ₦{financialMetrics.totalProfit.toLocaleString()}
           </p>
           <p className="text-xs text-slate-500">
-            {financialMetrics.marginPercent === null ? 'Verified profit data unavailable' : financialMetrics.marginPercent + '% on orders with recorded costs'}
+            {financialMetrics.marginPercent === null ? 'Verified profit data unavailable' : financialMetrics.marginPercent + '% on orders with recorded cost/profit data'}
           </p>
         </div>
       </div>
