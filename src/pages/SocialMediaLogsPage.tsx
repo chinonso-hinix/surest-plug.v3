@@ -21,6 +21,8 @@ interface SocialMediaLogsPageProps {
   onRequireAuth?: () => void;
 }
 
+const ACCOUNTS_LOGS_PURCHASES_ENABLED = false;
+
 export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   currentUser,
   onNavigate,
@@ -107,13 +109,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       }
       return;
     }
+    if (!ACCOUNTS_LOGS_PURCHASES_ENABLED) return;
     setPurchaseError(null);
     setSelectedProduct(product);
   };
 
   // Handle Confirm Purchase
   const handleConfirmPurchase = async () => {
-    if (!selectedProduct || !currentUser) return;
+    if (!ACCOUNTS_LOGS_PURCHASES_ENABLED || !selectedProduct || !currentUser) return;
     
     setPurchasing(true);
     setPurchaseError(null);
@@ -141,7 +144,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         <div className="relative z-10 max-w-3xl space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-bold tracking-wide uppercase">
             <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-            Verified Account Inventory
+            Live Supplier Inventory
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
             Social Media Account Logs & Profiles
@@ -149,6 +152,9 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
             Browse live account and logs inventory from our supplier. Delivery timing and credential format depend on the selected product; track each order from your dashboard.
           </p>
+          <div className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-xs sm:text-sm text-amber-100">
+            Purchases are temporarily paused while secure wallet and refund protections are completed. You can still browse the live catalogue; no money will be deducted.
+          </div>
         </div>
 
         {/* Subtle background decoration */}
@@ -317,14 +323,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                   </button>
                   <button
                     onClick={() => handleInitiateBuy(prod)}
-                    disabled={!prod.in_stock}
+                    disabled={!prod.in_stock || !ACCOUNTS_LOGS_PURCHASES_ENABLED}
                     className={`px-4 py-2 text-xs font-bold rounded-xl shadow-xs transition-all whitespace-nowrap cursor-pointer ${
                       prod.in_stock
                         ? 'bg-blue-600 hover:bg-blue-700 text-white'
                         : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                     }`}
                   >
-                    {prod.in_stock ? 'Buy Now' : 'Out of Stock'}
+                    {!ACCOUNTS_LOGS_PURCHASES_ENABLED ? 'Purchases Paused' : prod.in_stock ? 'Buy Now' : 'Out of Stock'}
                   </button>
                 </div>
               </div>
@@ -426,10 +432,10 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                   setDetailsModalProduct(null);
                   handleInitiateBuy(p);
                 }}
-                disabled={!detailsModalProduct.in_stock}
+                disabled={!detailsModalProduct.in_stock || !ACCOUNTS_LOGS_PURCHASES_ENABLED}
                 className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
               >
-                Proceed to Purchase
+                Purchases Paused
               </button>
             </div>
           </div>
