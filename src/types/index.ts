@@ -354,7 +354,7 @@ export interface CartlogsOrderDetails {
 
 export interface CartlogsConnectionResult {
   connected: boolean;
-  provider: 'Cartlogs';
+  provider: 'Cartlogs' | 'LogsPoll';
   categories_count?: number;
   products_count?: number;
   balance?: string | number;
