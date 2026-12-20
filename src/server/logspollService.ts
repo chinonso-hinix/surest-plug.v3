@@ -126,8 +126,7 @@ export async function testLogsPollConnection() {
     data: {
       connected: true,
       provider: 'LogsPoll',
-      balance: balance.data?.balance ?? balance.data?.wallet?.balance ?? 0,
-      currency: balance.data?.currency || balance.data?.wallet?.currency || 'NGN',
+      // Do not expose the supplier wallet balance through the public Node diagnostic route.
       categories_count: records<any>(categories.data).length,
       products_count: Number((products.data as any)?.total ?? (products.data as any)?.data?.total ?? records<any>(products.data).length)
     }
