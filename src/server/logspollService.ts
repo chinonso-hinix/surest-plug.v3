@@ -55,6 +55,7 @@ function records<T>(value: any): T[] {
   if (Array.isArray(value)) return value;
   if (Array.isArray(value?.records)) return value.records;
   if (Array.isArray(value?.products)) return value.products;
+  if (value?.data && typeof value.data === 'object') return records<T>(value.data);
   return [];
 }
 
@@ -82,10 +83,11 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
       if (page === 1) return { success: false, error: result.error };
       break;
     }
-    const pageProducts = records<any>(result.data);
+    const pageData = (result.data as any)?.data || result.data;
+    const pageProducts = records<any>(pageData);
     if (!pageProducts.length) break;
     allProducts.push(...pageProducts);
-    const pages = Number((result.data as any)?.pages ?? 1);
+    const pages = Number(pageData?.pages ?? 1);
     if (page >= Math.max(1, pages)) break;
   }
   const data = allProducts
@@ -127,7 +129,7 @@ export async function testLogsPollConnection() {
       balance: balance.data?.balance ?? balance.data?.wallet?.balance ?? 0,
       currency: balance.data?.currency || balance.data?.wallet?.currency || 'NGN',
       categories_count: records<any>(categories.data).length,
-      products_count: Number(products.data?.total ?? records<any>(products.data).length)
+      products_count: Number((products.data as any)?.total ?? (products.data as any)?.data?.total ?? records<any>(products.data).length)
     }
   };
 }
