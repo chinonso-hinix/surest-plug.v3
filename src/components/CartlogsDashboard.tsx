@@ -1,7 +1,7 @@
 /**
  * Surest Plug - Admin Cartlogs Dashboard Component
  * 
- * Provider: Cartlogs API (https://api.cartlogs.com/api/v1/)
+ * Provider: Cartlogs API (https://logspoll.com/api/v1)
  * 
  * Features:
  * - Real-time connection testing & latency benchmark
@@ -51,7 +51,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   // Filter Cartlogs-only orders
   const cartlogsOrders = useMemo(() => {
     return orders.filter(o => 
-      o.customer_details?.supplier === 'cartlogs' || 
+      o.customer_details?.supplier === 'cartlogs' || o.customer_details?.supplier === 'logspoll' || 
       o.category === 'account_logs' ||
       o.order_reference.startsWith('SP-LOG-')
     );
@@ -122,7 +122,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       } else {
         setConnectionResult({
           connected: false,
-          provider: 'Cartlogs',
+          provider: 'LogsPoll',
           error: res.error || 'Connection failed'
         });
       }
@@ -130,7 +130,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       setConnectionResult({
         connected: false,
         provider: 'Cartlogs',
-        error: err.message || 'Unable to connect to Cartlogs API'
+        error: err.message || 'Unable to connect to LogsPoll API'
       });
     } finally {
       setTestingConnection(false);
@@ -147,7 +147,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       setOtpCapability({
         supported: false,
         categories: [],
-        message: 'Cartlogs does not currently expose international phone/OTP verification numbers.'
+        message: 'LogsPoll documentation does not list international phone/OTP capabilities.'
       });
     } finally {
       setInspectingOtp(false);
@@ -160,10 +160,10 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     setSyncMessage(null);
     try {
       await loadCartlogsData(false);
-      setSyncMessage('Successfully synchronized catalog with Cartlogs API.');
+      setSyncMessage('Successfully synchronized catalog with LogsPoll.');
       setTimeout(() => setSyncMessage(null), 4000);
     } catch {
-      setSyncMessage('Failed to synchronize catalog with Cartlogs.');
+      setSyncMessage('Failed to synchronize catalog with LogsPoll.');
       setTimeout(() => setSyncMessage(null), 4000);
     } finally {
       setSyncingProducts(false);
@@ -179,7 +179,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         ord.user_name.toLowerCase().includes(orderSearch.toLowerCase()) ||
         ord.user_email.toLowerCase().includes(orderSearch.toLowerCase()) ||
         ord.product_name.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        String(ord.customer_details?.cartlogs_order_id || '').toLowerCase().includes(orderSearch.toLowerCase());
+        String(ord.customer_details?.logspoll_order_id || ord.customer_details?.cartlogs_order_id || '').toLowerCase().includes(orderSearch.toLowerCase());
 
       return matchesStatus && matchesSearch;
     });
@@ -198,7 +198,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <span className="text-xs text-slate-400 font-mono">api.cartlogs.com/api/v1/</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Cartlogs Account Logs Engine
+            LogsPoll Accounts & Logs
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
             Direct connector for social media logs, aged profiles, and account credentials with automated pricing formula calculations and customer credential delivery.
@@ -263,7 +263,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         
         {/* Connection Status Card */}
         <div className="p-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Cartlogs API Status</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">LogsPoll API Status</p>
           <div className="flex items-center gap-2.5">
             <span className={`w-3 h-3 rounded-full ${connectionResult?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></span>
             <span className="text-base font-extrabold text-slate-900">
