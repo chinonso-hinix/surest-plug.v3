@@ -63,6 +63,8 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_TIMEOUT => 25,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
         CURLOPT_CUSTOMREQUEST => $payload === null ? 'GET' : 'POST',
         CURLOPT_POSTFIELDS => $payload === null ? null : json_encode($payload),
     ]);
@@ -163,10 +165,10 @@ try {
         if (!$balance['ok']) lpJson(['success' => false, 'error' => $balance['error']], 503);
         $cats = lpRequest('/categories');
         $prods = lpRequest('/products?limit=1');
-        $b = lpData($balance['body']);
         $catData = $cats['ok'] ? lpData($cats['body']) : [];
         $productData = $prods['ok'] ? lpData($prods['body']) : [];
-        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'balance' => $b['balance'] ?? $b['wallet']['balance'] ?? 0, 'currency' => $b['currency'] ?? $b['wallet']['currency'] ?? 'NGN', 'categories_count' => count($catData['records'] ?? []), 'products_count' => (int)($productData['total'] ?? count($productData['products'] ?? []))]]);
+        // Confirm credentials without exposing the supplier's private wallet balance in admin diagnostics.
+        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => count($catData['records'] ?? []), 'products_count' => (int)($productData['total'] ?? count($productData['products'] ?? []))]]);
     }
 
     if ($action === 'order' && $method === 'POST') {
