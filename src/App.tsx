@@ -15,7 +15,7 @@ import {
   onFirebaseAuthStateChanged 
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser, loginWithFirebaseSession } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, loginWithFirebaseSession, logoutPHP } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -202,6 +202,7 @@ export const App: React.FC = () => {
     if (route === 'logout') {
       triggerLoading('Signing out of Surest Plug....', async () => {
         await logoutFirebase();
+        await logoutPHP();
         store.logout();
         setCurrentUser(null);
         setCurrentRoute('home');
@@ -341,6 +342,9 @@ export const App: React.FC = () => {
             refreshData();
             setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
           } else {
+            // Do not leave a previous MySQL user's PHP session active when this Firebase
+            // identity could not be matched to that account.
+            await logoutPHP();
             const syncedUser = store.syncFirebaseUser(
               res.user.uid,
               res.user.email,
