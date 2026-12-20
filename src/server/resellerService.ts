@@ -689,8 +689,11 @@ export async function getResellerProductsCatalog(
     }
   }
 
-  // Cache catalog when unfiltered
-  if (!category && items.length > 0) {
+  // Cache the full catalog only when the Accounts & Logs supplier was also loaded.
+  // Otherwise a temporary LogsPoll outage could cache a catalogue that silently omits accounts.
+  const accountsCatalogLoaded = !enabledCats.accounts ||
+    (cartlogsSettled.status === 'fulfilled' && !!cartlogsSettled.value?.success && Array.isArray(cartlogsSettled.value.data));
+  if (!category && items.length > 0 && accountsCatalogLoaded) {
     catalogCache = {
       timestamp: Date.now(),
       items: [...items]
