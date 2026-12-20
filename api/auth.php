@@ -28,26 +28,6 @@ if ($action === '') {
 }
 
 try {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'firebase-link') {
-        $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-        if (!$authorization && function_exists('getallheaders')) {
-            $headers = getallheaders();
-            $authorization = $headers['Authorization'] ?? $headers['authorization'] ?? '';
-        }
-        if (!preg_match('/^Bearer\s+(.+)$/i', trim($authorization), $matches)) {
-            jsonResponse(['success' => false, 'error' => 'Firebase authentication token is required.'], 401);
-        }
-        try {
-            $identity = verifyFirebaseIdToken(trim($matches[1]));
-            $user = linkVerifiedFirebaseAccount(getDBConnection(), $identity);
-            // Establish the same protected PHP session used by MySQL-authenticated accounts.
-            loginUserSession($user);
-            jsonResponse(['success' => true, 'user' => $user]);
-        } catch (RuntimeException $error) {
-            jsonResponse(['success' => false, 'error' => $error->getMessage()], 401);
-        }
-    }
-
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'login') {
         $input = authInput();
         $result = authenticateUser(
