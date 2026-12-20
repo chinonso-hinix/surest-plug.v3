@@ -1,3 +1,162 @@
+<?php
+/**
+ * LogsPoll integration for Surest Plug Accounts & Logs.
+ * Catalog access is public; the supplier key is server-side.
+ * Ordering stays fail-closed until Surest Plug's customer wallet ledger is authoritative.
+ */
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+header('Access-Control-Allow-Origin: ' . (isset($_SERVER['HTTP_ORIGIN']) && parse_url($_SERVER['HTTP_ORIGIN'], PHP_URL_HOST) === ($_SERVER['HTTP_HOST'] ?? '') ? $_SERVER['HTTP_ORIGIN'] : 'https://' . ($_SERVER['HTTP_HOST'] ?? 'localhost')));
+header('Access-Control-Allow-Credentials: true');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, X-Requested-With');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
+
+require_once __DIR__ . '/../includes/auth.php';
+
+// Reject cross-site order submissions. Same-origin JSON requests are allowed.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin !== '') {
+        $originHost = strtolower((string)parse_url($origin, PHP_URL_HOST));
+        $requestHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+        if ($originHost === '' || ($originHost !== $requestHost && $originHost !== preg_replace('/:\\d+$/', '', $requestHost))) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Cross-origin order requests are not allowed.']);
+            exit;
+        }
+    }
+}
+
+function lpConfig(): array {
+    $cfg = [];
+    $path = __DIR__ . '/../config/server_config.php';
+    if (is_file($path)) {
+        $loaded = require $path;
+        if (is_array($loaded)) $cfg = $loaded;
+    }
+    return $cfg;
+}
+function lpKey(): string {
+    $cfg = lpConfig();
+    return trim((string)($cfg['LOGSPOLL_API_KEY'] ?? getenv('LOGSPOLL_API_KEY') ?: ''));
+}
+function lpBase(): string {
+    $cfg = lpConfig();
+    return rtrim((string)($cfg['LOGSPOLL_API_BASE_URL'] ?? getenv('LOGSPOLL_API_BASE_URL') ?: 'https://logspoll.com/api/v1'), '/');
+}
+function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?string $idempotency = null): array {
+    $url = lpBase() . $path;
+    $headers = ['Accept: application/json'];
+    if ($auth) {
+        $key = lpKey();
+        if ($key === '') return ['ok' => false, 'status' => 503, 'error' => 'LogsPoll API key is not configured on the server.'];
+        $headers[] = 'Authorization: Bearer ' . $key;
+    }
+    if ($payload !== null) $headers[] = 'Content-Type: application/json';
+    if ($idempotency !== null) $headers[] = 'Idempotency-Key: ' . $idempotency;
+    if (!function_exists('curl_init')) return ['ok' => false, 'status' => 503, 'error' => 'Server HTTP client is unavailable.'];
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 25,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_CUSTOMREQUEST => $payload === null ? 'GET' : 'POST',
+        CURLOPT_POSTFIELDS => $payload === null ? null : json_encode($payload),
+    ]);
+    $raw = curl_exec($ch);
+    $curlError = curl_error($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($raw === false) return ['ok' => false, 'status' => 0, 'ambiguous' => true, 'error' => $curlError ?: 'Supplier connection failed.'];
+    $body = json_decode($raw, true);
+    if (!is_array($body)) return ['ok' => false, 'status' => $status, 'ambiguous' => $status >= 500 || $status === 0, 'error' => 'LogsPoll returned an unreadable response.'];
+    if ($status < 200 || $status >= 300 || (($body['success'] ?? true) === false) || (($body['ok'] ?? true) === false)) {
+        return ['ok' => false, 'status' => $status, 'ambiguous' => $status >= 500, 'error' => (string)($body['message'] ?? $body['error'] ?? 'LogsPoll request failed.'), 'body' => $body];
+    }
+    return ['ok' => true, 'status' => $status, 'body' => $body];
+}
+function lpData(array $body): array {
+    for ($i = 0; $i < 3; $i++) {
+        if (isset($body['product']) && is_array($body['product'])) { $body = $body['product']; continue; }
+        if (isset($body['data']) && is_array($body['data'])) { $body = $body['data']; continue; }
+        break;
+    }
+    return $body;
+}
+function lpPrice(array $p): float {
+    if (isset($p['price']) && is_numeric($p['price'])) return (float)$p['price'];
+    if (isset($p['price_minor']) && is_numeric($p['price_minor'])) return ((float)$p['price_minor']) / 100;
+    return 0.0;
+}
+
+function lpJson(array $data, int $status = 200): void {
+    http_response_code($status);
+    echo json_encode($data, JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+$action = strtolower(trim((string)($_GET['action'] ?? 'products')));
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+try {
+    if ($action === 'categories' && $method === 'GET') {
+        $r = lpRequest('/categories');
+        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
+        $rows = $r['body']['records'] ?? $r['body']['categories'] ?? $r['body']['data']['records'] ?? $r['body']['data']['categories'] ?? [];
+        $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
+            $label = strtolower((string)($c['name'] ?? $c['slug'] ?? ''));
+            return !preg_match('/smm|boost|follower|likes|views|subscriber/', $label);
+        }));
+        $out = array_map(function($c) {
+            return ['id' => (string)($c['id'] ?? $c['slug'] ?? ''), 'name' => (string)($c['name'] ?? $c['short_name'] ?? $c['slug'] ?? 'Accounts'), 'slug' => (string)($c['slug'] ?? $c['id'] ?? ''), 'product_count' => (int)($c['product_count'] ?? 0)];
+        }, $rows);
+        lpJson(['success' => true, 'data' => $out]);
+    }
+
+    if ($action === 'products' && $method === 'GET') {
+        $allRows = [];
+        $maxPages = 10;
+        for ($page = 1; $page <= $maxPages; $page++) {
+            $query = '/products?availability=in-stock&limit=200&page=' . $page;
+            if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
+            if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
+            $r = lpRequest($query);
+            if (!$r['ok']) {
+                if ($page === 1) lpJson(['success' => false, 'error' => $r['error']], 503);
+                break;
+            }
+            $pageData = lpData($r['body']);
+            $rows = $pageData['products'] ?? [];
+            if (!is_array($rows) || !$rows) break;
+            $allRows = array_merge($allRows, $rows);
+            $pages = (int)($pageData['pages'] ?? 1);
+            if ($page >= max(1, $pages)) break;
+        }
+        $out = [];
+        foreach ($allRows as $p) {
+            $label = strtolower((string)($p['name'] ?? '') . ' ' . (string)($p['category_name'] ?? ''));
+            if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
+            $stock = (int)($p['available_quantity'] ?? 0);
+            $price = lpPrice($p);
+            if ($price <= 0) continue;
+            $out[] = [
+                'id' => (string)($p['id'] ?? $p['slug'] ?? ''),
+                'title' => (string)($p['name'] ?? 'Account'),
+                'category' => (string)($p['category_name'] ?? 'Accounts & Logs'),
+                'description' => (string)($p['description'] ?? ''),
+                'supplier_price' => 0,
+                'price' => $price,
+                'stock' => $stock,
+                'in_stock' => $stock > 0,
+                'features' => []
+            ];
+        }
+        lpJson(['success' => true, 'data' => $out]);
     }
 
     if ($action === 'test' && $method === 'GET') {
@@ -23,3 +182,17 @@
             'error' => 'Accounts & Logs purchases are temporarily unavailable while the customer wallet and refund ledger are being unified. No money has been deducted.'
         ], 503);
     }
+
+    if ($action === 'status' && $method === 'GET') {
+        lpJson([
+            'success' => false,
+            'code' => 'ORDER_STATUS_NOT_AVAILABLE',
+            'error' => 'LogsPoll order tracking will be enabled together with secure customer-wallet ordering.'
+        ], 503);
+    }
+
+    lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
+} catch (Throwable $e) {
+    error_log('LogsPoll API error: ' . $e->getMessage());
+    lpJson(['success' => false, 'error' => 'LogsPoll request could not be completed. Please try again later.'], 500);
+}
