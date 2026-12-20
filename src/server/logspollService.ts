@@ -73,11 +73,22 @@ export async function getLogsPollCategories(isAdmin = false) {
 }
 
 export async function getLogsPollProducts(category?: string, isAdmin = false) {
-  const params = new URLSearchParams({ limit: '200', availability: 'in-stock' });
-  if (category && category !== 'all') params.set('category', category);
-  const result = await request<any>(`/products?${params.toString()}`);
-  if (!result.success) return { success: false, error: result.error };
-  const data = records<any>(result.data)
+  const allProducts: any[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const params = new URLSearchParams({ limit: '200', availability: 'in-stock', page: String(page) });
+    if (category && category !== 'all') params.set('category', category);
+    const result = await request<any>(`/products?${params.toString()}`);
+    if (!result.success) {
+      if (page === 1) return { success: false, error: result.error };
+      break;
+    }
+    const pageProducts = records<any>(result.data);
+    if (!pageProducts.length) break;
+    allProducts.push(...pageProducts);
+    const pages = Number((result.data as any)?.pages ?? 1);
+    if (page >= Math.max(1, pages)) break;
+  }
+  const data = allProducts
     .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || ''}`))
     .map(p => {
       const price = Number(p.price ?? (Number(p.price_minor || 0) / 100));
