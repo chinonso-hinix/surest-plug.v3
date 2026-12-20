@@ -176,6 +176,7 @@ try {
         if (!$order) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
         $details = json_decode((string)$order['customer_details'], true) ?: [];
         if ($order['status'] === 'processing') {
+            $retryingCreate = empty($details['supplier_order_id']);
             // If the original create request timed out before its response was saved,
             // safely repeat it with the same supplier idempotency key.
             if (!empty($details['supplier_order_id'])) {
@@ -185,6 +186,25 @@ try {
                 $check = lpRequest('/orders', true, $retryPayload, (string)$details['idempotency_key']);
             } else {
                 $check = ['ok' => false];
+            }
+            if (!$check['ok'] && $retryingCreate && empty($check['ambiguous']) && ($check['status'] ?? 0) >= 400 && ($check['status'] ?? 0) < 500) {
+                $pdo->beginTransaction();
+                $lock = $pdo->prepare("SELECT id, status FROM orders WHERE id = ? FOR UPDATE");
+                $lock->execute([$order['id']]);
+                $fresh = $lock->fetch();
+                if ($fresh && $fresh['status'] === 'processing') {
+                    $lockBalance = $pdo->prepare("SELECT balance FROM users WHERE id = ? FOR UPDATE");
+                    $lockBalance->execute([(int)$user['id']]);
+                    $before = (float)$lockBalance->fetchColumn();
+                    $amount = (float)$order['amount'];
+                    $after = round($before + $amount, 2);
+                    $pdo->prepare("UPDATE users SET balance = ? WHERE id = ?")->execute([$after, (int)$user['id']]);
+                    $pdo->prepare("UPDATE orders SET status = 'refunded', payment_status = 'refunded' WHERE id = ?")->execute([$order['id']]);
+                    $pdo->prepare("INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description) VALUES (?, 'refund', ?, ?, ?, ?, ?)")->execute([(int)$user['id'], $amount, $before, $after, $reference . '-RF', 'LogsPoll rejected the retry; wallet refunded.']);
+                    $order['status'] = 'refunded';
+                    $order['payment_status'] = 'refunded';
+                }
+                $pdo->commit();
             }
             if ($check['ok']) {
                 $body = $check['body'];
@@ -351,5 +371,18 @@ try {
 } catch (Throwable $e) {
     if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) $pdo->rollBack();
     error_log('LogsPoll API error: ' . $e->getMessage());
+    // If the wallet reservation was already committed, report it as pending rather than
+    // telling the customer the purchase failed. The same request can then be reconciled.
+    if (isset($pdo, $orderRef, $userId) && $pdo instanceof PDO) {
+        try {
+            $checkOrder = $pdo->prepare("SELECT status FROM orders WHERE order_reference = ? AND user_id = ? LIMIT 1");
+            $checkOrder->execute([$orderRef, $userId]);
+            if ($checkOrder->fetchColumn() === 'processing') {
+                $balanceStmt = $pdo->prepare("SELECT balance FROM users WHERE id = ? LIMIT 1");
+                $balanceStmt->execute([$userId]);
+                lpJson(['success' => false, 'pending' => true, 'order_reference' => $orderRef, 'balance_after' => (float)$balanceStmt->fetchColumn(), 'error' => 'Your order is being reconciled with the supplier. Your wallet has been reserved; check your order history shortly.'], 202);
+            }
+        } catch (Throwable $ignored) {}
+    }
     lpJson(['success' => false, 'error' => 'LogsPoll request could not be completed. Please contact support if your wallet was debited.'], 500);
 }
