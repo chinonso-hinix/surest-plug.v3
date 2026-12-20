@@ -3,6 +3,8 @@
  * Catalog endpoints are public. Supplier credentials are server-only.
  * SMM remains isolated in smmService.ts.
  */
+import { calculateSellingPrice } from '../lib/pricing.ts';
+
 const BASE_URL = (process.env.LOGSPOLL_API_BASE_URL || 'https://logspoll.com/api/v1').replace(/\/+$/, '');
 
 export interface LogsPollCategory {
@@ -94,16 +96,18 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
   const data = allProducts
     .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || ''}`))
     .map(p => {
-      const price = Number(p.price ?? (Number(p.price_minor || 0) / 100));
+      // LogsPoll returns NGN supplier prices. Keep the existing Surest Plug selling-price
+      // formula unchanged and retain the real supplier cost separately for admin accounting.
+      const supplierPrice = Number(p.price ?? (Number(p.price_minor || 0) / 100));
+      const sellingPrice = Number.isFinite(supplierPrice) ? calculateSellingPrice(supplierPrice) : 0;
       const stock = Number(p.available_quantity ?? 0);
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
         category: String(p.category_name || p.category || 'Accounts & Logs'),
         description: String(p.description || ''),
-        // LogsPoll's catalog price is the displayed NGN price; do not apply the Surest markup twice.
-        supplier_price: 0,
-        price: Number.isFinite(price) ? price : 0,
+        supplier_price: Number.isFinite(supplierPrice) ? supplierPrice : 0,
+        price: sellingPrice,
         stock: Number.isFinite(stock) ? stock : 0,
         in_stock: stock > 0,
         features: []
