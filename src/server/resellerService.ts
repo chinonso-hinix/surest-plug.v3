@@ -636,7 +636,7 @@ export async function getResellerProductsCatalog(
         id: `acc_${p.id}`,
         name: p.title,
         category: 'accounts',
-        category_label: 'Aged Social Accounts',
+        category_label: 'Accounts & Logs',
         description: `${p.category} | Stock: ${p.stock}`,
         price: resellerPrice,
         original_price: p.price,
