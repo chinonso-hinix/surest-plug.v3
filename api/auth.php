@@ -40,6 +40,8 @@ try {
         try {
             $identity = verifyFirebaseIdToken(trim($matches[1]));
             $user = linkVerifiedFirebaseAccount(getDBConnection(), $identity);
+            // Establish the same protected PHP session used by MySQL-authenticated accounts.
+            loginUserSession($user);
             jsonResponse(['success' => true, 'user' => $user]);
         } catch (RuntimeException $error) {
             jsonResponse(['success' => false, 'error' => $error->getMessage()], 401);
