@@ -26,11 +26,7 @@ import {
   createFollowSPanelOrder, 
   getFollowSPanelOrderStatus 
 } from './smmService.ts';
-import { 
-  getCartlogsProducts, 
-  createCartlogsOrder, 
-  getCartlogsOrderStatus 
-} from './cartlogsService.ts';
+import { getLogsPollProducts } from './logspollService.ts';
 import { 
   getServices as getIntlServices, 
   purchaseNumber as purchaseIntlNumber, 
@@ -584,7 +580,7 @@ export async function getResellerProductsCatalog(
       : Promise.resolve(null),
     // 2. Social Accounts / Cartlogs
     (enabledCats.accounts && (!category || category === 'accounts' || category === 'logs'))
-      ? getCartlogsProducts()
+      ? getLogsPollProducts()
       : Promise.resolve(null),
     // 3. International Virtual Numbers
     (enabledCats.numbers && (!category || category === 'numbers' || category === 'sms'))
@@ -940,73 +936,12 @@ export async function processResellerOrder(
 
   // ACCOUNTS / CARTLOGS ORDER
   else if (category === 'accounts') {
-    const productId = payload.product_id;
-    const quantity = Number(payload.quantity) || 1;
-
-    if (!productId) {
-      return {
-        success: false,
-        statusCode: 400,
-        code: 'MISSING_PARAMETERS',
-        error: 'Accounts orders require product_id.'
-      };
-    }
-
-    const productsRes = await getCartlogsProducts();
-    let unitPrice = 3000;
-    if (productsRes.success && Array.isArray(productsRes.data)) {
-      const match = productsRes.data.find(p => String(p.id) === String(productId));
-      if (match) {
-        unitPrice = match.price;
-        productName = match.title;
-        if (!match.in_stock || match.stock < quantity) {
-          return {
-            success: false,
-            statusCode: 400,
-            code: 'OUT_OF_STOCK',
-            error: `Selected account is currently out of stock (Available: ${match.stock}).`
-          };
-        }
-      }
-    }
-
-    const discountMultiplier = 1 - (pricingConfig.accounts_discount_percent / 100);
-    orderAmount = Math.max(1, Math.round(unitPrice * quantity * discountMultiplier));
-    productName = productName || `Account Product #${productId}`;
-    provider = 'cartlogs';
-
-    if (reseller.balance < orderAmount) {
-      return {
-        success: false,
-        statusCode: 400,
-        code: 'INSUFFICIENT_BALANCE',
-        error: `Insufficient wallet balance. Required: ₦${orderAmount.toLocaleString()}, Available: ₦${reseller.balance.toLocaleString()}.`
-      };
-    }
-
-    const providerResult = await createCartlogsOrder(
-      productId,
-      quantity,
-      orderReference,
-      idempotencyKey || orderReference,
-      false
-    );
-
-    if (!providerResult.success) {
-      return {
-        success: false,
-        statusCode: 502,
-        code: 'PROVIDER_ERROR',
-        error: providerResult.error || 'Failed to procure accounts from upstream provider.'
-      };
-    }
-
-    providerOrderId = providerResult.data?.cartlogs_order_id;
-    deliveryDetails = {
-      credentials: providerResult.data?.credentials || {},
-      status: providerResult.data?.status || 'completed'
+    return {
+      success: false,
+      statusCode: 503,
+      code: 'ACCOUNTS_CHECKOUT_TEMPORARILY_DISABLED',
+      error: 'Accounts & Logs reseller orders are temporarily unavailable while secure wallet reservation, refund, and delivery records are being completed.'
     };
-    status = 'completed';
   }
 
   // INTERNATIONAL NUMBERS (SMS)
