@@ -1,0 +1,134 @@
+/**
+ * Surest Plug - LogsPoll Accounts & Logs provider.
+ * Catalog endpoints are public. Supplier credentials are server-only.
+ * SMM remains isolated in smmService.ts.
+ */
+const BASE_URL = (process.env.LOGSPOLL_API_BASE_URL || 'https://logspoll.com/api/v1').replace(/\/+$/, '');
+
+export interface LogsPollCategory {
+  id: string;
+  name: string;
+  slug: string;
+  product_count: number;
+}
+
+export interface LogsPollProduct {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  supplier_price: number;
+  price: number;
+  stock: number;
+  in_stock: boolean;
+  features: string[];
+}
+
+function apiKey(): string {
+  return (process.env.LOGSPOLL_API_KEY || '').trim();
+}
+
+async function request<T>(path: string, authenticated = false): Promise<{ success: boolean; data?: T; error?: string; code?: number }> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (authenticated) {
+    const key = apiKey();
+    if (!key) return { success: false, error: 'LogsPoll API key is not configured on the server.', code: 503 };
+    headers.Authorization = `Bearer ${key}`;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${BASE_URL}${path}`, { headers, signal: controller.signal });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      return { success: false, error: response.status === 401 ? 'LogsPoll authentication failed. Check the server API key.' : (body?.message || body?.error || `LogsPoll returned HTTP ${response.status}.`), code: response.status };
+    }
+    return { success: true, data: body as T };
+  } catch (error: any) {
+    return { success: false, error: error?.name === 'AbortError' ? 'LogsPoll request timed out.' : 'Unable to connect to LogsPoll.' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function records<T>(value: any): T[] {
+  if (Array.isArray(value)) return value;
+  if (Array.isArray(value?.records)) return value.records;
+  if (Array.isArray(value?.products)) return value.products;
+  return [];
+}
+
+export async function getLogsPollCategories(isAdmin = false) {
+  const result = await request<any>('/categories');
+  if (!result.success) return { success: false, error: result.error };
+  const data = records<any>(result.data)
+    .filter(c => !/smm|boost|follower|likes|views|subscriber/i.test(String(c.name || c.slug || '')))
+    .map(c => ({
+      id: String(c.id ?? c.slug ?? ''),
+      name: String(c.name || c.short_name || c.slug || 'Accounts'),
+      slug: String(c.slug || c.id || ''),
+      product_count: Number(c.product_count || 0)
+    }));
+  return { success: true, data };
+}
+
+export async function getLogsPollProducts(category?: string, isAdmin = false) {
+  const params = new URLSearchParams({ limit: '200', availability: 'in-stock' });
+  if (category && category !== 'all') params.set('category', category);
+  const result = await request<any>(`/products?${params.toString()}`);
+  if (!result.success) return { success: false, error: result.error };
+  const data = records<any>(result.data)
+    .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || ''}`))
+    .map(p => {
+      const price = Number(p.price ?? (Number(p.price_minor || 0) / 100));
+      const stock = Number(p.available_quantity ?? 0);
+      return {
+        id: String(p.id || p.slug || ''),
+        title: String(p.name || p.title || 'Account'),
+        category: String(p.category_name || p.category || 'Accounts & Logs'),
+        description: String(p.description || ''),
+        // LogsPoll's catalog price is the displayed NGN price; do not apply the Surest markup twice.
+        supplier_price: 0,
+        price: Number.isFinite(price) ? price : 0,
+        stock: Number.isFinite(stock) ? stock : 0,
+        in_stock: stock > 0,
+        features: []
+      } satisfies LogsPollProduct;
+    })
+    .filter(p => p.id && p.price > 0);
+  return { success: true, data };
+}
+
+export async function testLogsPollConnection() {
+  const key = apiKey();
+  if (!key) return { success: false, error: 'LOGSPOLL_API_KEY is not configured on the server.' };
+  const [balance, categories, products] = await Promise.all([
+    request<any>('/balance', true),
+    request<any>('/categories'),
+    request<any>('/products?limit=1')
+  ]);
+  if (!balance.success) return { success: false, error: balance.error };
+  return {
+    success: true,
+    data: {
+      connected: true,
+      provider: 'LogsPoll',
+      balance: balance.data?.balance ?? balance.data?.wallet?.balance ?? 0,
+      currency: balance.data?.currency || balance.data?.wallet?.currency || 'NGN',
+      categories_count: records<any>(categories.data).length,
+      products_count: Number(products.data?.total ?? records<any>(products.data).length)
+    }
+  };
+}
+
+/**
+ * Live ordering is intentionally fail-closed until Surest Plug has an authoritative,
+ * atomic customer-wallet reservation/refund ledger and persisted idempotency records.
+ */
+export async function createLogsPollOrder() {
+  return {
+    success: false,
+    code: 503,
+    error: 'Accounts & Logs purchases are temporarily unavailable while secure wallet and order protection is being completed.'
+  };
+}
