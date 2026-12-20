@@ -148,15 +148,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         if (catRes.success && catRes.categories && catRes.categories.length > 0) {
           setCategories(catRes.categories);
         } else {
-          // Dynamic category extraction from fallback list
-          const uniqueCats = Array.from(new Set(FALLBACK_LOGS_PRODUCTS.map(p => p.category)));
-          setCategories(uniqueCats.map((name, idx) => ({ id: idx + 1, name, slug: name.toLowerCase() })));
+          setCategories([]);
         }
 
-        if (prodRes.success && prodRes.products && prodRes.products.length > 0) {
+        if (prodRes.success && prodRes.products) {
           setProducts(prodRes.products);
         } else {
-          setProducts(FALLBACK_LOGS_PRODUCTS);
+          // Never display invented demo inventory when the live supplier catalog is unavailable.
+          setProducts([]);
         }
       } catch {
         if (isMounted) {
