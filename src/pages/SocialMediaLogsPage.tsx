@@ -325,7 +325,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                     onClick={() => handleInitiateBuy(prod)}
                     disabled={!prod.in_stock || !ACCOUNTS_LOGS_PURCHASES_ENABLED}
                     className={`px-4 py-2 text-xs font-bold rounded-xl shadow-xs transition-all whitespace-nowrap cursor-pointer ${
-                      prod.in_stock
+                      prod.in_stock && ACCOUNTS_LOGS_PURCHASES_ENABLED
                         ? 'bg-blue-600 hover:bg-blue-700 text-white'
                         : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                     }`}
@@ -433,7 +433,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                   handleInitiateBuy(p);
                 }}
                 disabled={!detailsModalProduct.in_stock || !ACCOUNTS_LOGS_PURCHASES_ENABLED}
-                className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
+                className="px-6 py-3 bg-slate-200 text-slate-500 text-xs font-bold rounded-xl shadow-md cursor-not-allowed"
               >
                 Purchases Paused
               </button>
