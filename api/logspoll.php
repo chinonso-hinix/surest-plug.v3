@@ -153,7 +153,12 @@ try {
         }
         $out = [];
         foreach ($allRows as $p) {
-            $label = strtolower((string)($p['name'] ?? '') . ' ' . (string)($p['category_name'] ?? ''));
+            // Match the Node mapper's non-empty name/category fallbacks exactly.
+            $productName = trim((string)($p['name'] ?? ''));
+            if ($productName === '') $productName = trim((string)($p['title'] ?? ''));
+            $productCategory = trim((string)($p['category_name'] ?? ''));
+            if ($productCategory === '') $productCategory = trim((string)($p['category'] ?? 'Accounts & Logs'));
+            $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . ($productCategory !== '' ? $productCategory : 'Accounts & Logs'));
             if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
             $stock = (int)($p['available_quantity'] ?? 0);
             $supplierPrice = lpPrice($p);
@@ -161,8 +166,8 @@ try {
             if ($supplierPrice <= 0 || $sellingPrice <= 0) continue;
             $out[] = [
                 'id' => (string)($p['id'] ?? $p['slug'] ?? ''),
-                'title' => (string)($p['name'] ?? 'Account'),
-                'category' => (string)($p['category_name'] ?? $p['category'] ?? 'Accounts & Logs'),
+                'title' => $productName !== '' ? $productName : 'Account',
+                'category' => $productCategory !== '' ? $productCategory : 'Accounts & Logs',
                 'description' => (string)($p['description'] ?? ''),
                 'supplier_price' => $supplierPrice,
                 'price' => $sellingPrice,
