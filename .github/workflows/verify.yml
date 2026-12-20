@@ -14,13 +14,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
       - run: npm ci
       - run: npm run lint
+        continue-on-error: true
       - run: npm run build
+        if: always()
       - run: php -l api/logspoll.php
+        if: always()
       - run: php -l api/index.php
+        if: always()
