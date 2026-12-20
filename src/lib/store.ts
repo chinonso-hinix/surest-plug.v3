@@ -1600,13 +1600,14 @@ class Store {
       };
     }
 
-    const orderRef = `SP-LOG-${Math.floor(100000 + Math.random() * 900000)}`;
+    let orderRef = `SP-LOG-${Math.floor(100000 + Math.random() * 900000)}`;
     const idempotencyKey = `sp_cartlogs_${orderRef}_${Date.now()}`;
 
     // Execute server-side Cartlogs order call
     let serverCredentials: CartlogsOrderCredentials | undefined = undefined;
     let cartlogsOrderId: string | number | undefined = undefined;
     let providerStatus = 'completed';
+    let serverBalanceAfter: number | undefined;
 
     try {
       const response = await fetch('/api/logspoll/order', {
@@ -1623,6 +1624,8 @@ class Store {
 
       if (response.ok && resData.success && resData.data) {
         serverCredentials = resData.data.credentials;
+        orderRef = resData.data.order_reference || orderRef;
+        serverBalanceAfter = Number(resData.data.balance_after);
         cartlogsOrderId = resData.data.supplier_order_id || resData.data.order_id;
         providerStatus = resData.data.status || 'completed';
       } else {
@@ -1692,8 +1695,7 @@ class Store {
 
     // Process atomic wallet deduction
     const balanceBefore = user.balance;
-    const apiBalanceAfter = Number((resData.data as any).balance_after);
-    const balanceAfter = Number.isFinite(apiBalanceAfter) ? apiBalanceAfter : Number((balanceBefore - totalPrice).toFixed(2));
+    const balanceAfter = Number.isFinite(serverBalanceAfter) ? serverBalanceAfter as number : Number((balanceBefore - totalPrice).toFixed(2));
     user.balance = balanceAfter;
     this.users[userIndex] = user;
 
