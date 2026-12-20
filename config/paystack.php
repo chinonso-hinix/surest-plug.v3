@@ -232,6 +232,32 @@ function paystack_verify(
                 if ($resData['status'] === true && isset($resData['data'])) {
                     $txData = $resData['data'];
                     if (isset($txData['status']) && $txData['status'] === 'success') {
+                        if (($txData['currency'] ?? '') !== 'NGN') {
+                            return [
+                                'success' => false,
+                                'verified' => false,
+                                'error' => 'Only NGN Paystack transactions can fund this wallet.'
+                            ];
+                        }
+
+                        $gatewayEmail = strtolower(trim((string)($txData['customer']['email'] ?? '')));
+                        if ($userEmail !== '' && $gatewayEmail !== strtolower(trim($userEmail))) {
+                            return [
+                                'success' => false,
+                                'verified' => false,
+                                'error' => 'The Paystack customer email does not match the signed-in account.'
+                            ];
+                        }
+
+                        $metadataUserId = $txData['metadata']['userId'] ?? $txData['metadata']['user_id'] ?? '';
+                        if ((string)$userId !== '' && (string)$metadataUserId !== (string)$userId) {
+                            return [
+                                'success' => false,
+                                'verified' => false,
+                                'error' => 'The Paystack transaction does not belong to this account.'
+                            ];
+                        }
+
                         $paidKobo = (int)($txData['amount'] ?? 0);
                         $paidNaira = round($paidKobo / 100, 2);
 
