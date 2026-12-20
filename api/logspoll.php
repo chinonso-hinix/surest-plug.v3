@@ -1,8 +1,8 @@
 <?php
 /**
  * LogsPoll integration for Surest Plug Accounts & Logs.
- * Customer wallet operations are performed only against the MySQL users/orders/transactions tables.
- * Supplier credentials and API key remain server-side.
+ * Catalog access is public; the supplier key is server-side.
+ * Ordering stays fail-closed until Surest Plug's customer wallet ledger is authoritative.
  */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -117,14 +117,26 @@ try {
     }
 
     if ($action === 'products' && $method === 'GET') {
-        $query = '/products?availability=in-stock&limit=200';
-        if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
-        if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
-        $r = lpRequest($query);
-        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
-        $rows = $r['body']['products'] ?? $r['body']['data']['products'] ?? [];
+        $allRows = [];
+        $maxPages = 10;
+        for ($page = 1; $page <= $maxPages; $page++) {
+            $query = '/products?availability=in-stock&limit=200&page=' . $page;
+            if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
+            if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
+            $r = lpRequest($query);
+            if (!$r['ok']) {
+                if ($page === 1) lpJson(['success' => false, 'error' => $r['error']], 503);
+                break;
+            }
+            $pageData = lpData($r['body']);
+            $rows = $pageData['products'] ?? [];
+            if (!is_array($rows) || !$rows) break;
+            $allRows = array_merge($allRows, $rows);
+            $pages = (int)($pageData['pages'] ?? 1);
+            if ($page >= max(1, $pages)) break;
+        }
         $out = [];
-        foreach (is_array($rows) ? $rows : [] as $p) {
+        foreach ($allRows as $p) {
             $label = strtolower((string)($p['name'] ?? '') . ' ' . (string)($p['category_name'] ?? ''));
             if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
             $stock = (int)($p['available_quantity'] ?? 0);
@@ -152,7 +164,9 @@ try {
         $cats = lpRequest('/categories');
         $prods = lpRequest('/products?limit=1');
         $b = lpData($balance['body']);
-        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'balance' => $b['balance'] ?? $b['wallet']['balance'] ?? 0, 'currency' => $b['currency'] ?? $b['wallet']['currency'] ?? 'NGN', 'categories_count' => count($cats['body']['records'] ?? []), 'products_count' => (int)($prods['body']['total'] ?? count($prods['body']['products'] ?? []))]]);
+        $catData = $cats['ok'] ? lpData($cats['body']) : [];
+        $productData = $prods['ok'] ? lpData($prods['body']) : [];
+        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'balance' => $b['balance'] ?? $b['wallet']['balance'] ?? 0, 'currency' => $b['currency'] ?? $b['wallet']['currency'] ?? 'NGN', 'categories_count' => count($catData['records'] ?? []), 'products_count' => (int)($productData['total'] ?? count($productData['products'] ?? []))]]);
     }
 
     if ($action === 'order' && $method === 'POST') {
