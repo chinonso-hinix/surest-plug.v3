@@ -1846,8 +1846,8 @@ class Store {
         }
       }
       this.save();
-      if (nextStatus === 'completed') syncOrderToFirestore(order, user?.firebase_uid);
-      return nextStatus !== 'processing';
+      syncOrderToFirestore(order, user?.firebase_uid);
+      return true;
     } catch {
       return false;
     }
