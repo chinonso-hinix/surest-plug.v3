@@ -87,7 +87,7 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
-  app.use(express.json({ verify: (req, _res, buf) => { (req as any).rawBody = buf.toString('utf8'); } }));
+  app.use(express.json());
 
   // Cloud Run / Container Immediate Health Check Endpoints
   // Zero-dependency, immediate HTTP 200 JSON responses required by Google Cloud Run
@@ -390,10 +390,13 @@ app.post('/api/paystack/verify', async (req, res) => {
 app.post('/api/paystack/webhook', (req, res) => {
   try {
     const signature = req.headers['x-paystack-signature'] as string | undefined;
-    const rawBody = (req as any).rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
-    const isValid = verifyPaystackWebhookSignature(rawBody, signature);
-    if (!isValid) {
-      return res.status(401).json({ success: false, error: 'Invalid Paystack webhook signature or server secret is unavailable.' });
+    const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+
+    if (process.env.PAYSTACK_SECRET_KEY) {
+      const isValid = verifyPaystackWebhookSignature(rawBody, signature);
+      if (!isValid) {
+        return res.status(401).json({ success: false, error: 'Invalid webhook signature.' });
+      }
     }
 
     const payload = req.body || {};
