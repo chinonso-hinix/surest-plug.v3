@@ -78,20 +78,28 @@ export async function getLogsPollCategories(isAdmin = false) {
 
 export async function getLogsPollProducts(category?: string, isAdmin = false) {
   const allProducts: any[] = [];
-  for (let page = 1; page <= 10; page++) {
+  const maxPages = 1000;
+  for (let page = 1; page <= maxPages; page++) {
     const params = new URLSearchParams({ limit: '200', availability: 'in-stock', page: String(page) });
     if (category && category !== 'all') params.set('category', category);
     const result = await request<any>(`/products?${params.toString()}`);
     if (!result.success) {
       if (page === 1) return { success: false, error: result.error };
-      break;
+      return { success: false, error: 'LogsPoll catalogue pagination failed; an incomplete product list was not returned.' };
     }
     const pageData = (result.data as any)?.data || result.data;
     const pageProducts = records<any>(pageData);
     if (!pageProducts.length) break;
     allProducts.push(...pageProducts);
-    const pages = Number(pageData?.pages ?? 1);
-    if (page >= Math.max(1, pages)) break;
+    const reportedPages = Number(pageData?.pages);
+    if (Number.isFinite(reportedPages) && reportedPages > 0) {
+      if (page >= reportedPages) break;
+      if (page === maxPages) return { success: false, error: 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.' };
+    } else if (pageProducts.length < 200) {
+      break;
+    } else if (page === maxPages) {
+      return { success: false, error: 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.' };
+    }
   }
   const data = allProducts
     .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || ''}`))
