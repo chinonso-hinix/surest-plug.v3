@@ -127,7 +127,7 @@ try {
 
     if ($action === 'products' && $method === 'GET') {
         $allRows = [];
-        $maxPages = 1000;
+        $maxPages = 20;
         for ($page = 1; $page <= $maxPages; $page++) {
             $query = '/products?availability=in-stock&limit=200&page=' . $page;
             if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
