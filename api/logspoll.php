@@ -15,6 +15,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 
 require_once __DIR__ . '/../includes/auth.php';
 
+// Reject cross-site order submissions. Same-origin JSON requests are allowed.
+if ($method = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin !== '') {
+        $originHost = strtolower((string)parse_url($origin, PHP_URL_HOST));
+        $requestHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+        if ($originHost === '' || ($originHost !== $requestHost && $originHost !== preg_replace('/:\\d+$/', '', $requestHost))) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Cross-origin order requests are not allowed.']);
+            exit;
+        }
+    }
+}
+
 function lpConfig(): array {
     $cfg = [];
     $path = __DIR__ . '/../config/server_config.php';
