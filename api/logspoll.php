@@ -195,8 +195,10 @@ try {
         }
         $catData = lpData($cats['body']);
         $productData = lpData($prods['body']);
+        $categoryRows = $catData['records'] ?? $catData['categories'] ?? (isset($catData[0]) ? $catData : []);
+        $productRows = $productData['products'] ?? (isset($productData[0]) ? $productData : []);
         // Confirm credentials without exposing the supplier's private wallet balance in admin diagnostics.
-        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => count($catData['records'] ?? $catData['categories'] ?? []), 'products_count' => (int)($productData['total'] ?? count($productData['products'] ?? []))]]);
+        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => is_array($categoryRows) ? count($categoryRows) : 0, 'products_count' => (int)($productData['total'] ?? (is_array($productRows) ? count($productRows) : 0))]]);
     }
 
     if ($action === 'order' && $method === 'POST') {
