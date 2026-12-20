@@ -576,7 +576,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
             <div className="p-5 bg-slate-900 text-white rounded-2xl space-y-3 font-mono text-xs border border-slate-800 shadow-inner">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-slate-400 font-sans">
                 <span className="font-bold text-[11px] uppercase tracking-wider text-emerald-400">Account Credentials</span>
-                <span className="text-[10px]">Encrypted Delivery</span>
+                <span className="text-[10px]">Supplier Delivery Details</span>
               </div>
               
               {purchaseSuccessOrder.customer_details?.credentials?.username && (
