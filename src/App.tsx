@@ -15,7 +15,7 @@ import {
   onFirebaseAuthStateChanged 
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, loginWithFirebaseSession } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -332,16 +332,26 @@ export const App: React.FC = () => {
       try {
         const res = await loginWithGoogle();
         if (res.success && res.user && res.user.email) {
-          const syncedUser = store.syncFirebaseUser(
-            res.user.uid,
-            res.user.email,
-            res.user.displayName || 'Surest Plug User',
-            res.user.photoURL || undefined
-          );
-          setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(res.user.uid).then(() => refreshData());
-          refreshData();
-          setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
+          // Prefer a verified MySQL session when this Firebase identity matches an existing account.
+          // Firebase-only users retain the existing Firebase experience; no MySQL account is auto-created.
+          const serverSession = res.idToken ? await loginWithFirebaseSession(res.idToken) : null;
+          if (serverSession?.success && serverSession.user) {
+            const syncedUser = store.syncServerUser(serverSession.user);
+            setCurrentUser(syncedUser);
+            refreshData();
+            setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
+          } else {
+            const syncedUser = store.syncFirebaseUser(
+              res.user.uid,
+              res.user.email,
+              res.user.displayName || 'Surest Plug User',
+              res.user.photoURL || undefined
+            );
+            setCurrentUser(syncedUser);
+            store.hydrateAuthenticatedUserFromFirestore(res.user.uid).then(() => refreshData());
+            refreshData();
+            setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
+          }
         } else if (res.error) {
           alert(res.error);
         }
