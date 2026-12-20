@@ -4,7 +4,7 @@
  * Sidebar, Top Header, Balance Card, Orders KPIs, Quick Actions, Recent Orders, Recent Transactions
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, Order, Transaction, Deposit, CustomOrder, SupportTicket } from '../types';
 import { Sidebar } from '../components/Sidebar';
 import { SPLoader } from '../components/SPLoader';
@@ -48,6 +48,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onReplySupportTicket,
   onUpdateProfile
 }) => {
+
+  // Reconcile pending LogsPoll account purchases when the customer opens the dashboard.
+  useEffect(() => {
+    if (!currentUser) return;
+    const pendingOrders = orders.filter(
+      order => order.user_id === currentUser.id &&
+        order.category === 'account_logs' &&
+        order.status === 'processing' &&
+        order.customer_details?.supplier === 'logspoll'
+    );
+    pendingOrders.forEach(order => {
+      void store.syncLogsPollOrderStatus(currentUser.id, order.order_reference);
+    });
+  }, [currentUser?.id, orders]);
   // Dashboard Collapsible Menu state
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
 
