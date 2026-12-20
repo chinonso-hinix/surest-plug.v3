@@ -396,18 +396,17 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
               {/* Included Features */}
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Package Inclusions</h4>
-                <ul className="space-y-2">
-                  {(detailsModalProduct.features || ['Supplier-listed account details', 'Credentials shown after delivery', 'Order status available in your dashboard']).map((feat, idx) => (
-                    <li key={`detail-feat-${idx}`} className="flex items-center gap-2.5 text-xs text-slate-700">
-                      <div className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                        <svg className="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                        </svg>
-                      </div>
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
+                {detailsModalProduct.features?.length ? (
+                  <ul className="space-y-2">
+                    {detailsModalProduct.features.map((feat, idx) => (
+                      <li key={`detail-feat-${idx}`} className="flex items-center gap-2.5 text-xs text-slate-700">
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-500">No additional features provided by the supplier.</p>
+                )}
               </div>
 
               {/* Security Guidance Note */}
