@@ -62,18 +62,6 @@ export function registerWithPHP(
   });
 }
 
-
-/**
- * Exchange a verified Firebase ID token for the matching MySQL account session.
- * The server links only an existing active account with the same verified email.
- */
-export function loginWithFirebaseSession(idToken: string) {
-  return request('/api/auth/firebase-link', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${idToken}` }
-  });
-}
-
 export function getPHPCurrentUser() {
   return request('/api/auth/me', {
     method: 'GET'
