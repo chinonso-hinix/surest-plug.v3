@@ -5,8 +5,8 @@
  * Features:
  * - Dynamic category navigation
  * - Real live account inventory
- * - Surest Plug pricing applied
- * - Instant delivery of credentials upon purchase
+ * - Live LogsPoll NGN pricing
+ * - Supplier fulfillment and order-status tracking
  * - Safety guidance for newly acquired accounts
  */
 
@@ -42,7 +42,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   // Lock body scroll when any modal is open on mobile/tablet
   useBodyScrollLock(Boolean(selectedProduct || detailsModalProduct || purchaseSuccessOrder));
 
-  // Load Categories & Products from Cartlogs
+  // Load Categories & Products from LogsPoll
   useEffect(() => {
     let isMounted = true;
 
@@ -147,8 +147,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
             Social Media Account Logs & Profiles
           </h1>
           <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-            Acquire verified, high-trust, and aged social media accounts with instant credential delivery. 
-            All credentials are encrypted and accessible immediately after purchase.
+            Browse live account and logs inventory from our supplier. Delivery timing and credential format depend on the selected product; track each order from your dashboard.
           </p>
         </div>
 
@@ -392,7 +391,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Package Inclusions</h4>
                 <ul className="space-y-2">
-                  {(detailsModalProduct.features || ['Full Email Access', 'Instant Credentials', 'Clean Security History']).map((feat, idx) => (
+                  {(detailsModalProduct.features || ['Supplier-listed account details', 'Credentials shown after delivery', 'Order status available in your dashboard']).map((feat, idx) => (
                     <li key={`detail-feat-${idx}`} className="flex items-center gap-2.5 text-xs text-slate-700">
                       <div className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
                         <svg className="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20">
@@ -542,7 +541,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         </div>
       )}
 
-      {/* Purchase Success & Instant Credentials Modal */}
+      {/* Purchase Success & Credentials Modal */}
       {purchaseSuccessOrder && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
