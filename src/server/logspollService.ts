@@ -102,7 +102,7 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
     }
   }
   const data = allProducts
-    .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || ''}`))
+    .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || p.category || ''}`))
     .map(p => {
       // LogsPoll returns NGN supplier prices. Keep the existing Surest Plug selling-price
       // formula unchanged and retain the real supplier cost separately for admin accounting.
