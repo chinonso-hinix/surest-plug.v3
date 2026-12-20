@@ -304,7 +304,7 @@ app.post(['/api/cartlogs/order', '/api/logspoll/order'], async (_req, res) => {
 app.get(['/api/cartlogs/status', '/api/logspoll/status'], (_req, res) => {
   res.status(503).json({ success: false, error: 'LogsPoll order status is unavailable until secure order records are enabled.' });
 });
-app.post('/api/admin/cartlogs/test', async (_req, res) => {
+app.get(['/api/admin/cartlogs/test', '/api/logspoll/test'], async (_req, res) => {
   const result = await testLogsPollConnection();
   res.status(result.success ? 200 : 503).json(result);
 });
