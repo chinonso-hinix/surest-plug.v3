@@ -87,6 +87,17 @@ if (strpos($route, 'smm') === 0 || strpos($route, 'admin/followspanel') === 0) {
     exit;
 }
 
+// 6. LogsPoll Accounts & Logs routes.
+if (strpos($route, 'logspoll') === 0) {
+    $subRoute = preg_replace('#^logspoll/?#i', '', $route);
+    $subRoute = trim($subRoute, '/');
+    if (empty($_GET['action'])) {
+        $_GET['action'] = $subRoute ?: 'products';
+    }
+    require __DIR__ . '/logspoll.php';
+    exit;
+}
+
 // 6. Cartlogs Account Logs Routes
 if (strpos($route, 'cartlogs') === 0 || strpos($route, 'admin/cartlogs') === 0) {
     $subRoute = preg_replace('#^(cartlogs|admin/cartlogs)/?#i', '', $route);
