@@ -1,6 +1,6 @@
 /**
  * Surest Plug - Social Media Logs & Accounts Marketplace
- * Powered securely by the Cartlogs API connector
+ * Powered securely by the LogsPoll API connector
  * 
  * Features:
  * - Dynamic category navigation
@@ -13,7 +13,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { User, CartlogsProduct, CartlogsCategory, Order } from '../types';
 import { store } from '../lib/store';
-import { calculateSellingPrice } from '../lib/pricing';
 import { useBodyScrollLock } from '../lib/scrollLock';
 
 interface SocialMediaLogsPageProps {
@@ -21,94 +20,6 @@ interface SocialMediaLogsPageProps {
   onNavigate: (route: string, params?: any) => void;
   onRequireAuth?: () => void;
 }
-
-// Fallback high-quality catalog for offline/preview when API key is pending
-const FALLBACK_LOGS_PRODUCTS: CartlogsProduct[] = [
-  {
-    id: 'sp-log-ig-1',
-    title: 'Instagram Aged Creator Account (2019) • 12.5k Followers',
-    category: 'Instagram',
-    description: 'High-trust 2019 aged Instagram account with 12,500 organic followers, clean status, and full original email access.',
-    supplier_price: 18000,
-    price: calculateSellingPrice(18000), // ₦23,000
-    stock: 4,
-    in_stock: true,
-    followers_count: '12,500',
-    following_count: '240',
-    account_age: '2019 (5+ Years)',
-    verification_status: 'verified',
-    features: ['12.5k Organic Followers', 'Aged 2019 (High Trust Score)', 'Original Gmail Included', 'Instant Login Access', 'Clean Security History']
-  },
-  {
-    id: 'sp-log-fb-1',
-    title: 'Facebook Aged Marketplace Account (2018) • 2FA Active',
-    category: 'Facebook',
-    description: 'Aged 2018 Facebook profile with active Marketplace access, 2-Factor Authentication enabled, and clean identity history.',
-    supplier_price: 12000,
-    price: calculateSellingPrice(12000), // ₦17,000
-    stock: 6,
-    in_stock: true,
-    followers_count: '850 Friends',
-    account_age: '2018 (6 Years)',
-    verification_status: 'verified',
-    features: ['Active FB Marketplace Enabled', 'Aged 2018 Account', '2FA Backup Codes Included', 'Full Email Access Included']
-  },
-  {
-    id: 'sp-log-tt-1',
-    title: 'TikTok Creator Rewards Monetized Account • 25k Followers',
-    category: 'TikTok',
-    description: 'Live-enabled and Creator Rewards beta eligible TikTok account with 25,000 organic tier-1 viewers and zero strikes.',
-    supplier_price: 35000,
-    price: calculateSellingPrice(35000), // ₦40,000
-    stock: 2,
-    in_stock: true,
-    followers_count: '25,400',
-    account_age: '2021',
-    verification_status: 'unverified',
-    features: ['Creator Rewards Eligible', 'Live Streaming Enabled', '25.4k Organic Followers', 'Zero Copyright Strikes']
-  },
-  {
-    id: 'sp-log-tw-1',
-    title: 'Twitter / X Aged Business Profile (2017) • 5k Followers',
-    category: 'Twitter (X)',
-    description: 'Established 2017 Twitter/X profile with 5,000 real tech/crypto followers and clean algorithmic standing.',
-    supplier_price: 15000,
-    price: calculateSellingPrice(15000), // ₦20,000
-    stock: 5,
-    in_stock: true,
-    followers_count: '5,100',
-    account_age: '2017 (7 Years)',
-    verification_status: 'verified',
-    features: ['2017 Aged Account', '5.1k Active Followers', 'API & Developer Enabled', 'Clean Spam Score']
-  },
-  {
-    id: 'sp-log-tg-1',
-    title: 'Telegram Aged Account with Crypto / Trading Channel Admin',
-    category: 'Telegram',
-    description: 'Aged Telegram session + phone ownership with 3,200 member organic crypto discussion channel included.',
-    supplier_price: 20000,
-    price: calculateSellingPrice(20000), // ₦25,000
-    stock: 3,
-    in_stock: true,
-    followers_count: '3,200 Channel Members',
-    account_age: '2020',
-    verification_status: 'unverified',
-    features: ['Aged 2020 Telegram Account', '3.2k Member Channel Admin', 'Session + TData Files', 'Clean Standing']
-  },
-  {
-    id: 'sp-log-gm-1',
-    title: 'Google / Gmail Aged PVA Master Bundle (Pack of 5)',
-    category: 'Google / Gmail',
-    description: 'Pack of 5 high-reputation aged Google accounts (2019-2021) with YouTube channels created and recovery emails set.',
-    supplier_price: 8000,
-    price: calculateSellingPrice(8000), // ₦16,000
-    stock: 12,
-    in_stock: true,
-    account_age: '2019-2021',
-    verification_status: 'verified',
-    features: ['5 Individual Aged Accounts', 'Phone Verified (PVA)', 'YouTube Channel Activated', 'POP3 / IMAP Enabled']
-  }
-];
 
 export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   currentUser,
@@ -159,9 +70,8 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         }
       } catch {
         if (isMounted) {
-          setProducts(FALLBACK_LOGS_PRODUCTS);
-          const uniqueCats = Array.from(new Set(FALLBACK_LOGS_PRODUCTS.map(p => p.category)));
-          setCategories(uniqueCats.map((name, idx) => ({ id: idx + 1, name, slug: name.toLowerCase() })));
+          setProducts([]);
+          setCategories([]);
         }
       } finally {
         if (isMounted) setLoading(false);
