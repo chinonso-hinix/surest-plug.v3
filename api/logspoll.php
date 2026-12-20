@@ -114,7 +114,8 @@ try {
     if ($action === 'categories' && $method === 'GET') {
         $r = lpRequest('/categories');
         if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
-        $rows = $r['body']['records'] ?? $r['body']['categories'] ?? $r['body']['data']['records'] ?? $r['body']['data']['categories'] ?? [];
+        $categoryData = lpData($r['body']);
+        $rows = $categoryData['records'] ?? $categoryData['categories'] ?? (isset($categoryData[0]) ? $categoryData : []);
         $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
             $label = strtolower((string)($c['name'] ?? $c['slug'] ?? ''));
             return !preg_match('/smm|boost|follower|likes|views|subscriber/', $label);
@@ -138,7 +139,7 @@ try {
                 lpJson(['success' => false, 'error' => 'LogsPoll catalogue pagination failed; an incomplete product list was not returned.'], 503);
             }
             $pageData = lpData($r['body']);
-            $rows = $pageData['products'] ?? [];
+            $rows = $pageData['products'] ?? (isset($pageData[0]) ? $pageData : []);
             if (!is_array($rows) || !$rows) break;
             $allRows = array_merge($allRows, $rows);
             $reportedPages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : 0;
