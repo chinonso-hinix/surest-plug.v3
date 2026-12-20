@@ -1629,62 +1629,7 @@ class Store {
         cartlogsOrderId = resData.data.supplier_order_id || resData.data.order_id;
         providerStatus = resData.data.status || 'completed';
       } else {
-        // Pending means the MySQL wallet has been reserved; mirror the authoritative balance.
-        if (resData.pending && resData.order_reference) {
-          const reservedBalance = Number(resData.balance_after);
-          if (Number.isFinite(reservedBalance)) {
-            const balanceBefore = user.balance;
-            user.balance = reservedBalance;
-            this.users[userIndex] = user;
-            if (this.currentUser && this.currentUser.id === userId) this.currentUser = user;
-            if (!this.orders.some(o => o.order_reference === resData.order_reference)) {
-              const pendingOrder: Order = {
-                id: this.orders.length ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
-                order_reference: resData.order_reference,
-                user_id: user.id,
-                user_name: user.full_name,
-                user_email: user.email,
-                product_name: product.title,
-                category: 'account_logs',
-                amount: totalPrice,
-                status: 'processing',
-                payment_status: 'paid',
-                customer_details: {
-                  supplier: 'logspoll',
-                  logspoll_product_id: product.id,
-                  quantity: qty,
-                  idempotency_key: idempotencyKey,
-                  provider_status: 'processing'
-                },
-                created_at: new Date().toISOString()
-              };
-              this.orders.unshift(pendingOrder);
-              syncOrderToFirestore(pendingOrder, user.firebase_uid);
-              const pendingTx: Transaction = {
-                id: this.transactions.length ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-                user_id: user.id,
-                user_name: user.full_name,
-                user_email: user.email,
-                type: 'account_logs_purchase',
-                amount: totalPrice,
-                currency: 'NGN',
-                balance_before: balanceBefore,
-                balance_after: reservedBalance,
-                reference: resData.order_reference,
-                payment_reference: resData.order_reference,
-                status: 'pending',
-                description: `LogsPoll account order processing: ${product.title}`,
-                payment_method: 'wallet',
-                created_at: new Date().toISOString()
-              };
-              this.transactions.unshift(pendingTx);
-              syncTransactionToFirestore(pendingTx, user.firebase_uid);
-            }
-            this.save();
-            syncUserBalanceToFirestore(user.firebase_uid, reservedBalance);
-          }
-        }
-        return { success: false, error: resData.error || 'Your order is processing. Check your order history for updates.' };
+        return { success: false, error: resData.error || 'Accounts & Logs purchases are temporarily unavailable.' };
       }
     } catch {
       return {
@@ -1779,78 +1724,6 @@ class Store {
 
     this.save();
     return { success: true, order: newOrder };
-  }
-
-  /**
-   * Reconcile a pending LogsPoll order against the authenticated MySQL order record.
-   */
-  public async syncLogsPollOrderStatus(userId: number, orderReference: string): Promise<boolean> {
-    try {
-      const response = await fetch(`/api/logspoll/status?orderReference=${encodeURIComponent(orderReference)}&userId=${encodeURIComponent(String(userId))}`, {
-        method: 'GET',
-        credentials: 'include'
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.data) return false;
-      const data = result.data;
-      const order = this.orders.find(o => o.user_id === userId && o.order_reference === orderReference);
-      if (!order) return false;
-      if (data.status !== 'completed' && data.status !== 'refunded') return false;
-
-      const nextStatus = data.status;
-      order.status = nextStatus;
-      order.payment_status = data.payment_status || (nextStatus === 'refunded' ? 'refunded' : 'paid');
-      order.updated_at = new Date().toISOString();
-      order.customer_details = {
-        ...(order.customer_details || {}),
-        provider_status: nextStatus,
-        ...(data.credentials ? { credentials: data.credentials } : {})
-      };
-
-      const user = this.users.find(u => u.id === userId);
-      const balanceAfter = Number(data.balance_after);
-      if (user && Number.isFinite(balanceAfter)) {
-        user.balance = balanceAfter;
-        if (this.currentUser?.id === userId) this.currentUser = user;
-        syncUserBalanceToFirestore(user.firebase_uid, balanceAfter);
-      }
-
-      const purchaseTx = this.transactions.find(t => t.user_id === userId && t.reference === orderReference);
-      if (purchaseTx && nextStatus === 'completed') {
-        purchaseTx.status = 'successful';
-        purchaseTx.order_status = 'completed';
-        purchaseTx.delivery_status = 'delivered';
-      } else if (purchaseTx && nextStatus === 'refunded') {
-        purchaseTx.status = 'failed';
-        purchaseTx.order_status = 'refunded';
-        if (!this.transactions.some(t => t.reference === `${orderReference}-RF`)) {
-          const balanceBefore = Number.isFinite(balanceAfter) ? balanceAfter - Number(data.amount || order.amount) : Number(user?.balance || 0);
-          const refundTx: Transaction = {
-            id: this.transactions.length ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-            user_id: userId,
-            user_name: user?.full_name,
-            user_email: user?.email,
-            type: 'refund',
-            amount: Number(data.amount || order.amount),
-            currency: 'NGN',
-            balance_before: balanceBefore,
-            balance_after: Number.isFinite(balanceAfter) ? balanceAfter : balanceBefore + order.amount,
-            reference: `${orderReference}-RF`,
-            status: 'successful',
-            description: `LogsPoll account order refund: ${order.product_name}`,
-            payment_method: 'wallet',
-            created_at: new Date().toISOString()
-          };
-          this.transactions.unshift(refundTx);
-          syncTransactionToFirestore(refundTx, user?.firebase_uid);
-        }
-      }
-      this.save();
-      syncOrderToFirestore(order, user?.firebase_uid);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   /**
