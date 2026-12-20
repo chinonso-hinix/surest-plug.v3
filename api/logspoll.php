@@ -113,7 +113,11 @@ function lpDeliveredDetails(array $body): ?array {
             if (in_array($normalized, ['instructions', 'details', 'note'], true)) $instructions[] = (string)$value;
         }
     }
-    if ($instructions) $credentials['additional_info'] = implode("\n", $instructions);
+    if ($instructions) {
+        $credentials['additional_info'] = implode("\n", $instructions);
+    } else {
+        $credentials['additional_info'] = json_encode($entitlements, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
     $credentials['raw_details'] = json_encode($entitlements, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     return $credentials;
 }
