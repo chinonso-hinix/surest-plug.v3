@@ -1876,7 +1876,7 @@ class Store {
    */
   public async fetchAdminCartlogsCategories(): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
     try {
-      const res = await fetch('/api/admin/cartlogs/categories');
+      const res = await fetch('/api/logspoll/categories');
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         return { success: true, categories: data.data };
@@ -1911,21 +1911,11 @@ class Store {
    * Admin Inspect Cartlogs OTP Capabilities
    */
   public async inspectCartlogsOtpCapabilities(): Promise<{ supported: boolean; categories: string[]; message: string }> {
-    try {
-      const res = await fetch('/api/admin/cartlogs/capabilities');
-      const data = await res.json();
-      return {
-        supported: Boolean(data.supported),
-        categories: data.categories || [],
-        message: data.message || 'Cartlogs OTP inspection complete.'
-      };
-    } catch {
-      return {
-        supported: false,
-        categories: [],
-        message: 'Cartlogs does not expose international phone/OTP verification numbers in its documented categories.'
-      };
-    }
+    return {
+      supported: false,
+      categories: [],
+      message: 'LogsPoll documentation does not list OTP or international phone-number capabilities.'
+    };
   }
 
   // ==========================================
