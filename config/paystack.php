@@ -78,10 +78,10 @@ function paystack_initialize(
     array $metadata = []
 ): array {
     $numericAmount = (float)$amountInNaira;
-    if ($numericAmount < 100) {
+    if ($numericAmount < 1000) {
         return [
             'success' => false,
-            'error' => 'Minimum deposit amount is ₦100.'
+            'error' => 'Minimum deposit amount is ₦1,000.'
         ];
     }
     if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -123,7 +123,12 @@ function paystack_initialize(
         ]
     ]);
 
-    // If server has PAYSTACK_SECRET_KEY, call Paystack REST API
+    // Wallet funding must never fall back to an unverified browser-only popup.
+    if (empty($secretKey)) {
+        return ['success' => false, 'error' => 'Paystack is not configured securely on the server.'];
+    }
+
+    // Call Paystack REST API using the server-only secret key.
     if (!empty($secretKey)) {
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, PAYSTACK_API_BASE_URL . '/transaction/initialize');
@@ -166,15 +171,9 @@ function paystack_initialize(
         }
     }
 
-    // Standard client popup fallback data
     return [
-        'success' => true,
-        'data' => [
-            'reference' => $reference,
-            'amountInKobo' => $amountInKobo,
-            'amountInNaira' => $amountInNairaInt,
-            'publicKey' => $publicKey
-        ]
+        'success' => false,
+        'error' => 'Unable to initialize payment securely with Paystack. Please try again.'
     ];
 }
 
@@ -203,6 +202,14 @@ function paystack_verify(
     }
 
     $secretKey = PAYSTACK_SECRET_KEY;
+
+    if (empty($secretKey)) {
+        return [
+            'success' => false,
+            'verified' => false,
+            'error' => 'Paystack verification is unavailable because the server secret key is not configured.'
+        ];
+    }
 
     if (!empty($secretKey)) {
         $ch = curl_init();
@@ -267,18 +274,6 @@ function paystack_verify(
                 }
             }
         }
-    }
-
-    // If secret key is not set, allow verified test mock for test mode reference
-    if (empty($secretKey) && (strpos($cleanRef, 'SP-PAY-') === 0 || strpos($cleanRef, 'T') === 0)) {
-        return [
-            'success' => true,
-            'verified' => true,
-            'reference' => $cleanRef,
-            'amount' => $expectedAmountInNaira ?: 1000,
-            'customerEmail' => $userEmail,
-            'gatewayResponse' => 'Approved (Test Mode)'
-        ];
     }
 
     return [
