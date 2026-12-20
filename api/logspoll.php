@@ -270,12 +270,12 @@ try {
     }
 
     if ($action === 'order' && $method === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($input)) lpJson(['success' => false, 'error' => 'Invalid order request.'], 400);
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'A secure wallet session is required. Sign in with your Surest Plug email and password. Google sign-in wallets must be linked before purchasing.'], 401);
         $requestedUserId = (int)($input['userId'] ?? 0);
         if ($requestedUserId !== (int)$user['id']) lpJson(['success' => false, 'error' => 'The signed-in account does not match this order. Please refresh and sign in again.'], 403);
-        $input = json_decode(file_get_contents('php://input'), true);
-        if (!is_array($input)) lpJson(['success' => false, 'error' => 'Invalid order request.'], 400);
         $productId = trim((string)($input['productId'] ?? $input['product_id'] ?? ''));
         $quantity = filter_var($input['quantity'] ?? 1, FILTER_VALIDATE_INT);
         $idem = trim((string)($input['idempotencyKey'] ?? $input['request_id'] ?? ''));
