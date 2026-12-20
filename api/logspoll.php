@@ -84,8 +84,23 @@ function lpDeliveredDetails(array $body): ?array {
     if (is_array($data['product_entitlements'] ?? null)) $entitlements[] = $data['product_entitlements'];
     if (is_array($data['credentials'] ?? null)) $entitlements[] = $data['credentials'];
     if (!$entitlements) return null;
-    return ['supplier' => 'logspoll', 'entitlements' => $entitlements, 'raw_details' => json_encode($entitlements, JSON_UNESCAPED_SLASHES)];
+
+    $credentials = ['supplier' => 'logspoll', 'entitlements' => $entitlements];
+    $allowed = ['username', 'password', 'email', 'email_password', 'two_factor_key', 'two_factor_code', 'recovery_email'];
+    $instructions = [];
+    foreach ($entitlements as $entitlement) {
+        foreach ($entitlement as $key => $value) {
+            if (!is_scalar($value) || trim((string)$value) === '') continue;
+            $normalized = strtolower((string)$key);
+            if (in_array($normalized, $allowed, true)) $credentials[$normalized] = (string)$value;
+            if (in_array($normalized, ['instructions', 'details', 'note'], true)) $instructions[] = (string)$value;
+        }
+    }
+    if ($instructions) $credentials['additional_info'] = implode("\n", $instructions);
+    $credentials['raw_details'] = json_encode($entitlements, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    return $credentials;
 }
+
 function lpJson(array $data, int $status = 200): void {
     http_response_code($status);
     echo json_encode($data, JSON_UNESCAPED_SLASHES);
