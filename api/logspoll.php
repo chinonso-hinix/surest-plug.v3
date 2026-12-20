@@ -160,19 +160,30 @@ try {
         $order = $stmt->fetch();
         if (!$order) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
         $details = json_decode((string)$order['customer_details'], true) ?: [];
-        if ($order['status'] === 'processing' && !empty($details['supplier_order_id'])) {
-            $check = lpRequest('/orders/' . rawurlencode((string)$details['supplier_order_id']), true);
+        if ($order['status'] === 'processing') {
+            // If the original create request timed out before its response was saved,
+            // safely repeat it with the same supplier idempotency key.
+            if (!empty($details['supplier_order_id'])) {
+                $check = lpRequest('/orders/' . rawurlencode((string)$details['supplier_order_id']), true);
+            } elseif (!empty($details['idempotency_key']) && !empty($details['supplier_product_id'])) {
+                $retryPayload = ['product_id' => $details['supplier_product_id'], 'quantity' => (int)($details['quantity'] ?? 1), 'request_id' => $details['idempotency_key']];
+                $check = lpRequest('/orders', true, $retryPayload, (string)$details['idempotency_key']);
+            } else {
+                $check = ['ok' => false];
+            }
             if ($check['ok']) {
                 $body = $check['body'];
                 $data = lpData($body);
                 $fulfillment = strtolower((string)($data['fulfillment_status'] ?? $data['status'] ?? 'processing'));
                 $credentials = lpDeliveredDetails($body);
+                $resolvedSupplierId = $data['order_id'] ?? $data['id'] ?? $data['reference'] ?? ($details['supplier_order_id'] ?? null);
                 $pdo->beginTransaction();
                 $lock = $pdo->prepare("SELECT id, status, customer_details FROM orders WHERE id = ? FOR UPDATE");
                 $lock->execute([$order['id']]);
                 $fresh = $lock->fetch();
                 if ($fresh && $fresh['status'] === 'processing') {
                     $freshDetails = json_decode((string)$fresh['customer_details'], true) ?: [];
+                    if ($resolvedSupplierId) $freshDetails['supplier_order_id'] = (string)$resolvedSupplierId;
                     if ($credentials && $fulfillment === 'delivered') {
                         $freshDetails['credentials'] = $credentials;
                         $freshDetails['provider_status'] = 'delivered';
@@ -189,6 +200,7 @@ try {
                         $pdo->prepare("UPDATE orders SET status = 'refunded', payment_status = 'refunded' WHERE id = ?")->execute([$order['id']]);
                         $pdo->prepare("INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description) VALUES (?, 'refund', ?, ?, ?, ?, ?)")->execute([(int)$user['id'], $amount, $before, $after, $reference . '-RF', 'LogsPoll order failed; automatic wallet refund.']);
                         $order['status'] = 'refunded';
+                        $order['payment_status'] = 'refunded';
                     } else {
                         $freshDetails['provider_status'] = $fulfillment;
                         $pdo->prepare("UPDATE orders SET customer_details = ? WHERE id = ?")->execute([json_encode($freshDetails, JSON_UNESCAPED_SLASHES), $order['id']]);
@@ -198,7 +210,9 @@ try {
                 $pdo->commit();
             }
         }
-        lpJson(['success' => true, 'data' => ['order_reference' => $order['order_reference'], 'product_name' => $order['product_name'], 'amount' => (float)$order['amount'], 'status' => $order['status'], 'payment_status' => $order['payment_status'], 'credentials' => $details['credentials'] ?? null, 'created_at' => $order['created_at']]]);
+        $balanceStmt = $pdo->prepare("SELECT balance FROM users WHERE id = ? LIMIT 1");
+        $balanceStmt->execute([(int)$user['id']]);
+        lpJson(['success' => true, 'data' => ['order_reference' => $order['order_reference'], 'product_name' => $order['product_name'], 'amount' => (float)$order['amount'], 'status' => $order['status'], 'payment_status' => $order['payment_status'], 'credentials' => $details['credentials'] ?? null, 'balance_after' => (float)$balanceStmt->fetchColumn(), 'created_at' => $order['created_at']]]);
     }
 
     if ($action === 'order' && $method === 'POST') {
