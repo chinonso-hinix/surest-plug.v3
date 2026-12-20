@@ -235,7 +235,7 @@ try {
             $supplierOrderId = $details['supplier_order_id'] ?? null;
             if ($existing['status'] === 'completed') {
                 $pdo->commit();
-                lpJson(['success' => true, 'data' => ['order_reference' => $orderRef, 'order_id' => $existing['id'], 'status' => 'completed', 'credentials' => $details['credentials'] ?? null, 'amount' => (float)$existing['amount']]]);
+                lpJson(['success' => true, 'data' => ['order_reference' => $orderRef, 'order_id' => $existing['id'], 'status' => 'completed', 'credentials' => $details['credentials'] ?? null, 'amount' => (float)$existing['amount'], 'balance_after' => (float)$user['balance']]]);
             }
             if (in_array($existing['status'], ['refunded', 'cancelled'], true)) {
                 $pdo->commit();
@@ -309,7 +309,9 @@ try {
         }
         $pdo->commit();
         if ($credentials && $fulfillment === 'delivered') {
-            lpJson(['success' => true, 'data' => ['order_reference' => $orderRef, 'order_id' => $row['id'] ?? null, 'status' => 'completed', 'credentials' => $credentials, 'amount' => $total, 'supplier_order_id' => $supplierOrderId]]);
+            $balanceQuery = $pdo->prepare("SELECT balance FROM users WHERE id = ? LIMIT 1");
+            $balanceQuery->execute([$userId]);
+            lpJson(['success' => true, 'data' => ['order_reference' => $orderRef, 'order_id' => $row['id'] ?? null, 'status' => 'completed', 'credentials' => $credentials, 'amount' => $total, 'supplier_order_id' => $supplierOrderId, 'balance_after' => (float)$balanceQuery->fetchColumn()]]);
         }
         $balanceQuery = $pdo->prepare("SELECT balance FROM users WHERE id = ? LIMIT 1");
         $balanceQuery->execute([$userId]);
