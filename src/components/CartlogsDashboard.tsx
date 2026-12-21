@@ -52,8 +52,8 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   // Filter Accounts & Logs orders
   const cartlogsOrders = useMemo(() => {
     return orders.filter(o => 
-      o.customer_details?.supplier === 'cartlogs' || o.customer_details?.supplier === 'logspoll' || 
-      o.category === 'account_logs' ||
+      ['cartlogs', 'logspoll'].includes(String(o.customer_details?.supplier || '').toLowerCase()) ||
+      ['account_logs', 'accounts_logs'].includes(String(o.category || '').toLowerCase()) ||
       o.order_reference.startsWith('SP-LOG-')
     );
   }, [orders]);
