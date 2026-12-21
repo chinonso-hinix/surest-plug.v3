@@ -11,6 +11,7 @@ $dsn = "mysql:host={$host};dbname={$db};charset=utf8mb4";
 $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
 $pdo = new PDO($dsn, $user, $pass, $options);
 // Match the production migration's explicit utf8mb4 collation for all fixture tables.
+$pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
 $pdo->exec("ALTER DATABASE `{$db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
 function assertSameValue($expected, $actual, string $message): void {
@@ -85,7 +86,6 @@ assertSameValue(null, lpReconciliationRequest($missingKeyRetry), 'Reconciliation
 
 // Do not fork while the parent has an open PDO socket: child teardown can close
 // the inherited descriptor and invalidate the parent's MySQL connection.
-$pdo = null;
 $pdo = null;
 // Two independent requests with the same idempotency key must reserve and debit only once.
 if (!function_exists('pcntl_fork')) throw new RuntimeException('pcntl is required for concurrent ledger integration tests.');
