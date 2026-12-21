@@ -3,9 +3,7 @@ on:
   push:
     branches:
       - main
-  pull_request:
-    branches:
-      - main
+      - fix/logspoll-accounts-logs
 jobs:
   build-and-lint:
     runs-on: ubuntu-latest
