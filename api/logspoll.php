@@ -74,9 +74,11 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
     curl_close($ch);
     if ($raw === false) return ['ok' => false, 'status' => 0, 'ambiguous' => true, 'error' => $curlError ?: 'Supplier connection failed.'];
     $body = json_decode($raw, true);
-    if (!is_array($body)) return ['ok' => false, 'status' => $status, 'ambiguous' => $status >= 500 || $status === 0, 'error' => 'LogsPoll returned an unreadable response.'];
+    if (!is_array($body)) return ['ok' => false, 'status' => $status, 'ambiguous' => $payload !== null || $status >= 500 || $status === 0, 'error' => 'LogsPoll returned an unreadable response.'];
     if ($status < 200 || $status >= 300 || (($body['success'] ?? true) === false) || (($body['ok'] ?? true) === false)) {
-        return ['ok' => false, 'status' => $status, 'ambiguous' => $status >= 500, 'error' => (string)($body['message'] ?? $body['error'] ?? 'LogsPoll request failed.'), 'body' => $body];
+        // A non-2xx POST response does not, by itself, prove that no supplier order was created.
+        // Keep the reservation pending reconciliation unless LogsPoll provides a documented definitive rejection contract.
+        return ['ok' => false, 'status' => $status, 'ambiguous' => $payload !== null || $status >= 500, 'error' => (string)($body['message'] ?? $body['error'] ?? 'LogsPoll request failed.'), 'body' => $body];
     }
     return ['ok' => true, 'status' => $status, 'body' => $body];
 }
@@ -196,7 +198,9 @@ function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
 
 function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): array {
     $data = lpOrderData($providerBody);
-    $providerId = trim((string)($data['order_id'] ?? $data['id'] ?? $data['reference'] ?? ''));
+    // Only use documented order identifiers for GET /orders/:id; a payment/reference token
+    // is not assumed to be a valid provider order ID.
+    $providerId = trim((string)($data['order_id'] ?? $data['id'] ?? ''));
     $fulfillment = strtolower(trim((string)($data['fulfillment_status'] ?? '')));
     $payment = strtolower(trim((string)($data['payment_status'] ?? '')));
     $mapped = lpLedgerStatus($fulfillment);
