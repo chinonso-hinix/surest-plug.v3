@@ -21,7 +21,7 @@ interface SocialMediaLogsPageProps {
   onRequireAuth?: () => void;
 }
 
-const ACCOUNTS_LOGS_PURCHASES_ENABLED = false;
+const ACCOUNTS_LOGS_PURCHASES_ENABLED = true;
 
 export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   currentUser,
@@ -39,6 +39,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   const [detailsModalProduct, setDetailsModalProduct] = useState<CartlogsProduct | null>(null);
   const [purchasing, setPurchasing] = useState<boolean>(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [purchaseRequestId, setPurchaseRequestId] = useState<string | null>(null);
   const [purchaseSuccessOrder, setPurchaseSuccessOrder] = useState<Order | null>(null);
 
   // Lock body scroll when any modal is open on mobile/tablet
@@ -100,23 +101,27 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       }
       return;
     }
-    if (!ACCOUNTS_LOGS_PURCHASES_ENABLED) return;
+    const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setPurchaseRequestId(`sp-al-${requestId}`);
     setPurchaseError(null);
     setSelectedProduct(product);
   };
 
   // Handle Confirm Purchase
   const handleConfirmPurchase = async () => {
-    if (!ACCOUNTS_LOGS_PURCHASES_ENABLED || !selectedProduct || !currentUser) return;
+    if (!selectedProduct || !currentUser || !purchaseRequestId) return;
     
     setPurchasing(true);
     setPurchaseError(null);
 
     try {
-      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1);
+      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1, catalogPage, purchaseRequestId);
       if (res.success && res.order) {
         setPurchaseSuccessOrder(res.order);
         setSelectedProduct(null);
+        setPurchaseRequestId(null);
       } else {
         setPurchaseError(res.error || 'Failed to complete order. Please try again.');
       }
@@ -143,9 +148,6 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
             Browse live account and logs inventory from our supplier. Delivery timing and credential format depend on the selected product; track each order from your dashboard.
           </p>
-          <div className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-xs sm:text-sm text-amber-100">
-            Purchases are temporarily paused while secure wallet and refund protections are completed. You can still browse the live catalogue; no money will be deducted.
-          </div>
         </div>
 
         {/* Subtle background decoration */}
@@ -314,14 +316,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                   </button>
                   <button
                     onClick={() => handleInitiateBuy(prod)}
-                    disabled={!prod.in_stock || !ACCOUNTS_LOGS_PURCHASES_ENABLED}
+                    disabled={!prod.in_stock}
                     className={`px-4 py-2 text-xs font-bold rounded-xl shadow-xs transition-all whitespace-nowrap cursor-pointer ${
-                      prod.in_stock && ACCOUNTS_LOGS_PURCHASES_ENABLED
+                      prod.in_stock
                         ? 'bg-blue-600 hover:bg-blue-700 text-white'
                         : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                     }`}
                   >
-                    {!ACCOUNTS_LOGS_PURCHASES_ENABLED ? 'Purchases Paused' : prod.in_stock ? 'Buy Now' : 'Out of Stock'}
+                    {prod.in_stock ? 'Buy Now' : 'Out of Stock'}
                   </button>
                 </div>
               </div>
@@ -446,10 +448,10 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                   setDetailsModalProduct(null);
                   handleInitiateBuy(p);
                 }}
-                disabled={!detailsModalProduct.in_stock || !ACCOUNTS_LOGS_PURCHASES_ENABLED}
-                className="px-6 py-3 bg-slate-200 text-slate-500 text-xs font-bold rounded-xl shadow-md cursor-not-allowed"
+                disabled={!detailsModalProduct.in_stock}
+                className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md cursor-pointer disabled:opacity-50"
               >
-                Purchases Paused
+                Buy Now
               </button>
             </div>
           </div>
@@ -460,7 +462,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       {selectedProduct && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
-          onClick={() => !purchasing && setSelectedProduct(null)}
+          onClick={() => { if (!purchasing) { setSelectedProduct(null); setPurchaseRequestId(null); } }}
           onTouchMove={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}
         >
           <div
@@ -521,7 +523,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setSelectedProduct(null)}
+                onClick={() => { setSelectedProduct(null); setPurchaseRequestId(null); }}
                 disabled={purchasing}
                 className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
               >
@@ -579,7 +581,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 </svg>
               </div>
               <h3 className="text-2xl font-extrabold text-slate-900">
-                Purchase Successful! 🎉
+                {purchaseSuccessOrder.status === 'completed' ? 'Purchase Successful! 🎉' : 'Order Submitted'}
               </h3>
               <p className="text-slate-500 text-xs">
                 Order Reference: <strong>{purchaseSuccessOrder.order_reference}</strong>
@@ -614,10 +616,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 </div>
               )}
 
-              {purchaseSuccessOrder.customer_details?.credentials?.additional_info && (
+              {purchaseSuccessOrder.customer_details?.credentials?.additional_info ? (
                 <div className="pt-2 border-t border-slate-800 text-slate-300 font-sans text-[11px] leading-relaxed">
                   {purchaseSuccessOrder.customer_details.credentials.additional_info}
                 </div>
+              ) : (
+                <p className="pt-2 border-t border-slate-800 text-slate-300 font-sans text-[11px] leading-relaxed">
+                  LogsPoll is processing this order. Your credentials will appear here and in your Orders page once delivery is confirmed.
+                </p>
               )}
             </div>
 
