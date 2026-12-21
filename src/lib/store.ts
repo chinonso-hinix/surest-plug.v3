@@ -1542,7 +1542,7 @@ class Store {
   }
 
   /**
-   * Fetch products from Cartlogs API with Surest Plug pricing applied
+   * Fetch Accounts & Logs products from LogsPoll with Surest Plug pricing applied
    */
   public async fetchCartlogsProducts(category?: string, page = 1, search = ''): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
@@ -1567,7 +1567,7 @@ class Store {
   }
 
   /**
-   * Submit Cartlogs Order with Atomic Balance Check & Deduction
+   * Submit Accounts & Logs order (currently fail-closed)
    * - Supplier cost & Cartlogs Order ID are strictly kept internal (Admin only)
    * - Customer receives secure credentials & order reference
    */
@@ -1585,7 +1585,7 @@ class Store {
   }
 
   /**
-   * Admin Cartlogs Connection Diagnostic
+   * Admin LogsPoll Connection Diagnostic
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
     try {
@@ -1597,14 +1597,14 @@ class Store {
       if (data.success && data.data) {
         return { success: true, data: data.data };
       }
-      return { success: false, data: data.data, error: data.error || 'Cartlogs API connection test failed.' };
+      return { success: false, data: data.data, error: data.error || 'LogsPoll connection test failed.' };
     } catch (e: any) {
-      return { success: false, error: e.message || 'Cartlogs API connection test failed.' };
+      return { success: false, error: e.message || 'LogsPoll connection test failed.' };
     }
   }
 
   /**
-   * Admin Cartlogs Categories Fetch
+   * Admin LogsPoll Categories Fetch
    */
   public async fetchAdminCartlogsCategories(): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
     try {
@@ -1613,14 +1613,14 @@ class Store {
       if (data.success && Array.isArray(data.data)) {
         return { success: true, categories: data.data };
       }
-      return { success: false, error: data.error || 'Failed to fetch Cartlogs categories.' };
+      return { success: false, error: data.error || 'Failed to fetch LogsPoll categories.' };
     } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to fetch Cartlogs categories.' };
+      return { success: false, error: e.message || 'Failed to fetch LogsPoll categories.' };
     }
   }
 
   /**
-   * Admin Cartlogs Products Fetch
+   * Admin LogsPoll Products Fetch
    */
   public async fetchAdminCartlogsProducts(category?: string, page = 1): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
@@ -1631,14 +1631,14 @@ class Store {
       if (data.success && Array.isArray(data.data)) {
         return { success: true, products: data.data, pagination: data.pagination };
       }
-      return { success: false, error: data.error || 'Failed to fetch Cartlogs products.' };
+      return { success: false, error: data.error || 'Failed to fetch LogsPoll products.' };
     } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to fetch Cartlogs products.' };
+      return { success: false, error: e.message || 'Failed to fetch LogsPoll products.' };
     }
   }
 
   /**
-   * Admin Inspect Cartlogs OTP Capabilities
+   * Admin Inspect LogsPoll OTP Capabilities
    */
   public async inspectCartlogsOtpCapabilities(): Promise<{ supported: boolean; categories: string[]; message: string }> {
     return {
