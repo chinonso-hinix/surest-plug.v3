@@ -91,15 +91,21 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
     }
     const pageData = (result.data as any)?.data || result.data;
     const pageProducts = records<any>(pageData);
-    if (!pageProducts.length) break;
-    allProducts.push(...pageProducts);
     const reportedPages = Number(pageData?.pages);
-    if (Number.isFinite(reportedPages) && reportedPages > 0) {
-      if (page >= reportedPages) break;
-      if (page === maxPages) return { success: false, error: 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.' };
-    } else if (pageProducts.length < 200) {
+    const reportedTotal = Number(pageData?.total);
+    if (!pageProducts.length) {
+      if ((Number.isFinite(reportedPages) && reportedPages > page) ||
+          (Number.isFinite(reportedTotal) && reportedTotal > allProducts.length)) {
+        return { success: false, error: 'LogsPoll catalogue ended before its reported total; an incomplete product list was not returned.' };
+      }
       break;
-    } else if (page === maxPages) {
+    }
+    allProducts.push(...pageProducts);
+    // Prefer supplier metadata. Otherwise request the next page until an empty
+    // page confirms completion; a short page alone is not proof of the final page.
+    if (Number.isFinite(reportedPages) && reportedPages > 0 && page >= reportedPages) break;
+    if (Number.isFinite(reportedTotal) && reportedTotal > 0 && allProducts.length >= reportedTotal) break;
+    if (page === maxPages) {
       return { success: false, error: 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.' };
     }
   }
