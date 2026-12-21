@@ -1,0 +1,135 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../includes/logspoll_helpers.php';
+
+$host = getenv('MYSQL_HOST') ?: '127.0.0.1';
+$db = getenv('MYSQL_DATABASE') ?: 'surestplug_test';
+$user = getenv('MYSQL_USER') ?: 'root';
+$pass = getenv('MYSQL_PASSWORD') ?: 'root';
+$dsn = "mysql:host={$host};dbname={$db};charset=utf8mb4";
+$options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
+$pdo = new PDO($dsn, $user, $pass, $options);
+
+function assertSameValue($expected, $actual, string $message): void {
+    if ($expected !== $actual) {
+        fwrite(STDERR, $message . "\nExpected: " . var_export($expected, true) . "\nActual: " . var_export($actual, true) . "\n");
+        exit(1);
+    }
+}
+
+$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+$pdo->exec('DROP TABLE IF EXISTS accounts_logs_orders');
+$pdo->exec('DROP TABLE IF EXISTS transactions');
+$pdo->exec('DROP TABLE IF EXISTS orders');
+$pdo->exec('DROP TABLE IF EXISTS users');
+$pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+
+$pdo->exec("CREATE TABLE users (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    balance DECIMAL(15,2) NOT NULL DEFAULT 0,
+    account_status VARCHAR(30) NOT NULL DEFAULT 'active',
+    updated_at DATETIME NULL
+) ENGINE=InnoDB");
+$pdo->exec("CREATE TABLE transactions (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    type ENUM('deposit','purchase','refund','admin_credit','admin_debit','referral_reward') NOT NULL,
+    amount DECIMAL(15,2) NOT NULL,
+    balance_before DECIMAL(15,2) NOT NULL,
+    balance_after DECIMAL(15,2) NOT NULL,
+    reference VARCHAR(100) NOT NULL UNIQUE,
+    description TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX (user_id)
+) ENGINE=InnoDB");
+$pdo->exec("CREATE TABLE orders (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    order_reference VARCHAR(60) NOT NULL UNIQUE,
+    status ENUM('pending','processing','completed','cancelled','refunded') NOT NULL DEFAULT 'pending',
+    payment_status ENUM('paid','unpaid','refunded') NOT NULL DEFAULT 'paid',
+    customer_details LONGTEXT NULL,
+    updated_at DATETIME NULL
+) ENGINE=InnoDB");
+
+$migration = file_get_contents(__DIR__ . '/../migrations/20261221_accounts_logs_orders.sql');
+if ($migration === false) throw new RuntimeException('Could not read Accounts & Logs migration.');
+$pdo->exec($migration);
+
+$pdo->prepare("INSERT INTO users (balance, account_status) VALUES (800.00, 'active')")->execute();
+$userId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO orders (order_reference,status,payment_status) VALUES ('SP-AL-REFUND-TEST','processing','paid')")->execute();
+$pdo->prepare(
+    "INSERT INTO accounts_logs_orders
+     (user_id,idempotency_key,order_reference,product_id,product_name,amount,supplier_cost,status,balance_before,balance_after,debit_transaction_reference)
+     VALUES (?, 'refund-test-key-0001','SP-AL-REFUND-TEST','product-1','Test account',200.00,100.00,'reserved',1000.00,800.00,'TX-AL-DEBIT-TEST')"
+)->execute([$userId]);
+$refundLedgerId = (int)$pdo->lastInsertId();
+
+// Run two independent refund attempts concurrently against the same reservation.
+if (!function_exists('pcntl_fork')) throw new RuntimeException('pcntl is required for the concurrent refund integration test.');
+$children = [];
+for ($i = 0; $i < 2; $i++) {
+    $pid = pcntl_fork();
+    if ($pid === -1) throw new RuntimeException('Could not fork refund worker.');
+    if ($pid === 0) {
+        try {
+            $workerPdo = new PDO($dsn, $user, $pass, $options);
+            $ok = lpRefundReservation($workerPdo, $refundLedgerId, 'Integration test rejection');
+            exit($ok ? 0 : 2);
+        } catch (Throwable $e) {
+            fwrite(STDERR, $e->getMessage() . "\n");
+            exit(3);
+        }
+    }
+    $children[] = $pid;
+}
+foreach ($children as $pid) {
+    pcntl_waitpid($pid, $status);
+    assertSameValue(0, pcntl_wexitstatus($status), 'Concurrent refund worker failed.');
+}
+assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent refunds must credit the wallet exactly once.');
+assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='refund'")->fetchColumn(), 'Exactly one refund transaction must exist.');
+assertSameValue('refunded', (string)$pdo->query("SELECT status FROM accounts_logs_orders WHERE id={$refundLedgerId}")->fetchColumn(), 'Ledger must finish refunded.');
+assertSameValue('refunded', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-REFUND-TEST'")->fetchColumn(), 'Customer order history must show refunded.');
+assertSameValue(true, lpRefundReservation($pdo, $refundLedgerId, 'Repeated refund check'), 'A repeated refund must be idempotently successful.');
+assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Repeated refund must not credit the wallet again.');
+
+// A delayed processing response must not downgrade a completed order or erase its credentials.
+$completedBody = [
+    'order_id' => 'lp-order-completed',
+    'fulfillment_status' => 'completed',
+    'payment_status' => 'paid',
+    'order_items' => [['product_entitlements' => ['instructions' => 'login@example.test:secret']]]
+];
+$pdo->prepare("INSERT INTO orders (order_reference,status,payment_status,customer_details) VALUES ('SP-AL-COMPLETE-TEST','completed','paid',?)")
+    ->execute([json_encode(['credentials' => ['additional_info' => 'login@example.test:secret']])]);
+$pdo->prepare(
+    "INSERT INTO accounts_logs_orders (user_id,idempotency_key,order_reference,product_id,product_name,amount,supplier_cost,status,provider_order_id,provider_response)
+     VALUES (?, 'complete-test-key-0001','SP-AL-COMPLETE-TEST','product-2','Completed account',200.00,100.00,'completed','lp-order-completed',?)"
+)->execute([$userId, json_encode($completedBody)]);
+$completedLedgerId = (int)$pdo->lastInsertId();
+$stale = ['order_id' => 'lp-order-completed', 'fulfillment_status' => 'processing', 'payment_status' => 'paid'];
+$result = lpPersistProviderResult($pdo, ['id' => $completedLedgerId, 'product_id' => 'product-2', 'order_reference' => 'SP-AL-COMPLETE-TEST'], $stale);
+assertSameValue('completed', $result['status'], 'A stale supplier response must not downgrade completed ledger status.');
+assertSameValue('completed', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), 'A stale supplier response must not downgrade order history.');
+$storedDetails = json_decode((string)$pdo->query("SELECT customer_details FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), true);
+assertSameValue('login@example.test:secret', $storedDetails['credentials']['additional_info'] ?? null, 'Previously delivered credentials must remain intact.');
+
+// Pending supplier responses must not expose entitlements through customer order details.
+$pendingBody = ['order_id' => 'lp-order-pending', 'fulfillment_status' => 'processing', 'payment_status' => 'paid',
+    'order_items' => [['product_entitlements' => ['instructions' => 'pending-secret']]]];
+$pdo->prepare("INSERT INTO orders (order_reference,status,payment_status) VALUES ('SP-AL-PENDING-TEST','processing','paid')")->execute();
+$pdo->prepare(
+    "INSERT INTO accounts_logs_orders (user_id,idempotency_key,order_reference,product_id,product_name,amount,supplier_cost,status)
+     VALUES (?, 'pending-test-key-0001','SP-AL-PENDING-TEST','product-3','Pending account',200.00,100.00,'reserved')"
+)->execute([$userId]);
+$pendingLedgerId = (int)$pdo->lastInsertId();
+$pendingResult = lpPersistProviderResult($pdo, ['id' => $pendingLedgerId, 'product_id' => 'product-3', 'order_reference' => 'SP-AL-PENDING-TEST'], $pendingBody);
+assertSameValue('processing', $pendingResult['status'], 'Pending supplier response should remain processing.');
+assertSameValue(false, array_key_exists('order_items', $pendingResult), 'Pending response must not return order items.');
+$pendingDetails = json_decode((string)$pdo->query("SELECT customer_details FROM orders WHERE order_reference='SP-AL-PENDING-TEST'")->fetchColumn(), true);
+assertSameValue(false, array_key_exists('credentials', $pendingDetails), 'Pending credentials must not appear in customer order details.');
+assertSameValue(false, array_key_exists('order_items', $pendingDetails), 'Pending order items must not appear in customer order details.');
+
+echo "LogsPoll ledger integration tests passed: concurrent exactly-once refund, idempotent retry, monotonic completion, and pending credential privacy.\n";
