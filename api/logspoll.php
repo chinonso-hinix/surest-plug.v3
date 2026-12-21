@@ -92,7 +92,7 @@ function lpRecords(array $data, array $keys): array {
     foreach ($keys as $key) {
         if (isset($data[$key]) && is_array($data[$key])) return array_values($data[$key]);
     }
-    return array_is_list($data) ? $data : [];
+    return isset($data[0]) && is_array($data[0]) ? $data : [];
 }
 function lpPrice(array $p): float {
     if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
@@ -143,7 +143,7 @@ try {
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['products', 'records']);
-        if (!$allRows && $pageData && !array_is_list($pageData)) {
+        if (!$allRows && $pageData && !isset($pageData[0])) {
             lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
         }
         $out = [];
