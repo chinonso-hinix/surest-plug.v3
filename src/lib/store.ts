@@ -1610,7 +1610,7 @@ class Store {
       const instructions = orderItems
         .map((item: any) => item?.product_entitlements?.instructions)
         .filter((value: unknown) => typeof value === 'string' && value.trim())
-        .join('\\n\\n');
+        .join('\n\n');
       const status = data.status === 'completed' ? 'completed' : 'processing';
       const credentials = instructions ? { additional_info: instructions } : undefined;
       const order: Order = {
