@@ -253,18 +253,7 @@ try {
     }
 
     if ($action === 'order' && $method === 'POST') {
-        // Checkout is enabled by default after the MySQL ledger tests pass.
-        // An explicit false in server_config.php or the environment remains an emergency kill switch.
-        $checkoutConfig = lpConfig();
-        $environmentCheckoutFlag = getenv('LOGSPOLL_ACCOUNTS_CHECKOUT_ENABLED');
-        $checkoutEnabledValue = $checkoutConfig['LOGSPOLL_ACCOUNTS_CHECKOUT_ENABLED'] ?? ($environmentCheckoutFlag === false ? true : $environmentCheckoutFlag);
-        if (!filter_var($checkoutEnabledValue, FILTER_VALIDATE_BOOLEAN)) {
-            lpJson([
-                'success' => false,
-                'code' => 'ACCOUNTS_CHECKOUT_DISABLED',
-                'error' => 'Accounts & Logs checkout is temporarily disabled while the new wallet workflow is being verified. No money has been deducted.'
-            ], 503);
-        }
+        // Checkout is enabled; the endpoint still requires the live supplier key and imported wallet ledger.
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'Please sign in before purchasing.'], 401);
         if (($user['account_status'] ?? '') !== 'active') lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
