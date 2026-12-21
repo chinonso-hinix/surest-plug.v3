@@ -1,6 +1,6 @@
 -- --------------------------------------------------------
 -- Accounts & Logs supplier orders: durable wallet/idempotency ledger
--- Supplier checkout remains disabled until the implemented PHP transaction workflow passes database-backed and production-host verification.
+-- The PHP checkout requires this ledger table and refuses orders until the migration is imported.
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `accounts_logs_orders` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
