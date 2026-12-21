@@ -64,26 +64,25 @@ try {
     }
 
     if ($method === 'GET' && $action === 'transactions') {
-        $stmt = $pdo->prepare(
-            "SELECT t.id, t.user_id, u.full_name, u.email, t.type, t.amount,
-                    t.balance_before, t.balance_after, t.reference, t.description, t.created_at,
-                    CASE
-                      WHEN d.deposit_reference IS NOT NULL AND d.status = 'pending' THEN 'pending'
-                      WHEN d.deposit_reference IS NOT NULL AND d.status = 'rejected' THEN 'rejected'
-                      WHEN l.order_reference IS NOT NULL AND l.status = 'completed' THEN 'successful'
-                      WHEN l.order_reference IS NOT NULL AND l.status IN ('failed','refunded') THEN 'failed'
-                      WHEN l.order_reference IS NOT NULL THEN 'pending'
-                      ELSE 'successful'
-                    END AS transaction_status
-             FROM transactions t
-             INNER JOIN users u ON u.id = t.user_id
-             LEFT JOIN deposits d ON d.deposit_reference = t.reference
-             LEFT JOIN accounts_logs_orders l ON l.debit_transaction_reference = t.reference
-             WHERE t.user_id = ?
-             ORDER BY t.created_at DESC, t.id DESC
-             LIMIT 500"
-        );
-        $stmt->execute([(int)$user['id']]);
+        $isAdminUser = ($user['role'] ?? '') === 'admin';
+        $sql = "SELECT t.id, t.user_id, u.full_name, u.email, t.type, t.amount,
+                       t.balance_before, t.balance_after, t.reference, t.description, t.created_at,
+                       CASE
+                         WHEN d.deposit_reference IS NOT NULL AND d.status = 'pending' THEN 'pending'
+                         WHEN d.deposit_reference IS NOT NULL AND d.status = 'rejected' THEN 'rejected'
+                         WHEN l.order_reference IS NOT NULL AND l.status IN ('failed','refunded') THEN 'failed'
+                         WHEN l.order_reference IS NOT NULL AND l.status <> 'completed' THEN 'pending'
+                         ELSE 'successful'
+                       END AS transaction_status
+                FROM transactions t
+                INNER JOIN users u ON u.id = t.user_id
+                LEFT JOIN deposits d ON d.deposit_reference = t.reference
+                LEFT JOIN accounts_logs_orders l
+                  ON l.debit_transaction_reference = t.reference OR l.refund_transaction_reference = t.reference";
+        if (!$isAdminUser) $sql .= " WHERE t.user_id = ?";
+        $sql .= " ORDER BY t.created_at DESC, t.id DESC LIMIT 1000";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($isAdminUser ? [] : [(int)$user['id']]);
         $rows = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $rows[] = [
