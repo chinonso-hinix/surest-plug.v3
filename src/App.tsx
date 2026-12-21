@@ -197,6 +197,10 @@ export const App: React.FC = () => {
     refreshData();
   }, [currentRoute, dashboardTab, adminTab]);
 
+  useEffect(() => {
+    void store.fetchSiteSettings();
+  }, []);
+
   // Refresh durable Accounts & Logs history whenever an authenticated customer
   // enters or changes dashboard sections; the server scopes records to the session.
   useEffect(() => {
@@ -576,8 +580,12 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateSettings = (newSettings: Partial<SystemSettings>) => {
-    triggerLoading('Updating system settings....', () => {
-      store.updateSettings(newSettings);
+    triggerLoading('Updating system settings....', async () => {
+      const result = await store.updateSettings(newSettings);
+      if (!result.success) {
+        alert(result.error || 'System settings could not be saved.');
+        return;
+      }
       refreshData();
     });
   };
