@@ -76,6 +76,9 @@ function cartlogs_is_boosting_service(string $title, string $categoryName = '', 
  * Perform a server-side request to Cartlogs API
  */
 function cartlogs_request(string $endpoint, string $method = 'GET', array $payload = []): array {
+    // Retired supplier: preserve legacy function signatures but never contact CartLogs.
+    return ['success' => false, 'error' => 'The CartLogs supplier has been retired. Accounts & Logs now use LogsPoll.'];
+
     $apiKey = CARTLOGS_API_KEY;
     if (empty($apiKey)) {
         return [
