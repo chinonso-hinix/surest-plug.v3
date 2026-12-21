@@ -130,9 +130,15 @@ export const App: React.FC = () => {
       refreshData();
     });
 
-    getPHPCurrentUser().then((res) => {
+    getPHPCurrentUser().then(async (res) => {
     if (res.success && res.user) {
       const syncedUser = store.syncServerUser(res.user);
+      if (res.user.firebase_uid) {
+        await store.hydrateAuthenticatedUserFromFirestore(
+          String(res.user.firebase_uid),
+          Number(res.user.id)
+        );
+      }
       setCurrentUser(syncedUser);
       refreshData();
     }
@@ -315,6 +321,12 @@ export const App: React.FC = () => {
 
       if (res.success && res.user) {
         const syncedUser = store.syncServerUser(res.user);
+        if (res.user.firebase_uid) {
+          await store.hydrateAuthenticatedUserFromFirestore(
+            String(res.user.firebase_uid),
+            Number(res.user.id)
+          );
+        }
         setCurrentUser(syncedUser);
         refreshData();
         setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
@@ -362,6 +374,10 @@ export const App: React.FC = () => {
             return;
           }
           const syncedUser = store.syncServerUser(sync.user);
+          await store.hydrateAuthenticatedUserFromFirestore(
+            String(res.user.uid),
+            Number(syncedUser.id)
+          );
           setCurrentUser(syncedUser);
           refreshData();
           setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
