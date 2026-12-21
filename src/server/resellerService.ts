@@ -547,7 +547,7 @@ export async function getResellerProductsCatalog(
   category?: string,
   search?: string,
   page = 1
-): Promise<{ success: boolean; products: ResellerProductItem[]; count: number; error?: string; warnings?: string[]; pagination?: { page: number; pages: number | null; total: number | null } }> {
+): Promise<{ success: boolean; products: ResellerProductItem[]; count: number; error?: string; warnings?: string[]; pagination?: { page: number; pages: number | null; total: number | null }; accounts_pagination?: { page: number; pages: number | null; total: number | null } }> {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const isAccountsCategory = category === 'accounts' || category === 'logs';
   // Use cached full catalog if available and within TTL
