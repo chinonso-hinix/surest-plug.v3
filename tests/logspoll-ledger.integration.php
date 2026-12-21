@@ -65,6 +65,22 @@ $pdo->exec($migration);
 $pdo->prepare("INSERT INTO users (balance, account_status) VALUES (1000.00, 'active')")->execute();
 $userId = (int)$pdo->lastInsertId();
 
+// A timeout retry must use the exact persisted request and its original idempotency key.
+$retryPayload = ['product_id' => 'product-reconcile-1', 'quantity' => 1, 'request_id' => 'retry-key-000001'];
+$retryLedger = ['product_id' => 'product-reconcile-1', 'request_payload' => json_encode($retryPayload)];
+$retryRequest = lpReconciliationRequest($retryLedger);
+assertSameValue($retryPayload, $retryRequest['payload'] ?? null, 'Reconciliation must replay the exact saved supplier payload.');
+assertSameValue('retry-key-000001', $retryRequest['idempotency_key'] ?? null, 'Reconciliation must preserve the original idempotency key.');
+$mismatchedRetry = $retryLedger;
+$mismatchedRetry['product_id'] = 'different-product';
+assertSameValue(null, lpReconciliationRequest($mismatchedRetry), 'Reconciliation must reject a payload for a different product.');
+$multiQuantityRetry = $retryLedger;
+$multiQuantityRetry['request_payload'] = json_encode(['product_id' => 'product-reconcile-1', 'quantity' => 2, 'request_id' => 'retry-key-000001']);
+assertSameValue(null, lpReconciliationRequest($multiQuantityRetry), 'Reconciliation must reject a quantity other than one.');
+$missingKeyRetry = $retryLedger;
+$missingKeyRetry['request_payload'] = json_encode(['product_id' => 'product-reconcile-1', 'quantity' => 1]);
+assertSameValue(null, lpReconciliationRequest($missingKeyRetry), 'Reconciliation must reject a missing idempotency key.');
+
 // Do not fork while the parent has an open PDO socket: child teardown can close
 // the inherited descriptor and invalidate the parent's MySQL connection.
 $pdo = null;
@@ -178,4 +194,4 @@ $pendingDetails = json_decode((string)$pdo->query("SELECT customer_details FROM 
 assertSameValue(false, array_key_exists('credentials', $pendingDetails), 'Pending credentials must not appear in customer order details.');
 assertSameValue(false, array_key_exists('order_items', $pendingDetails), 'Pending order items must not appear in customer order details.');
 
-echo "LogsPoll ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, monotonic completion, and pending credential privacy.\n";
+echo "LogsPoll ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, exact timeout-retry payload validation, monotonic completion, and pending credential privacy.\n";
