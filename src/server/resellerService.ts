@@ -545,10 +545,13 @@ const CATALOG_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
  */
 export async function getResellerProductsCatalog(
   category?: string,
-  search?: string
-): Promise<{ success: boolean; products: ResellerProductItem[]; count: number }> {
+  search?: string,
+  page = 1
+): Promise<{ success: boolean; products: ResellerProductItem[]; count: number; pagination?: { page: number; pages: number | null; total: number | null } }> {
+  const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+  const isAccountsCategory = category === 'accounts' || category === 'logs';
   // Use cached full catalog if available and within TTL
-  if (catalogCache && (Date.now() - catalogCache.timestamp < CATALOG_CACHE_TTL_MS)) {
+  if (safePage === 1 && !search?.trim() && catalogCache && (Date.now() - catalogCache.timestamp < CATALOG_CACHE_TTL_MS)) {
     let filtered = catalogCache.items;
     if (category) {
       filtered = filtered.filter(i => i.category === category);
@@ -580,7 +583,7 @@ export async function getResellerProductsCatalog(
       : Promise.resolve(null),
     // 2. Social Accounts / Cartlogs
     (enabledCats.accounts && (!category || category === 'accounts' || category === 'logs'))
-      ? getLogsPollProducts()
+      ? getLogsPollProducts(undefined, false, safePage, search || '')
       : Promise.resolve(null),
     // 3. International Virtual Numbers
     (enabledCats.numbers && (!category || category === 'numbers' || category === 'sms'))
@@ -711,10 +714,15 @@ export async function getResellerProductsCatalog(
     );
   }
 
+  const supplierPagination = cartlogsSettled.status === 'fulfilled' && cartlogsSettled.value?.success
+    ? cartlogsSettled.value.pagination
+    : undefined;
+
   return {
     success: true,
     products: filtered,
-    count: filtered.length
+    count: filtered.length,
+    ...(isAccountsCategory && supplierPagination ? { pagination: supplierPagination } : {})
   };
 }
 
