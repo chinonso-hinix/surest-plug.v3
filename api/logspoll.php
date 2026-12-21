@@ -161,11 +161,12 @@ function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
             "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
              VALUES (?, 'refund', ?, ?, ?, ?, ?)"
         )->execute([$ownerId, $amount, $before, $after, $refundRef, 'Accounts & Logs refund: ' . $ledger['order_reference']]);
-        $pdo->prepare(
+        $ledgerUpdate = $pdo->prepare(
             "UPDATE accounts_logs_orders SET status = 'refunded', refund_transaction_reference = ?,
              refunded_at = NOW(), failure_reason = ?, updated_at = NOW() WHERE id = ? AND refund_transaction_reference IS NULL"
-        )->execute([$refundRef, substr($reason, 0, 2000), $ledgerId]);
-        if ($pdo->rowCount() !== 1) throw new RuntimeException('Refund ledger was concurrently modified.');
+        );
+        $ledgerUpdate->execute([$refundRef, substr($reason, 0, 2000), $ledgerId]);
+        if ($ledgerUpdate->rowCount() !== 1) throw new RuntimeException('Refund ledger was concurrently modified.');
         $pdo->prepare(
             "UPDATE orders SET status = 'refunded', payment_status = 'refunded', updated_at = NOW()
              WHERE order_reference = ?"
