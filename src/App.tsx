@@ -214,6 +214,26 @@ export const App: React.FC = () => {
     }
   }, [currentUser?.id, currentUser?.role, currentRoute, dashboardTab]);
 
+  // Keep the admin sales ledger current while the dashboard is open.
+  // The server ledger is re-read every 15 seconds; this also refreshes the
+  // displayed Lagos-day total shortly after midnight.
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'admin') return;
+    let active = true;
+    const syncAdminLedger = async () => {
+      await Promise.all([
+        store.fetchAdminServerTransactions(),
+        store.fetchWalletDeposits()
+      ]);
+      if (active) refreshData();
+    };
+    const timer = window.setInterval(() => { void syncAdminLedger(); }, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [currentUser?.id, currentUser?.role]);
+
   // Handle route transitions with SP spinning loader & sync browser history for Android Back Button
   const handleNavigate = (route: string, params?: any) => {
     if (route === 'logout') {
