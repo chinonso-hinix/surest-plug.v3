@@ -188,7 +188,6 @@ try {
                 'title' => $productName !== '' ? $productName : 'Account',
                 'category' => $productCategory !== '' ? $productCategory : 'Accounts & Logs',
                 'description' => (string)($p['description'] ?? ''),
-                'supplier_price' => $supplierPrice,
                 'price' => $sellingPrice,
                 'stock' => $stock,
                 'in_stock' => $stock > 0,
