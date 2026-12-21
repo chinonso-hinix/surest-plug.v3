@@ -94,6 +94,7 @@ function lpCredentialsFromItems($orderItems): array {
                 $setCredential($key, $nested);
             }
             if (is_array($nested)) $walk($nested);
+            elseif (is_string($nested) && (!is_string($key) || in_array($normalized, ['productentitlements','credentials','entitlements','deliverydetails','accountdetails'], true))) $parseInstruction($nested);
         }
     };
     $walk($orderItems);

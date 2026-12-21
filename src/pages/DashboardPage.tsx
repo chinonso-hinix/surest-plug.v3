@@ -151,7 +151,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setLoadingLogsPollReferences(current => current.includes(reference) ? current : [...current, reference]);
     try {
       const result = await store.fetchLogsPollOrderDetails(reference);
-      if (result.success && result.data?.credentials && typeof result.data.credentials === 'object') {
+      if (result.success && result.data?.credentials && typeof result.data.credentials === 'object' && Object.keys(result.data.credentials).length > 0) {
         setLogsPollCredentials(current => ({...current,[reference]:result.data.credentials}));
       }
     } finally {
