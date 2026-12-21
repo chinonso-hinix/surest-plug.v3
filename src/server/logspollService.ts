@@ -98,12 +98,41 @@ export async function getLogsPollCategories(isAdmin = false) {
 
 export async function getLogsPollProducts(category?: string, isAdmin = false, page = 1, search = '') {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
-  const params = new URLSearchParams({ availability: 'in-stock', page: String(safePage) });
-  if (category && category !== 'all') params.set('main_category', category);
-  if (search.trim()) params.set('q', search.trim().slice(0, 120));
-  const result = await request<any>(`/products?${params.toString()}`);
-  if (!result.success) return { success: false, error: result.error };
-  const pageData = (result.data as any)?.data || result.data;
+  const categoryCandidates: string[] = [];
+  if (category && category !== 'all') {
+    categoryCandidates.push(category);
+    const categoryResult = await request<any>('/categories');
+    if (categoryResult.success) {
+      const categoryRows = records<any>(categoryResult.data);
+      const selected = categoryRows.find((row: any) => {
+        const values = [row?.id, row?.slug, row?.name].filter(Boolean).map((value: any) => String(value).toLowerCase());
+        return values.includes(category.toLowerCase());
+      });
+      if (selected) {
+        for (const alias of [selected.id, selected.slug, selected.name]) {
+          const value = String(alias || '').trim();
+          if (value && !categoryCandidates.includes(value)) categoryCandidates.push(value);
+        }
+      }
+    }
+  }
+  if (categoryCandidates.length === 0) categoryCandidates.push('');
+  let result: Awaited<ReturnType<typeof request<any>>> | null = null;
+  let pageData: any = null;
+  for (const categoryValue of categoryCandidates) {
+    const params = new URLSearchParams({ availability: 'in-stock', page: String(safePage) });
+    if (categoryValue) params.set('main_category', categoryValue);
+    if (search.trim()) params.set('q', search.trim().slice(0, 120));
+    const candidate = await request<any>(`/products?${params.toString()}`);
+    if (!candidate.success) {
+      result = candidate;
+      continue;
+    }
+    result = candidate;
+    pageData = (candidate.data as any)?.data || candidate.data;
+    if (records<any>(pageData).length > 0 || categoryValue === categoryCandidates[categoryCandidates.length - 1]) break;
+  }
+  if (!result?.success) return { success: false, error: result?.error || 'LogsPoll catalogue is temporarily unavailable.' };
   if (!hasProductRecords(pageData)) {
     return { success: false, error: 'LogsPoll returned an invalid catalogue page.' };
   }
