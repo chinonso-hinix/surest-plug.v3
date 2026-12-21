@@ -65,11 +65,11 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         if (!ledger) return o;
         return {
           ...o,
-          status: ledger.status as Order['status'],
           customer_details: {
             ...o.customer_details,
             supplier_cost: ledger.supplier_cost,
-            profit: ledger.profit
+            profit: ledger.profit,
+            ledger_status: ledger.status
           }
         };
       });
@@ -84,7 +84,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     let totalProfit = 0;
     let revenueWithVerifiedProfit = 0;
     const successfulOrders = cartlogsOrders.filter(o =>
-      o.status === 'completed' && o.payment_status === 'paid'
+      String(o.customer_details?.ledger_status || o.status) === 'completed' && o.payment_status === 'paid'
     );
 
     successfulOrders.forEach(o => {
@@ -220,7 +220,8 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   // Filtered orders
   const filteredOrders = useMemo(() => {
     return cartlogsOrders.filter(ord => {
-      const matchesStatus = orderStatusFilter === 'all' || ord.status === orderStatusFilter;
+      const effectiveStatus = String(ord.customer_details?.ledger_status || ord.status);
+      const matchesStatus = orderStatusFilter === 'all' || effectiveStatus === orderStatusFilter;
       const matchesSearch = 
         ord.order_reference.toLowerCase().includes(orderSearch.toLowerCase()) ||
         ord.user_name.toLowerCase().includes(orderSearch.toLowerCase()) ||
@@ -468,6 +469,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                 {filteredOrders.map((ord, idx) => {
+                  const effectiveStatus = String(ord.customer_details?.ledger_status || ord.status);
                   const revenue = Number(ord.amount) || 0;
                   const costValue = ord.customer_details?.supplier_cost;
                   const profitValue = ord.customer_details?.profit;
@@ -502,13 +504,13 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-                          ord.status === 'completed' 
+                          effectiveStatus === 'completed' 
                             ? 'bg-emerald-100 text-emerald-800' 
-                            : ord.status === 'processing'
+                            : effectiveStatus === 'processing'
                             ? 'bg-blue-100 text-blue-800'
                             : 'bg-amber-100 text-amber-800'
                         }`}>
-                          {ord.status}
+                          {effectiveStatus}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
