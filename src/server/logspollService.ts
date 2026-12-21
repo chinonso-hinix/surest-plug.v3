@@ -58,6 +58,7 @@ function records<T>(value: any): T[] {
   if (Array.isArray(value?.records)) return value.records;
   if (Array.isArray(value?.products)) return value.products;
   if (Array.isArray(value?.categories)) return value.categories;
+  if (value?.product && typeof value.product === 'object') return records<T>(value.product);
   if (value?.data && typeof value.data === 'object') return records<T>(value.data);
   return [];
 }
@@ -66,6 +67,7 @@ function hasProductRecords(value: any): boolean {
   if (Array.isArray(value)) return true;
   if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value.records) || Array.isArray(value.products)) return true;
+  if (value.product && typeof value.product === 'object') return hasProductRecords(value.product);
   return value.data && typeof value.data === 'object' ? hasProductRecords(value.data) : false;
 }
 
@@ -73,6 +75,7 @@ function hasCategoryRecords(value: any): boolean {
   if (Array.isArray(value)) return true;
   if (!value || typeof value !== 'object') return false;
   if (Array.isArray(value.records) || Array.isArray(value.categories)) return true;
+  if (value.product && typeof value.product === 'object') return hasCategoryRecords(value.product);
   return value.data && typeof value.data === 'object' ? hasCategoryRecords(value.data) : false;
 }
 
