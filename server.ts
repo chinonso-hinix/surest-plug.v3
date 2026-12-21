@@ -401,7 +401,7 @@ app.post('/api/paystack/webhook', (req, res) => {
     if (process.env.PAYSTACK_SECRET_KEY) {
       const isValid = verifyPaystackWebhookSignature(rawBody, signature);
       if (!isValid) {
-        return res.status(401).json({ success: false, error: 'Invalid webhook signature.' });
+        return res.status(401).json({ success: false, error: 'Invalid Paystack webhook signature.' });
       }
     }
 
