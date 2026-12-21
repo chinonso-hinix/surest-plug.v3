@@ -58,14 +58,19 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     );
   }, [orders]);
 
-  // Compute Cartlogs financial metrics
+  // Financial totals include only completed, paid LogsPoll orders.
+  // Pending, failed, cancelled, and refunded orders remain visible in history but
+  // must never inflate customer revenue or profit.
   const financialMetrics = useMemo(() => {
     let totalRevenue = 0;
     let totalSupplierCost = 0;
     let totalProfit = 0;
     let revenueWithVerifiedProfit = 0;
+    const successfulOrders = cartlogsOrders.filter(o =>
+      o.status === 'completed' && o.payment_status === 'paid'
+    );
 
-    cartlogsOrders.forEach(o => {
+    successfulOrders.forEach(o => {
       const revenue = Number(o.amount) || 0;
       const costValue = o.customer_details?.supplier_cost;
       const profitValue = o.customer_details?.profit;
@@ -87,6 +92,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       totalSupplierCost,
       totalProfit,
       totalOrders: cartlogsOrders.length,
+      successfulOrders: successfulOrders.length,
       marginPercent: revenueWithVerifiedProfit > 0
         ? ((totalProfit / revenueWithVerifiedProfit) * 100).toFixed(1)
         : null
@@ -317,12 +323,12 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
 
         {/* Total Logs Revenue */}
         <div className="p-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Customer Revenue</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Completed Customer Revenue</p>
           <p className="text-2xl font-black text-slate-900">
             ₦{financialMetrics.totalRevenue.toLocaleString()}
           </p>
           <p className="text-xs text-slate-500">
-            {financialMetrics.totalOrders} total logs ordered
+            {financialMetrics.successfulOrders} completed · {financialMetrics.totalOrders} total logs ordered
           </p>
         </div>
 
