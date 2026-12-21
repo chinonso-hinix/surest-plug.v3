@@ -577,12 +577,12 @@ export async function getResellerProductsCatalog(
   const disabledProducts = new Set((pricingConfig.disabled_product_ids || []).map(String));
 
   // Concurrently fetch SMM, Accounts, and Virtual Numbers
-  const [smmSettled, cartlogsSettled, numbersSettled] = await Promise.allSettled([
+  const [smmSettled, accountsSettled, numbersSettled] = await Promise.allSettled([
     // 1. SMM Boosting Services
     (enabledCats.smm && (!category || category === 'smm' || category === 'boosting'))
       ? getFollowSPanelServices()
       : Promise.resolve(null),
-    // 2. Social Accounts / Cartlogs
+    // 2. Accounts & Logs / LogsPoll
     (enabledCats.accounts && (!category || category === 'accounts' || category === 'logs'))
       ? getLogsPollProducts(undefined, false, safePage, search || '')
       : Promise.resolve(null),
@@ -594,9 +594,9 @@ export async function getResellerProductsCatalog(
 
   const accountsRequested = enabledCats.accounts && (!category || category === 'accounts' || category === 'logs');
   const accountsUnavailable = accountsRequested && !(
-    cartlogsSettled.status === 'fulfilled' &&
-    cartlogsSettled.value?.success &&
-    Array.isArray(cartlogsSettled.value.data)
+    accountsSettled.status === 'fulfilled' &&
+    accountsSettled.value?.success &&
+    Array.isArray(accountsSettled.value.data)
   );
 
   // An Accounts-only request must not disguise a supplier outage as an empty catalogue.
@@ -645,8 +645,8 @@ export async function getResellerProductsCatalog(
   }
 
   // Process Accounts
-  if (cartlogsSettled.status === 'fulfilled' && cartlogsSettled.value && cartlogsSettled.value.success && Array.isArray(cartlogsSettled.value.data)) {
-    for (const p of cartlogsSettled.value.data) {
+  if (accountsSettled.status === 'fulfilled' && accountsSettled.value && accountsSettled.value.success && Array.isArray(accountsSettled.value.data)) {
+    for (const p of accountsSettled.value.data) {
       if (disabledProducts.has(String(p.id)) || disabledProducts.has(`acc_${p.id}`) || disabledProducts.has(`accounts_${p.id}`)) {
         continue;
       }
@@ -713,13 +713,13 @@ export async function getResellerProductsCatalog(
   // Cache the full catalog only when the Accounts & Logs supplier was also loaded.
   // Otherwise a temporary LogsPoll outage could cache a catalogue that silently omits accounts.
   const accountsCatalogLoaded = !enabledCats.accounts ||
-    (cartlogsSettled.status === 'fulfilled' && !!cartlogsSettled.value?.success && Array.isArray(cartlogsSettled.value.data));
+    (accountsSettled.status === 'fulfilled' && !!accountsSettled.value?.success && Array.isArray(accountsSettled.value.data));
   if (!category && items.length > 0 && accountsCatalogLoaded) {
     catalogCache = {
       timestamp: Date.now(),
       items: [...items],
-      ...(cartlogsSettled.status === 'fulfilled' && cartlogsSettled.value?.success && cartlogsSettled.value.pagination
-        ? { accountsPagination: cartlogsSettled.value.pagination }
+      ...(accountsSettled.status === 'fulfilled' && accountsSettled.value?.success && accountsSettled.value.pagination
+        ? { accountsPagination: accountsSettled.value.pagination }
         : {})
     };
   }
@@ -735,8 +735,8 @@ export async function getResellerProductsCatalog(
     );
   }
 
-  const supplierPagination = cartlogsSettled.status === 'fulfilled' && cartlogsSettled.value?.success
-    ? cartlogsSettled.value.pagination
+  const supplierPagination = accountsSettled.status === 'fulfilled' && accountsSettled.value?.success
+    ? accountsSettled.value.pagination
     : undefined;
 
   return {
@@ -968,7 +968,7 @@ export async function processResellerOrder(
     status = 'processing';
   }
 
-  // ACCOUNTS / CARTLOGS ORDER
+  // ACCOUNTS & LOGS ORDER
   else if (category === 'accounts') {
     return {
       success: false,
