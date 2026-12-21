@@ -9,7 +9,8 @@ import React, { useState, useEffect } from 'react';
 import { store } from './lib/store';
 import { 
   loginWithGoogle,
-  logoutFirebase
+  logoutFirebase,
+  onFirebaseAuthStateChanged
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
 import { loginWithPHP, registerWithPHP, getPHPCurrentUser, syncFirebaseWithPHP } from './lib/phpAuth';
@@ -182,34 +183,121 @@ export const App: React.FC = () => {
     }
   };
 
-  // Subscribe to store updates and listen to Firebase auth changes
+  // Restore and verify the authoritative PHP/MySQL session before using cached account data.
   useEffect(() => {
-    const unsubscribeStore = store.subscribe(() => {
-      refreshData();
-    });
+    const unsubscribeStore = store.subscribe(() => refreshData());
+    let active = true;
+    let unsubscribeFirebase: (() => void) | null = null;
 
-    getPHPCurrentUser().then(async (res) => {
-    if (res.success && res.user) {
-      const syncedUser = store.syncServerUser(res.user);
-      if (res.user.firebase_uid) {
+    const applyServerUser = async (serverUser: User) => {
+      const syncedUser = store.syncServerUser(serverUser);
+      if (serverUser.firebase_uid) {
         await store.hydrateAuthenticatedUserFromFirestore(
-          String(res.user.firebase_uid),
-          Number(res.user.id)
+          String(serverUser.firebase_uid),
+          Number(serverUser.id)
         );
       }
+      if (!active) return;
       setCurrentUser(syncedUser);
       refreshData();
-    }
-  }).catch(() => {});
+    };
 
-    // PHP/MySQL session is the sole source of truth for the signed-in account.
-    // Firebase auth-state events must never create a separate local customer record.
+    const restoreSession = async () => {
+      try {
+        const res = await getPHPCurrentUser();
+        if (!active) return;
+        if (res.success && res.user) {
+          await applyServerUser(res.user);
+          return;
+        }
+      } catch (error) {
+        console.warn('PHP session restore failed; checking Firebase session.', error);
+      }
+
+      // A persisted Google session can re-establish the PHP session after expiry.
+      unsubscribeFirebase = onFirebaseAuthStateChanged(async (firebaseUser, idToken) => {
+        if (!active) return;
+        if (firebaseUser && idToken) {
+          const sync = await syncFirebaseWithPHP(idToken);
+          if (sync.success && sync.user) {
+            await applyServerUser(sync.user);
+            return;
+          }
+          console.error('Firebase-to-MySQL session restore failed:', sync.error);
+        }
+
+        // Do not leave a cached admin/customer session active without a valid server session.
+        if (store.getCurrentUser()) {
+          store.logout();
+          setCurrentUser(null);
+          if (['admin', 'dashboard'].includes(currentRoute)) setCurrentRoute('login');
+          refreshData();
+        }
+      });
+    };
+
     refreshData();
+    void restoreSession();
 
     return () => {
+      active = false;
       unsubscribeStore();
+      unsubscribeFirebase?.();
     };
   }, []);
+
+  // Load administrator users and support tickets from the authoritative MySQL backend.
+  const loadAdminUsersFromServer = async () => {
+    if (store.getCurrentUser()?.role !== 'admin') return;
+    try {
+      const response = await fetch('/api/auth.php?action=users', {
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success || !Array.isArray(data.users)) {
+        console.error('Admin users load failed:', data.error || response.statusText);
+        return;
+      }
+      store.syncServerUsers(data.users as User[]);
+      setUsersList(store.getAllUsers());
+    } catch (error) {
+      console.error('Admin users request failed:', error);
+    }
+  };
+
+  const loadSupportTicketsFromServer = async () => {
+    if (!store.getCurrentUser()) return;
+    try {
+      const response = await fetch('/api/support.php', {
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success || !Array.isArray(data.tickets)) {
+        console.error('Support tickets load failed:', data.error || response.statusText);
+        return;
+      }
+      store.syncServerSupportTickets(data.tickets as SupportTicket[]);
+      setSupportTickets(store.getAllSupportTickets());
+    } catch (error) {
+      console.error('Support tickets request failed:', error);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin') return;
+    void loadAdminUsersFromServer();
+    const timer = window.setInterval(() => { void loadAdminUsersFromServer(); }, 10000);
+    return () => window.clearInterval(timer);
+  }, [currentUser?.id, currentUser?.role]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void loadSupportTicketsFromServer();
+    const timer = window.setInterval(() => { void loadSupportTicketsFromServer(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [currentUser?.id, currentUser?.role]);
 
   // Sync initial history state and listen for browser/Android back & forward button navigation (popstate)
   useEffect(() => {
@@ -571,31 +659,67 @@ export const App: React.FC = () => {
 
   // Support Ticket Handlers
   const handleCreateSupportTicket = (
-    subject: string, 
-    message: string, 
-    messageType: 'text' | 'voice' = 'text', 
-    audioData?: string, 
+    subject: string,
+    message: string,
+    messageType: 'text' | 'voice' = 'text',
+    audioData?: string,
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Submitting support request....', () => {
-      store.createSupportTicket(currentUser.id, subject, message, 'medium', messageType, audioData, audioDuration);
-      refreshData();
-      alert('Support ticket submitted! An agent will respond promptly.');
+    triggerLoading('Submitting support request....', async () => {
+      try {
+        const response = await fetch('/api/support.php', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject,
+            message,
+            message_type: messageType,
+            audio_data: audioData || null,
+            audio_duration: audioDuration || 0
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.error || 'Failed to submit support request.');
+        await loadSupportTicketsFromServer();
+        alert('Support ticket submitted! An agent will respond promptly.');
+      } catch (error) {
+        console.error('Support ticket submission failed:', error);
+        alert(error instanceof Error ? error.message : 'Unable to submit support request.');
+      }
     });
   };
 
   const handleReplySupportTicket = (
-    ticketId: number, 
-    message: string, 
-    messageType: 'text' | 'voice' = 'text', 
-    audioData?: string, 
+    ticketId: number,
+    message: string,
+    messageType: 'text' | 'voice' = 'text',
+    audioData?: string,
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Sending response....', () => {
-      store.replySupportTicket(ticketId, currentUser.id, message, messageType, audioData, audioDuration);
-      refreshData();
+    triggerLoading('Sending response....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=reply', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ticket_id: ticketId,
+            message,
+            message_type: messageType,
+            audio_data: audioData || null,
+            audio_duration: audioDuration || 0
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.error || 'Failed to send support reply.');
+        await loadSupportTicketsFromServer();
+      } catch (error) {
+        console.error('Support reply failed:', error);
+        alert(error instanceof Error ? error.message : 'Unable to send support reply.');
+      }
     });
   };
 
@@ -681,16 +805,34 @@ export const App: React.FC = () => {
   };
 
   const handleAdminTicketReply = (
-    ticketId: number, 
-    message: string, 
-    messageType: 'text' | 'voice' = 'text', 
-    audioData?: string, 
+    ticketId: number,
+    message: string,
+    messageType: 'text' | 'voice' = 'text',
+    audioData?: string,
     audioDuration?: number
   ) => {
-    if (!currentUser) return;
-    triggerLoading('Submitting resolution....', () => {
-      store.replySupportTicket(ticketId, currentUser.id, message, messageType, audioData, audioDuration);
-      refreshData();
+    if (!currentUser || currentUser.role !== 'admin') return;
+    triggerLoading('Submitting resolution....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=reply', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ticket_id: ticketId,
+            message,
+            message_type: messageType,
+            audio_data: audioData || null,
+            audio_duration: audioDuration || 0
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.error || 'Failed to send admin reply.');
+        await loadSupportTicketsFromServer();
+      } catch (error) {
+        console.error('Admin support reply failed:', error);
+        alert(error instanceof Error ? error.message : 'Unable to send admin reply.');
+      }
     });
   };
 
