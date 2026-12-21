@@ -623,7 +623,7 @@ echo $response;`
           {activeDocTab === 'products' && (
             <div className="space-y-4">
               <div className="text-xs text-gray-600">
-                Fetch all services and accounts with discounted reseller rates across <strong>smm</strong>, <strong>accounts</strong>, and <strong>numbers</strong>.
+                Fetch services and accounts with discounted reseller rates across <strong>smm</strong>, <strong>accounts</strong>, and <strong>numbers</strong>. Accounts &amp; Logs supports supplier-backed pagination: request <code>?category=accounts&amp;page=2</code> (page defaults to 1). The response includes <code>pagination.page</code>, <code>pagination.pages</code>, and <code>pagination.total</code>. When looking up an <code>acc_</code> product by ID, pass the same <code>?page=2</code> value so the product is searched on its catalogue page. SMM and numbers retain their existing catalogue behavior.
               </div>
 
               <div className="relative bg-gray-950 rounded-xl p-4 text-emerald-400 font-mono text-xs overflow-x-auto">
