@@ -82,8 +82,8 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
   // Keep a hard ceiling, but never return a silently truncated catalogue.
   const maxPages = 100;
   for (let page = 1; page <= maxPages; page++) {
-    const params = new URLSearchParams({ limit: '200', availability: 'in-stock', page: String(page) });
-    if (category && category !== 'all') params.set('category', category);
+    const params = new URLSearchParams({ availability: 'in-stock', page: String(page) });
+    if (category && category !== 'all') params.set('main_category', category);
     const result = await request<any>(`/products?${params.toString()}`);
     if (!result.success) {
       if (page === 1) return { success: false, error: result.error };
