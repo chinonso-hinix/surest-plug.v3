@@ -130,3 +130,7 @@ define('DB_PASS', 'YOUR_VPANEL_PASSWORD');    // Your Database Password
 6. After uploading the LogsPoll integration files and configuring the key, sign in as an administrator and use the Accounts & Logs connection diagnostic to verify the server can reach LogsPoll and read the catalogue.
 
 **Important:** Accounts & Logs checkout remains paused until the separate authoritative wallet reservation, idempotency, order-record, and refund safeguards are completed and tested. A successful catalogue connection does not mean purchases are enabled. This setup does not change the FollowSPanel SMM integration.
+
+### Existing-database migration for Accounts & Logs
+
+Before any future Accounts & Logs checkout activation, import `migrations/20261221_accounts_logs_orders.sql` into the existing production database using phpMyAdmin. This creates only the dedicated Accounts & Logs order/idempotency ledger; it does not alter existing wallet, SMM, Paystack, or international-number tables. Confirm the table and its unique indexes exist before proceeding. Checkout remains paused until the server-side reserve/submit/complete/refund workflow is implemented and tested.
