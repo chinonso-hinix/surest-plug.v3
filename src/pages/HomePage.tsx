@@ -33,9 +33,9 @@ export const HomePage: React.FC<HomePageProps> = ({
         <section className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8">
           <ScrollReveal direction="up">
             <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-14">
-              <h2 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                 Explore Marketplace Services
-              </h2>
+              </h1>
               <p className="text-slate-500 text-xs sm:text-base mt-1.5 sm:mt-2">
                 Select a service category below to browse catalog or make real-time service requests.
               </p>
