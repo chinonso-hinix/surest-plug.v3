@@ -32,29 +32,30 @@ $pdo->exec("CREATE TABLE users (
     updated_at DATETIME NULL
 ) ENGINE=InnoDB");
 $pdo->exec("CREATE TABLE transactions (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     user_id INT UNSIGNED NOT NULL,
     type ENUM('deposit','purchase','refund','admin_credit','admin_debit','referral_reward') NOT NULL,
     amount DECIMAL(15,2) NOT NULL,
     balance_before DECIMAL(15,2) NOT NULL,
     balance_after DECIMAL(15,2) NOT NULL,
-    reference VARCHAR(100) NOT NULL UNIQUE,
-    description TEXT NULL,
+    reference VARCHAR(60) NOT NULL,
+    description VARCHAR(255) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX (user_id)
+    INDEX (user_id),
+    INDEX (reference)
 ) ENGINE=InnoDB");
 $pdo->exec("CREATE TABLE orders (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    order_reference VARCHAR(60) NOT NULL UNIQUE,
-    user_id INT UNSIGNED NULL,
-    product_id BIGINT UNSIGNED NULL,
-    product_name VARCHAR(200) NULL,
-    category VARCHAR(100) NULL,
-    amount DECIMAL(15,2) NOT NULL DEFAULT 0,
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    order_reference VARCHAR(50) NOT NULL UNIQUE,
+    user_id INT UNSIGNED NOT NULL,
+    product_id INT UNSIGNED NULL,
+    product_name VARCHAR(200) NOT NULL,
+    category VARCHAR(50) NOT NULL,
+    amount DECIMAL(15,2) NOT NULL,
     status ENUM('pending','processing','completed','cancelled','refunded') NOT NULL DEFAULT 'pending',
     payment_status ENUM('paid','unpaid','refunded') NOT NULL DEFAULT 'paid',
     customer_details LONGTEXT NULL,
-    updated_at DATETIME NULL
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB");
 
 $migration = file_get_contents(__DIR__ . '/../migrations/20261221_accounts_logs_orders.sql');
@@ -132,8 +133,8 @@ $completedBody = [
     'payment_status' => 'paid',
     'order_items' => [['product_entitlements' => ['instructions' => 'login@example.test:secret']]]
 ];
-$pdo->prepare("INSERT INTO orders (order_reference,status,payment_status,customer_details) VALUES ('SP-AL-COMPLETE-TEST','completed','paid',?)")
-    ->execute([json_encode(['credentials' => ['additional_info' => 'login@example.test:secret']])]);
+$pdo->prepare("INSERT INTO orders (order_reference,user_id,product_name,category,amount,status,payment_status,customer_details) VALUES ('SP-AL-COMPLETE-TEST',?,'Completed account','accounts_logs',200.00,'completed','paid',?)")
+    ->execute([$userId, json_encode(['credentials' => ['additional_info' => 'login@example.test:secret']])]);
 $pdo->prepare(
     "INSERT INTO accounts_logs_orders (user_id,idempotency_key,order_reference,product_id,product_name,amount,supplier_cost,status,provider_order_id,provider_response)
      VALUES (?, 'complete-test-key-0001','SP-AL-COMPLETE-TEST','product-2','Completed account',200.00,100.00,'completed','lp-order-completed',?)"
@@ -156,7 +157,7 @@ assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE 
 // Pending supplier responses must not expose entitlements through customer order details.
 $pendingBody = ['order_id' => 'lp-order-pending', 'fulfillment_status' => 'processing', 'payment_status' => 'paid',
     'order_items' => [['product_entitlements' => ['instructions' => 'pending-secret']]]];
-$pdo->prepare("INSERT INTO orders (order_reference,status,payment_status) VALUES ('SP-AL-PENDING-TEST','processing','paid')")->execute();
+$pdo->prepare("INSERT INTO orders (order_reference,user_id,product_name,category,amount,status,payment_status) VALUES ('SP-AL-PENDING-TEST',?,'Pending account','accounts_logs',200.00,'processing','paid')")->execute([$userId]);
 $pdo->prepare(
     "INSERT INTO accounts_logs_orders (user_id,idempotency_key,order_reference,product_id,product_name,amount,supplier_cost,status)
      VALUES (?, 'pending-test-key-0001','SP-AL-PENDING-TEST','product-3','Pending account',200.00,100.00,'reserved')"
