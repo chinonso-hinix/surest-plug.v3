@@ -252,6 +252,46 @@ try {
         lpJson(['success' => true, 'data' => $rows]);
     }
 
+    if ($action === 'admin_transactions' && $method === 'GET') {
+        if (!isAdmin()) lpJson(['success' => false, 'error' => 'Administrator access required.'], 403);
+        $pdo = getDBConnection();
+        $stmt = $pdo->query(
+            "SELECT t.id, t.user_id, u.full_name, u.email, t.type, t.amount,
+                    t.balance_before, t.balance_after, t.reference, t.description, t.created_at,
+                    CASE
+                      WHEN l.order_reference IS NOT NULL AND l.status = 'completed' THEN 'successful'
+                      WHEN l.order_reference IS NOT NULL AND l.status = 'refunded' THEN 'rejected'
+                      WHEN l.order_reference IS NOT NULL AND l.status = 'failed' THEN 'failed'
+                      WHEN l.order_reference IS NOT NULL THEN 'pending'
+                      ELSE 'successful'
+                    END AS transaction_status
+             FROM transactions t
+             INNER JOIN users u ON u.id = t.user_id
+             LEFT JOIN accounts_logs_orders l ON l.debit_transaction_reference = t.reference
+             ORDER BY t.created_at DESC, t.id DESC
+             LIMIT 1000"
+        );
+        $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rows[] = [
+                'id' => (int)$row['id'],
+                'user_id' => (int)$row['user_id'],
+                'user_name' => (string)$row['full_name'],
+                'user_email' => (string)$row['email'],
+                'type' => (string)$row['type'],
+                'amount' => (float)$row['amount'],
+                'currency' => 'NGN',
+                'balance_before' => (float)$row['balance_before'],
+                'balance_after' => (float)$row['balance_after'],
+                'reference' => (string)$row['reference'],
+                'description' => (string)$row['description'],
+                'status' => (string)$row['transaction_status'],
+                'created_at' => (string)$row['created_at']
+            ];
+        }
+        lpJson(['success' => true, 'data' => $rows]);
+    }
+
     if ($action === 'order' && $method === 'POST') {
         // Checkout is enabled; the endpoint still requires the live supplier key and imported wallet ledger.
         $user = getCurrentUser();
