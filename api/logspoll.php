@@ -398,12 +398,7 @@ try {
         if ($orderReference === '' || strlen($orderReference) > 60) lpJson(['success' => false, 'error' => 'A valid order_reference is required.'], 400);
         $pdo = getDBConnection();
         $isAdminUser = ($user['role'] ?? '') === 'admin';
-        $sql = "SELECT * FROM accounts_logs_orders WHERE order_reference = ?" . ($isAdminUser ? "" : " AND user_id = ?") . " LIMIT 1";
-        $stmt = $pdo->prepare($sql);
-        $params = [$orderReference];
-        if (!$isAdminUser) $params[] = (int)$user['id'];
-        $stmt->execute($params);
-        $ledger = $stmt->fetch(PDO::FETCH_ASSOC);
+        $ledger = lpFindOrderForViewer($pdo, $orderReference, (int)$user['id'], $isAdminUser);
         if (!$ledger) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
 
         if (empty($ledger['provider_order_id'])
