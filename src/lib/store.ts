@@ -1544,16 +1544,14 @@ class Store {
   /**
    * Fetch products from Cartlogs API with Surest Plug pricing applied
    */
-  public async fetchCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
+  public async fetchCartlogsProducts(category?: string, page = 1): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
-      let url = '/api/logspoll/products';
-      if (category && category !== 'all') {
-        url += `?category=${encodeURIComponent(category)}`;
-      }
-      const res = await fetch(url);
+      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
+      if (category && category !== 'all') params.set('category', category);
+      const res = await fetch(`/api/logspoll/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        return { success: true, products: data.data };
+        return { success: true, products: data.data, pagination: data.pagination };
       }
       return { 
         success: false, 
@@ -1623,16 +1621,14 @@ class Store {
   /**
    * Admin Cartlogs Products Fetch
    */
-  public async fetchAdminCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
+  public async fetchAdminCartlogsProducts(category?: string, page = 1): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
-      let url = '/api/logspoll/products';
-      if (category && category !== 'all') {
-        url += `?category=${encodeURIComponent(category)}`;
-      }
-      const res = await fetch(url);
+      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
+      if (category && category !== 'all') params.set('category', category);
+      const res = await fetch(`/api/admin/cartlogs/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        return { success: true, products: data.data };
+        return { success: true, products: data.data, pagination: data.pagination };
       }
       return { success: false, error: data.error || 'Failed to fetch Cartlogs products.' };
     } catch (e: any) {
