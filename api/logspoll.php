@@ -142,15 +142,23 @@ try {
             }
             $pageData = lpData($r['body']);
             $rows = $pageData['products'] ?? (isset($pageData[0]) ? $pageData : []);
-            if (!is_array($rows) || !$rows) break;
-            $allRows = array_merge($allRows, $rows);
             $reportedPages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : 0;
-            if ($reportedPages > 0) {
-                if ($page >= $reportedPages) break;
-                if ($page === $maxPages) lpJson(['success' => false, 'error' => 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.'], 503);
-            } elseif (count($rows) < 200) {
+            $reportedTotal = isset($pageData['total']) && is_numeric($pageData['total']) ? (int)$pageData['total'] : 0;
+            if (!is_array($rows)) {
+                lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
+            }
+            if (!$rows) {
+                if (($reportedPages > 0 && $page < $reportedPages) || ($reportedTotal > count($allRows))) {
+                    lpJson(['success' => false, 'error' => 'LogsPoll catalogue ended before its reported total; an incomplete product list was not returned.'], 503);
+                }
                 break;
-            } elseif ($page === $maxPages) {
+            }
+            $allRows = array_merge($allRows, $rows);
+            // Prefer supplier metadata. Otherwise request the next page until an empty
+            // page confirms completion; do not assume a short page means the last page.
+            if ($reportedPages > 0 && $page >= $reportedPages) break;
+            if ($reportedTotal > 0 && count($allRows) >= $reportedTotal) break;
+            if ($page === $maxPages) {
                 lpJson(['success' => false, 'error' => 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.'], 503);
             }
         }
