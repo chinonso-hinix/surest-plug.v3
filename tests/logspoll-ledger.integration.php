@@ -56,15 +56,36 @@ $migration = file_get_contents(__DIR__ . '/../migrations/20261221_accounts_logs_
 if ($migration === false) throw new RuntimeException('Could not read Accounts & Logs migration.');
 $pdo->exec($migration);
 
-$pdo->prepare("INSERT INTO users (balance, account_status) VALUES (800.00, 'active')")->execute();
+$pdo->prepare("INSERT INTO users (balance, account_status) VALUES (1000.00, 'active')")->execute();
 $userId = (int)$pdo->lastInsertId();
-$pdo->prepare("INSERT INTO orders (order_reference,status,payment_status) VALUES ('SP-AL-REFUND-TEST','processing','paid')")->execute();
-$pdo->prepare(
-    "INSERT INTO accounts_logs_orders
-     (user_id,idempotency_key,order_reference,product_id,product_name,amount,supplier_cost,status,balance_before,balance_after,debit_transaction_reference)
-     VALUES (?, 'refund-test-key-0001','SP-AL-REFUND-TEST','product-1','Test account',200.00,100.00,'reserved',1000.00,800.00,'TX-AL-DEBIT-TEST')"
-)->execute([$userId]);
-$refundLedgerId = (int)$pdo->lastInsertId();
+
+// Two independent requests with the same idempotency key must reserve and debit only once.
+if (!function_exists('pcntl_fork')) throw new RuntimeException('pcntl is required for concurrent ledger integration tests.');
+$reserveWorkers = [];
+for ($i = 0; $i < 2; $i++) {
+    $pid = pcntl_fork();
+    if ($pid === -1) throw new RuntimeException('Could not fork reservation worker.');
+    if ($pid === 0) {
+        try {
+            $workerPdo = new PDO($dsn, $user, $pass, $options);
+            $result = lpReserveOrder($workerPdo, $userId, 'reserve-test-key-0001', 'product-1', 'Test account', 200.00, 100.00);
+            exit(isset($result['error']) ? 2 : 0);
+        } catch (Throwable $e) {
+            fwrite(STDERR, $e->getMessage() . "\\n");
+            exit(3);
+        }
+    }
+    $reserveWorkers[] = $pid;
+}
+foreach ($reserveWorkers as $pid) {
+    pcntl_waitpid($pid, $status);
+    assertSameValue(0, pcntl_wexitstatus($status), 'Concurrent reservation worker failed.');
+}
+assertSameValue('800.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent duplicate reservations must debit the wallet once.');
+assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM accounts_logs_orders WHERE user_id={$userId} AND idempotency_key='reserve-test-key-0001'")->fetchColumn(), 'A single idempotency key must create one ledger row.');
+assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='purchase'")->fetchColumn(), 'A single idempotency key must create one purchase transaction.');
+assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM orders WHERE order_reference IN (SELECT order_reference FROM accounts_logs_orders WHERE user_id={$userId})")->fetchColumn(), 'A single idempotency key must create one order-history row.');
+$refundLedgerId = (int)$pdo->query("SELECT id FROM accounts_logs_orders WHERE user_id={$userId} AND idempotency_key='reserve-test-key-0001'")->fetchColumn();
 
 // Run two independent refund attempts concurrently against the same reservation.
 if (!function_exists('pcntl_fork')) throw new RuntimeException('pcntl is required for the concurrent refund integration test.');
