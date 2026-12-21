@@ -21,6 +21,18 @@ function assertSameValue($expected, $actual, string $message): void {
     }
 }
 
+$parsedEmailLogin = lpCredentialsFromItems([['product_entitlements' => ['instructions' => 'login@example.test:secret:2fa-token']]]);
+assertSameValue('login@example.test', $parsedEmailLogin['email'] ?? null, 'LogsPoll colon-delimited email credentials must be extracted.');
+assertSameValue('secret', $parsedEmailLogin['password'] ?? null, 'LogsPoll colon-delimited passwords must be extracted.');
+assertSameValue('2fa-token', $parsedEmailLogin['two_factor'] ?? null, 'LogsPoll 2FA credentials must be extracted.');
+assertSameValue('login@example.test:secret:2fa-token', $parsedEmailLogin['additional_info'] ?? null, 'Original LogsPoll delivery instructions must remain available.');
+
+$parsedUsernameLogin = lpCredentialsFromItems([['product_entitlements' => ['instructions' => 'facebook-user:secret:account@example.test:backup-2fa']]]);
+assertSameValue('facebook-user', $parsedUsernameLogin['username'] ?? null, 'LogsPoll username credentials must be extracted when provided.');
+assertSameValue('account@example.test', $parsedUsernameLogin['email'] ?? null, 'LogsPoll email credentials must be extracted when username is also provided.');
+assertSameValue('backup-2fa', $parsedUsernameLogin['two_factor'] ?? null, 'LogsPoll 2FA credentials must be extracted from username-first instructions.');
+
+
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 $pdo->exec('DROP TABLE IF EXISTS accounts_logs_orders');
 $pdo->exec('DROP TABLE IF EXISTS transactions');
@@ -177,6 +189,10 @@ assertSameValue('completed', $result['status'], 'A stale supplier response must 
 assertSameValue('completed', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), 'A stale supplier response must not downgrade order history.');
 $storedDetails = json_decode((string)$pdo->query("SELECT customer_details FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), true);
 assertSameValue('login@example.test:secret', $storedDetails['credentials']['additional_info'] ?? null, 'Previously delivered credentials must remain intact.');
+
+$minimalCompletedRefresh = ['order_id' => 'lp-order-completed', 'fulfillment_status' => 'completed', 'payment_status' => 'paid'];
+$refreshedCompleted = lpPersistProviderResult($pdo, ['id' => $completedLedgerId, 'product_id' => 'product-2', 'order_reference' => 'SP-AL-COMPLETE-TEST'], $minimalCompletedRefresh);
+assertSameValue('login@example.test:secret', $refreshedCompleted['order_items'][0]['product_entitlements']['instructions'] ?? null, 'A completed status refresh without new entitlements must preserve the earlier LogsPoll credentials.');
 assertSameValue(false, array_key_exists('logspoll_order_id', $storedDetails), 'Supplier order IDs must remain private from customer order details.');
 assertSameValue(false, array_key_exists('product_id', $storedDetails), 'Supplier product IDs must remain private from customer order details.');
 assertSameValue(false, lpRefundReservation($pdo, $completedLedgerId, 'Must not refund a supplier-accepted order'), 'A supplier-accepted order must never be refunded by the reservation refund helper.');

@@ -623,7 +623,7 @@ try {
             if ($provider['ok']) {
                 $refreshed = lpPersistProviderResult($pdo, $ledger, $provider['body']);
                 $ledger['status'] = $refreshed['status'];
-                $ledger['provider_response'] = json_encode($provider['body'], JSON_UNESCAPED_SLASHES);
+                $ledger['provider_response'] = $refreshed['provider_response'] ?? json_encode($provider['body'], JSON_UNESCAPED_SLASHES);
                 $ledger['provider_order_id'] = $refreshed['provider_order_id'] ?: $ledger['provider_order_id'];
                 $ledger['completed_at'] = $refreshed['status'] === 'completed' ? ($ledger['completed_at'] ?: date('Y-m-d H:i:s')) : $ledger['completed_at'];
             }

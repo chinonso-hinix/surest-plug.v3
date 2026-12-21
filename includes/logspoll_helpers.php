@@ -279,6 +279,24 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         }
         if ($providerId === '') $providerId = trim((string)($current['provider_order_id'] ?? ''));
         $orderItems = is_array($data['order_items'] ?? null) ? $data['order_items'] : [];
+        // A completed-order status refresh may omit entitlements even though an earlier
+        // successful response already delivered them. Keep the saved credentials intact.
+        if ($mapped === 'completed') {
+            $savedBody = json_decode((string)($current['provider_response'] ?? ''), true);
+            if (is_array($savedBody)) {
+                $savedData = lpOrderData($savedBody);
+                $savedItems = is_array($savedData['order_items'] ?? null) ? $savedData['order_items'] : [];
+                $savedCredentials = lpCredentialsFromItems($savedItems);
+                $incomingCredentials = lpCredentialsFromItems($orderItems);
+                $credentialKeys = ['username' => true, 'password' => true, 'email' => true, 'phone_number' => true, 'two_factor' => true, 'backup_codes' => true];
+                $hasIncomingCredentials = (bool)array_intersect_key($incomingCredentials, $credentialKeys);
+                if (!$hasIncomingCredentials && $savedCredentials) {
+                    $providerBody = $savedBody;
+                    $data = $savedData;
+                    $orderItems = $savedItems;
+                }
+            }
+        }
         $details = [
             'fulfillment_status' => $fulfillment,
             'payment_status' => $payment
@@ -307,7 +325,7 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
-    $result = ['status' => $mapped, 'provider_order_id' => $providerId, 'payment_status' => $payment, 'fulfillment_status' => $fulfillment];
+    $result = ['status' => $mapped, 'provider_order_id' => $providerId, 'payment_status' => $payment, 'fulfillment_status' => $fulfillment, 'provider_response' => $storedResponse];
     if ($mapped === 'completed') $result['order_items'] = $orderItems;
     return $result;
 }
