@@ -197,6 +197,13 @@ export const App: React.FC = () => {
     refreshData();
   }, [currentRoute, dashboardTab, adminTab]);
 
+  // Refresh durable Accounts & Logs history whenever an authenticated customer
+  // enters or changes dashboard sections; the server scopes records to the session.
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'admin') return;
+    void store.fetchUserLogsPollOrders();
+  }, [currentUser?.id, currentUser?.role, currentRoute, dashboardTab]);
+
   // Handle route transitions with SP spinning loader & sync browser history for Android Back Button
   const handleNavigate = (route: string, params?: any) => {
     if (route === 'logout') {
