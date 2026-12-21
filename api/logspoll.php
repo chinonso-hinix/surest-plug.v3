@@ -205,8 +205,9 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
 
     $orderItems = is_array($data['order_items'] ?? null) ? $data['order_items'] : [];
     $details = [
-        'supplier' => 'LogsPoll',
+        'supplier' => 'logspoll',
         'product_id' => $ledger['product_id'],
+        'logspoll_order_id' => $providerId,
         'fulfillment_status' => $fulfillment,
         'payment_status' => $payment,
         'order_items' => $orderItems
@@ -463,7 +464,7 @@ try {
                 $pdo->prepare(
                     "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
                      VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
-                )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'LogsPoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
+                )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'logspoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
                 $pdo->commit();
             }
         } catch (Throwable $e) {
