@@ -139,6 +139,11 @@ $pdo->prepare(
      VALUES (?, 'complete-test-key-0001','SP-AL-COMPLETE-TEST','product-2','Completed account',200.00,100.00,'completed','lp-order-completed',?)"
 )->execute([$userId, json_encode($completedBody)]);
 $completedLedgerId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO users (balance, account_status) VALUES (0.00, 'active')")->execute();
+$otherUserId = (int)$pdo->lastInsertId();
+assertSameValue(null, lpFindOrderForViewer($pdo, 'SP-AL-COMPLETE-TEST', $otherUserId, false), 'A customer must not be able to look up another customer order.');
+assertSameValue($completedLedgerId, (int)lpFindOrderForViewer($pdo, 'SP-AL-COMPLETE-TEST', $userId, false)['id'], 'The owner must be able to look up their own order.');
+assertSameValue($completedLedgerId, (int)lpFindOrderForViewer($pdo, 'SP-AL-COMPLETE-TEST', $otherUserId, true)['id'], 'An admin must be able to inspect an order.');
 $stale = ['order_id' => 'lp-order-completed', 'fulfillment_status' => 'processing', 'payment_status' => 'paid'];
 $result = lpPersistProviderResult($pdo, ['id' => $completedLedgerId, 'product_id' => 'product-2', 'order_reference' => 'SP-AL-COMPLETE-TEST'], $stale);
 assertSameValue('completed', $result['status'], 'A stale supplier response must not downgrade completed ledger status.');
@@ -164,4 +169,4 @@ $pendingDetails = json_decode((string)$pdo->query("SELECT customer_details FROM 
 assertSameValue(false, array_key_exists('credentials', $pendingDetails), 'Pending credentials must not appear in customer order details.');
 assertSameValue(false, array_key_exists('order_items', $pendingDetails), 'Pending order items must not appear in customer order details.');
 
-echo "LogsPoll ledger integration tests passed: concurrent exactly-once refund, idempotent retry, monotonic completion, and pending credential privacy.\n";
+echo "LogsPoll ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, monotonic completion, and pending credential privacy.\n";
