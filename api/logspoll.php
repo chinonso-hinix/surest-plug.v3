@@ -259,6 +259,7 @@ try {
             "SELECT t.id, t.user_id, u.full_name, u.email, t.type, t.amount,
                     t.balance_before, t.balance_after, t.reference, t.description, t.created_at,
                     CASE
+                      WHEN l.refund_transaction_reference = t.reference THEN 'successful'
                       WHEN l.order_reference IS NOT NULL AND l.status = 'completed' THEN 'successful'
                       WHEN l.order_reference IS NOT NULL AND l.status = 'refunded' THEN 'rejected'
                       WHEN l.order_reference IS NOT NULL AND l.status = 'failed' THEN 'failed'
