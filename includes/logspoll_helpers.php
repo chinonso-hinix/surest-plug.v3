@@ -33,6 +33,70 @@ function lpCredentialsFromItems($orderItems): array {
     }
     return $instructions ? ['additional_info' => implode("\n\n", $instructions)] : [];
 }
+function lpReserveOrder(PDO $pdo, int $userId, string $idempotencyKey, string $productId, string $productName, float $sellingPrice, float $supplierPrice): array {
+    $pdo->beginTransaction();
+    try {
+        // Serialize wallet reservations per user, then enforce the unique idempotency key.
+        $walletStmt = $pdo->prepare("SELECT id, balance, account_status FROM users WHERE id = ? FOR UPDATE");
+        $walletStmt->execute([$userId]);
+        $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$wallet || $wallet['account_status'] !== 'active') {
+            $pdo->rollBack();
+            return ['error' => 'account_inactive', 'http_status' => 403];
+        }
+        $existingStmt = $pdo->prepare(
+            "SELECT order_reference, status, provider_order_id FROM accounts_logs_orders
+             WHERE user_id = ? AND idempotency_key = ? LIMIT 1 FOR UPDATE"
+        );
+        $existingStmt->execute([$userId, $idempotencyKey]);
+        $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            $pdo->commit();
+            return [
+                'duplicate' => true,
+                'order_reference' => $existing['order_reference'],
+                'status' => $existing['status'],
+                'provider_order_id' => $existing['provider_order_id']
+            ];
+        }
+        $before = (float)$wallet['balance'];
+        if ($before < $sellingPrice) {
+            $pdo->rollBack();
+            return ['error' => 'insufficient_balance', 'http_status' => 400];
+        }
+        $after = $before - $sellingPrice;
+        $orderReference = lpReference('SP-AL');
+        $debitReference = lpReference('TX-AL');
+        $payload = ['product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
+        $pdo->prepare(
+            "INSERT INTO accounts_logs_orders
+             (user_id, idempotency_key, order_reference, product_id, product_name, amount, supplier_cost,
+              status, balance_before, balance_after, debit_transaction_reference, request_payload)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)"
+        )->execute([$userId, $idempotencyKey, $orderReference, $productId, $productName, $sellingPrice, $supplierPrice, $before, $after, $debitReference, json_encode($payload)]);
+        $ledgerId = (int)$pdo->lastInsertId();
+        $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, $userId]);
+        $pdo->prepare(
+            "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
+             VALUES (?, 'purchase', ?, ?, ?, ?, ?)"
+        )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
+        $pdo->prepare(
+            "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
+             VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
+        )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'logspoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
+        $pdo->commit();
+        return [
+            'duplicate' => false,
+            'ledger_id' => $ledgerId,
+            'order_reference' => $orderReference,
+            'payload' => $payload
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
 function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
     // Lock wallet first, then ledger, matching the reservation transaction's lock order.
     $ownerStmt = $pdo->prepare("SELECT user_id FROM accounts_logs_orders WHERE id = ? LIMIT 1");
