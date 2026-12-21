@@ -126,37 +126,46 @@ function lpLedgerStatus(string $fulfillment): string {
     return 'unknown';
 }
 function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
+    // Lock wallet first, then ledger, matching the reservation transaction's lock order.
+    $ownerStmt = $pdo->prepare("SELECT user_id FROM accounts_logs_orders WHERE id = ? LIMIT 1");
+    $ownerStmt->execute([$ledgerId]);
+    $ownerId = (int)$ownerStmt->fetchColumn();
+    if ($ownerId <= 0) return false;
+
     $pdo->beginTransaction();
     try {
-        $ledgerStmt = $pdo->prepare("SELECT * FROM accounts_logs_orders WHERE id = ? FOR UPDATE");
-        $ledgerStmt->execute([$ledgerId]);
+        $userStmt = $pdo->prepare("SELECT id, balance FROM users WHERE id = ? FOR UPDATE");
+        $userStmt->execute([$ownerId]);
+        $user = $userStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) throw new RuntimeException('Wallet owner not found during refund.');
+
+        $ledgerStmt = $pdo->prepare("SELECT * FROM accounts_logs_orders WHERE id = ? AND user_id = ? FOR UPDATE");
+        $ledgerStmt->execute([$ledgerId, $ownerId]);
         $ledger = $ledgerStmt->fetch(PDO::FETCH_ASSOC);
         if (!$ledger) { $pdo->rollBack(); return false; }
-        if ($ledger['status'] === 'refunded') { $pdo->commit(); return true; }
+        if ($ledger['status'] === 'refunded' || !empty($ledger['refund_transaction_reference'])) {
+            $pdo->commit();
+            return true;
+        }
         if (!in_array($ledger['status'], ['reserved', 'submitted', 'failed'], true) || !empty($ledger['provider_order_id'])) {
             $pdo->rollBack();
             return false;
         }
-        if (!empty($ledger['refund_transaction_reference'])) { $pdo->commit(); return true; }
-
-        $userStmt = $pdo->prepare("SELECT id, balance FROM users WHERE id = ? FOR UPDATE");
-        $userStmt->execute([(int)$ledger['user_id']]);
-        $user = $userStmt->fetch(PDO::FETCH_ASSOC);
-        if (!$user) throw new RuntimeException('Wallet owner not found during refund.');
 
         $amount = (float)$ledger['amount'];
         $before = (float)$user['balance'];
         $after = $before + $amount;
         $refundRef = lpReference('TX-AL-REF');
-        $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, (int)$user['id']]);
+        $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, $ownerId]);
         $pdo->prepare(
             "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
              VALUES (?, 'refund', ?, ?, ?, ?, ?)"
-        )->execute([(int)$user['id'], $amount, $before, $after, $refundRef, 'Accounts & Logs refund: ' . $ledger['order_reference']]);
+        )->execute([$ownerId, $amount, $before, $after, $refundRef, 'Accounts & Logs refund: ' . $ledger['order_reference']]);
         $pdo->prepare(
             "UPDATE accounts_logs_orders SET status = 'refunded', refund_transaction_reference = ?,
-             refunded_at = NOW(), failure_reason = ?, updated_at = NOW() WHERE id = ?"
+             refunded_at = NOW(), failure_reason = ?, updated_at = NOW() WHERE id = ? AND refund_transaction_reference IS NULL"
         )->execute([$refundRef, substr($reason, 0, 2000), $ledgerId]);
+        if ($pdo->rowCount() !== 1) throw new RuntimeException('Refund ledger was concurrently modified.');
         $pdo->prepare(
             "UPDATE orders SET status = 'refunded', payment_status = 'refunded', updated_at = NOW()
              WHERE order_reference = ?"
@@ -169,6 +178,7 @@ function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
         return false;
     }
 }
+
 function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): array {
     $data = lpOrderData($providerBody);
     $providerId = trim((string)($data['order_id'] ?? $data['id'] ?? $data['reference'] ?? ''));
@@ -378,42 +388,52 @@ try {
             $existingStmt->execute([$userId, $idempotencyKey]);
             $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
             if ($existing) {
-                $pdo->commit();
                 if (!empty($existing['provider_order_id'])) {
+                    $pdo->commit();
                     lpJson(['success' => true, 'duplicate' => true, 'data' => ['order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'provider_order_id' => $existing['provider_order_id']]]);
                 }
-                if (in_array($existing['status'], ['reserved', 'submitted', 'unknown', 'processing'], true)) {
-                    lpJson(['success' => false, 'duplicate' => true, 'code' => 'ORDER_RECONCILIATION_REQUIRED', 'order_reference' => $existing['order_reference'], 'error' => 'This request is already recorded. Check its order status before submitting again.'], 409);
+                if (!in_array($existing['status'], ['reserved', 'submitted', 'unknown', 'processing'], true)) {
+                    $pdo->commit();
+                    lpJson(['success' => false, 'duplicate' => true, 'order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'error' => 'This request has already been processed.']);
                 }
-                lpJson(['success' => false, 'duplicate' => true, 'order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'error' => 'This request has already been processed.']);
+                // Reuse the persisted supplier payload and same idempotency key after an
+                // interrupted/uncertain request. LogsPoll guarantees this cannot double-order.
+                $ledgerId = (int)$existing['id'];
+                $orderReference = (string)$existing['order_reference'];
+                $payload = json_decode((string)$existing['request_payload'], true);
+                if (!is_array($payload) || (string)($payload['request_id'] ?? '') !== $idempotencyKey) {
+                    $pdo->rollBack();
+                    lpJson(['success' => false, 'code' => 'ORDER_RECONCILIATION_REQUIRED', 'order_reference' => $orderReference, 'error' => 'The saved supplier request needs administrator reconciliation.'], 202);
+                }
+                $pdo->commit();
+            } else {
+                $before = (float)$wallet['balance'];
+                if ($before < $sellingPrice) {
+                    $pdo->rollBack();
+                    lpJson(['success' => false, 'error' => 'Insufficient wallet balance.'], 400);
+                }
+                $after = $before - $sellingPrice;
+                $orderReference = lpReference('SP-AL');
+                $debitReference = lpReference('TX-AL');
+                $payload = ['product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
+                $pdo->prepare(
+                    "INSERT INTO accounts_logs_orders
+                     (user_id, idempotency_key, order_reference, product_id, product_name, amount, supplier_cost,
+                      status, balance_before, balance_after, debit_transaction_reference, request_payload)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)"
+                )->execute([$userId, $idempotencyKey, $orderReference, $productId, $productName, $sellingPrice, $supplierPrice, $before, $after, $debitReference, json_encode($payload)]);
+                $ledgerId = (int)$pdo->lastInsertId();
+                $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, $userId]);
+                $pdo->prepare(
+                    "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
+                     VALUES (?, 'purchase', ?, ?, ?, ?, ?)"
+                )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
+                $pdo->prepare(
+                    "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
+                     VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
+                )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'LogsPoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
+                $pdo->commit();
             }
-
-            $before = (float)$wallet['balance'];
-            if ($before < $sellingPrice) {
-                $pdo->rollBack();
-                lpJson(['success' => false, 'error' => 'Insufficient wallet balance.'], 400);
-            }
-            $after = $before - $sellingPrice;
-            $orderReference = lpReference('SP-AL');
-            $debitReference = lpReference('TX-AL');
-            $payload = ['product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
-            $pdo->prepare(
-                "INSERT INTO accounts_logs_orders
-                 (user_id, idempotency_key, order_reference, product_id, product_name, amount, supplier_cost,
-                  status, balance_before, balance_after, debit_transaction_reference, request_payload)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)"
-            )->execute([$userId, $idempotencyKey, $orderReference, $productId, $productName, $sellingPrice, $supplierPrice, $before, $after, $debitReference, json_encode($payload)]);
-            $ledgerId = (int)$pdo->lastInsertId();
-            $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, $userId]);
-            $pdo->prepare(
-                "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
-                 VALUES (?, 'purchase', ?, ?, ?, ?, ?)"
-            )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
-            $pdo->prepare(
-                "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
-                 VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
-            )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'LogsPoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
-            $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;
