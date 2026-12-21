@@ -579,15 +579,16 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleUpdateSettings = (newSettings: Partial<SystemSettings>) => {
-    triggerLoading('Updating system settings....', async () => {
+  const handleUpdateSettings = async (newSettings: Partial<SystemSettings>): Promise<void> => {
+    setLoadingMessage('Updating system settings....');
+    setIsLoading(true);
+    try {
       const result = await store.updateSettings(newSettings);
-      if (!result.success) {
-        alert(result.error || 'System settings could not be saved.');
-        return;
-      }
+      if (!result.success) throw new Error(result.error || 'System settings could not be saved.');
       refreshData();
-    });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
