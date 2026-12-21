@@ -147,7 +147,7 @@ function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
             $pdo->commit();
             return true;
         }
-        if (!in_array($ledger['status'], ['reserved', 'submitted', 'failed'], true) || !empty($ledger['provider_order_id'])) {
+        if (!in_array($ledger['status'], ['reserved', 'submitted', 'failed', 'refund_pending'], true) || !empty($ledger['provider_order_id'])) {
             $pdo->rollBack();
             return false;
         }
@@ -495,6 +495,19 @@ try {
         if (!$ledger) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
 
         if (empty($ledger['provider_order_id'])
+            && in_array($ledger['status'], ['failed', 'refund_pending'], true)
+            && !empty($ledger['failure_reason'])) {
+            // Retry only the wallet refund after a definitive supplier rejection.
+            // Never replay the supplier order from a failed/refund-pending state.
+            $refundSucceeded = lpRefundReservation($pdo, (int)$ledger['id'], (string)$ledger['failure_reason']);
+            $ledger['status'] = $refundSucceeded ? 'refunded' : 'refund_pending';
+            if (!$refundSucceeded) {
+                $pdo->prepare("UPDATE accounts_logs_orders SET status = 'refund_pending', updated_at = NOW() WHERE id = ? AND refund_transaction_reference IS NULL")
+                    ->execute([(int)$ledger['id']]);
+            }
+        }
+
+        if (empty($ledger['provider_order_id'])
             && in_array($ledger['status'], ['reserved', 'submitted', 'unknown'], true)
             && lpKey() !== ''
             && !empty($ledger['request_payload'])) {
@@ -518,6 +531,10 @@ try {
                         ->execute([substr((string)$retry['error'], 0, 2000), (int)$ledger['id']]);
                     $refundSucceeded = lpRefundReservation($pdo, (int)$ledger['id'], (string)$retry['error']);
                     $ledger['status'] = $refundSucceeded ? 'refunded' : 'refund_pending';
+                    if (!$refundSucceeded) {
+                        $pdo->prepare("UPDATE accounts_logs_orders SET status = 'refund_pending', updated_at = NOW() WHERE id = ? AND refund_transaction_reference IS NULL")
+                            ->execute([(int)$ledger['id']]);
+                    }
                 }
             }
         }
