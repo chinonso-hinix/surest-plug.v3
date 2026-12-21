@@ -69,9 +69,19 @@ function hasProductRecords(value: any): boolean {
   return value.data && typeof value.data === 'object' ? hasProductRecords(value.data) : false;
 }
 
+function hasCategoryRecords(value: any): boolean {
+  if (Array.isArray(value)) return true;
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value.records) || Array.isArray(value.categories)) return true;
+  return value.data && typeof value.data === 'object' ? hasCategoryRecords(value.data) : false;
+}
+
 export async function getLogsPollCategories(isAdmin = false) {
   const result = await request<any>('/categories');
   if (!result.success) return { success: false, error: result.error };
+  if (!hasCategoryRecords(result.data)) {
+    return { success: false, error: 'LogsPoll returned an invalid categories response.' };
+  }
   const data = records<any>(result.data)
     .filter(c => !/smm|boost|follower|likes|views|subscriber/i.test(String(c.name || c.slug || '')))
     .map(c => ({
