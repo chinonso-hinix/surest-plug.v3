@@ -212,7 +212,7 @@ try {
         }
         $catData = lpData($cats['body']);
         $productData = lpData($prods['body']);
-        $categoryRows = $catData['records'] ?? $catData['categories'] ?? (isset($catData[0]) ? $catData : null);
+        $categoryRows = $catData['records'] ?? $catData['categories'] ?? ($catData === [] || isset($catData[0]) ? $catData : null);
         $productRows = lpRecords($productData, ['records', 'products']);
         $hasCategories = $catData === [] || is_array($categoryRows);
         $hasProducts = $productData === []
