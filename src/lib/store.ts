@@ -3829,127 +3829,43 @@ class Store {
     return { success: true };
   }
 
-  public approveDeposit(depositId: number, adminId: number = 1, note?: string): { success: boolean; error?: string } {
-    const depositIndex = this.deposits.findIndex(d => d.id === depositId);
-    if (depositIndex === -1) {
-      return { success: false, error: 'Deposit not found.' };
-    }
-
-    const deposit = this.deposits[depositIndex];
-    if (deposit.status !== 'pending') {
-      return { success: false, error: 'Deposit is already processed.' };
-    }
-
-    if (deposit.amount < 1000) {
-      return { success: false, error: 'Deposit amount is below the minimum required ₦1,000.' };
-    }
-
-    deposit.status = 'approved';
-    deposit.admin_note = note;
-    deposit.reviewed_by = adminId;
-    deposit.reviewed_at = new Date().toISOString();
-    this.deposits[depositIndex] = deposit;
-
-    // Credit user balance
-    const userIndex = this.users.findIndex(u => u.id === deposit.user_id);
-    if (userIndex !== -1) {
-      const user = this.users[userIndex];
-      const balanceBefore = user.balance;
-      const balanceAfter = Number((balanceBefore + deposit.amount).toFixed(2));
-      user.balance = balanceAfter;
-      this.users[userIndex] = user;
-
-      if (this.currentUser && this.currentUser.id === user.id) {
-        this.currentUser = user;
-      }
-
-      // Update existing pending transaction or create a new one
-      let tx = this.transactions.find(t => t.reference === deposit.deposit_reference);
-      if (tx) {
-        tx.status = 'successful';
-        tx.balance_before = balanceBefore;
-        tx.balance_after = balanceAfter;
-        tx.description = `Wallet deposit approved (${deposit.payment_method})`;
-        tx.updated_at = new Date().toISOString();
-      } else {
-        tx = {
-          id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-          user_id: user.id,
-          user_name: user.full_name,
-          user_email: user.email,
-          type: 'deposit',
-          amount: deposit.amount,
-          currency: 'NGN',
-          balance_before: balanceBefore,
-          balance_after: balanceAfter,
-          reference: deposit.deposit_reference,
-          payment_reference: deposit.payment_reference || deposit.deposit_reference,
-          status: 'successful',
-          description: `Wallet deposit approved (${deposit.payment_method})`,
-          payment_method: deposit.payment_method,
-          created_at: new Date().toISOString()
-        };
-        this.transactions.unshift(tx);
-      }
-      syncTransactionToFirestore(tx, user.firebase_uid);
-
-      this.notifications.unshift({
-        id: Date.now(),
-        user_id: user.id,
-        title: 'Deposit Approved',
-        message: `Your deposit of ₦${deposit.amount.toLocaleString()} has been verified and credited to your wallet!`,
-        type: 'deposit',
-        link_route: 'wallet',
-        read_status: false,
-        created_at: new Date().toISOString()
+  public async approveDeposit(depositId: number, _adminId: number = 1, note?: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=approve', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deposit_id: depositId, note: note || '' })
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        return { success: false, error: result.error || 'Failed to approve deposit.' };
+      }
+      await this.fetchWalletDeposits();
+      await this.fetchAdminServerTransactions();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Failed to approve deposit. Please try again.' };
     }
-
-    this.save();
-    syncDepositToFirestore(deposit);
-    return { success: true };
   }
 
-  public rejectDeposit(depositId: number, reason?: string, adminId: number = 1): { success: boolean; error?: string } {
-    const depositIndex = this.deposits.findIndex(d => d.id === depositId);
-    if (depositIndex === -1) {
-      return { success: false, error: 'Deposit not found.' };
+  public async rejectDeposit(depositId: number, reason?: string, _adminId: number = 1): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=reject', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deposit_id: depositId, note: reason || '' })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        return { success: false, error: result.error || 'Failed to reject deposit.' };
+      }
+      await this.fetchWalletDeposits();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Failed to reject deposit. Please try again.' };
     }
-
-    const deposit = this.deposits[depositIndex];
-    if (deposit.status !== 'pending') {
-      return { success: false, error: 'Deposit has already been processed.' };
-    }
-
-    deposit.status = 'rejected';
-    deposit.admin_note = reason || 'Payment receipt could not be verified.';
-    deposit.reviewed_by = adminId;
-    deposit.reviewed_at = new Date().toISOString();
-    this.deposits[depositIndex] = deposit;
-
-    const user = this.users.find(u => u.id === deposit.user_id);
-    let tx = this.transactions.find(t => t.reference === deposit.deposit_reference);
-    if (tx) {
-      tx.status = 'rejected';
-      tx.description = `Wallet deposit declined (${deposit.admin_note})`;
-      tx.updated_at = new Date().toISOString();
-      syncTransactionToFirestore(tx, user?.firebase_uid);
-    }
-
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: deposit.user_id,
-      title: 'Deposit Declined',
-      message: `Your deposit of ₦${deposit.amount.toLocaleString()} was declined. Reason: ${deposit.admin_note}`,
-      type: 'deposit',
-      link_route: 'wallet',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    this.save();
-    syncDepositToFirestore(deposit);
-    return { success: true };
   }
 
   public updateOrderStatus(orderId: number, status: any): { success: boolean } {
