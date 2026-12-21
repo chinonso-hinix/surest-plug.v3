@@ -233,8 +233,9 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         $orderStatus = $mapped === 'completed' ? 'completed' : 'processing';
         $customerDetails = json_encode($details, JSON_UNESCAPED_SLASHES);
         $pdo->prepare(
-            "UPDATE orders SET status = ?, customer_details = ?, updated_at = NOW() WHERE order_reference = ?"
-        )->execute([$orderStatus, $customerDetails, $ledger['order_reference']]);
+            "UPDATE orders SET status = ?, payment_status = CASE WHEN ? = 'completed' THEN 'paid' ELSE payment_status END,
+             customer_details = ?, updated_at = NOW() WHERE order_reference = ?"
+        )->execute([$orderStatus, $mapped, $customerDetails, $ledger['order_reference']]);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -521,7 +522,7 @@ try {
                 )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
                 $pdo->prepare(
                     "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
-                     VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
+                     VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'pending', ?)"
                 )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'logspoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
                 $pdo->commit();
             }
