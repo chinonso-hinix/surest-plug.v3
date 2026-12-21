@@ -107,6 +107,105 @@ function lpSellingPrice(float $supplierPrice): float {
     return round($supplierPrice + 25000);
 }
 
+function lpReference(string $prefix): string {
+    return $prefix . '-' . strtoupper(bin2hex(random_bytes(8)));
+}
+function lpOrderData(array $body): array {
+    $data = $body;
+    for ($i = 0; $i < 4; $i++) {
+        if (isset($data['order']) && is_array($data['order'])) { $data = $data['order']; continue; }
+        if (isset($data['data']) && is_array($data['data'])) { $data = $data['data']; continue; }
+        break;
+    }
+    return $data;
+}
+function lpLedgerStatus(string $fulfillment): string {
+    $status = strtolower(trim($fulfillment));
+    if (in_array($status, ['delivered', 'completed', 'complete', 'fulfilled'], true)) return 'completed';
+    if (in_array($status, ['pending', 'processing', 'queued', 'in_progress'], true)) return 'processing';
+    return 'unknown';
+}
+function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
+    $pdo->beginTransaction();
+    try {
+        $ledgerStmt = $pdo->prepare("SELECT * FROM accounts_logs_orders WHERE id = ? FOR UPDATE");
+        $ledgerStmt->execute([$ledgerId]);
+        $ledger = $ledgerStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$ledger) { $pdo->rollBack(); return false; }
+        if ($ledger['status'] === 'refunded') { $pdo->commit(); return true; }
+        if (!in_array($ledger['status'], ['reserved', 'submitted', 'failed'], true) || !empty($ledger['provider_order_id'])) {
+            $pdo->rollBack();
+            return false;
+        }
+        if (!empty($ledger['refund_transaction_reference'])) { $pdo->commit(); return true; }
+
+        $userStmt = $pdo->prepare("SELECT id, balance FROM users WHERE id = ? FOR UPDATE");
+        $userStmt->execute([(int)$ledger['user_id']]);
+        $user = $userStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) throw new RuntimeException('Wallet owner not found during refund.');
+
+        $amount = (float)$ledger['amount'];
+        $before = (float)$user['balance'];
+        $after = $before + $amount;
+        $refundRef = lpReference('TX-AL-REF');
+        $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, (int)$user['id']]);
+        $pdo->prepare(
+            "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
+             VALUES (?, 'refund', ?, ?, ?, ?, ?)"
+        )->execute([(int)$user['id'], $amount, $before, $after, $refundRef, 'Accounts & Logs refund: ' . $ledger['order_reference']]);
+        $pdo->prepare(
+            "UPDATE accounts_logs_orders SET status = 'refunded', refund_transaction_reference = ?,
+             refunded_at = NOW(), failure_reason = ?, updated_at = NOW() WHERE id = ?"
+        )->execute([$refundRef, substr($reason, 0, 2000), $ledgerId]);
+        $pdo->prepare(
+            "UPDATE orders SET status = 'refunded', payment_status = 'refunded', updated_at = NOW()
+             WHERE order_reference = ?"
+        )->execute([$ledger['order_reference']]);
+        $pdo->commit();
+        return true;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('LogsPoll refund error: ' . $e->getMessage());
+        return false;
+    }
+}
+function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): array {
+    $data = lpOrderData($providerBody);
+    $providerId = trim((string)($data['order_id'] ?? $data['id'] ?? $data['reference'] ?? ''));
+    $fulfillment = strtolower(trim((string)($data['fulfillment_status'] ?? '')));
+    $payment = strtolower(trim((string)($data['payment_status'] ?? '')));
+    $mapped = lpLedgerStatus($fulfillment);
+    if ($payment === 'failed' || $payment === 'unpaid' || $payment === 'rejected') $mapped = 'unknown';
+    if ($providerId === '') $mapped = 'unknown';
+
+    $details = [
+        'supplier' => 'LogsPoll',
+        'product_id' => $ledger['product_id'],
+        'fulfillment_status' => $fulfillment,
+        'payment_status' => $payment,
+        'order_items' => $data['order_items'] ?? []
+    ];
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare(
+            "UPDATE accounts_logs_orders SET provider_order_id = COALESCE(NULLIF(?, ''), provider_order_id),
+             status = ?, provider_response = ?, submitted_at = COALESCE(submitted_at, NOW()),
+             completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
+             updated_at = NOW() WHERE id = ?"
+        )->execute([$providerId, $mapped, json_encode($providerBody, JSON_UNESCAPED_SLASHES), $mapped, (int)$ledger['id']]);
+        $orderStatus = $mapped === 'completed' ? 'completed' : 'processing';
+        $customerDetails = json_encode($details, JSON_UNESCAPED_SLASHES);
+        $pdo->prepare(
+            "UPDATE orders SET status = ?, customer_details = ?, updated_at = NOW() WHERE order_reference = ?"
+        )->execute([$orderStatus, $customerDetails, $ledger['order_reference']]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+    return ['status' => $mapped, 'provider_order_id' => $providerId, 'payment_status' => $payment, 'fulfillment_status' => $fulfillment, 'order_items' => $data['order_items'] ?? []];
+}
+
 function lpJson(array $data, int $status = 200): void {
     http_response_code($status);
     echo json_encode($data, JSON_UNESCAPED_SLASHES);
@@ -226,50 +325,175 @@ try {
     }
 
     if ($action === 'order' && $method === 'POST') {
+        $user = getCurrentUser();
+        if (!$user) lpJson(['success' => false, 'error' => 'Please sign in before purchasing.'], 401);
+        if (($user['account_status'] ?? '') !== 'active') lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
+        if (lpKey() === '') lpJson(['success' => false, 'error' => 'LogsPoll API key is not configured on the server.'], 503);
+
+        $input = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($input)) lpJson(['success' => false, 'error' => 'A valid JSON order request is required.'], 400);
+        $productId = trim((string)($input['product_id'] ?? ''));
+        $quantity = filter_var($input['quantity'] ?? 1, FILTER_VALIDATE_INT);
+        $page = filter_var($input['page'] ?? 1, FILTER_VALIDATE_INT);
+        $idempotencyKey = trim((string)($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? $input['request_id'] ?? ''));
+        if ($productId === '' || strlen($productId) > 120 || $quantity !== 1 || $page === false || $page < 1
+            || !preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $idempotencyKey)) {
+            lpJson(['success' => false, 'error' => 'A valid product_id, quantity of 1, page, and request_id are required.'], 400);
+        }
+
+        // Re-read the supplier catalogue server-side. Never trust a client-supplied price.
+        $catalogue = lpRequest('/products?availability=in-stock&page=' . $page);
+        if (!$catalogue['ok']) lpJson(['success' => false, 'error' => $catalogue['error']], 503);
+        $catalogueData = lpData($catalogue['body']);
+        $catalogueRows = lpRecords($catalogueData, ['records', 'products']);
+        $supplierProduct = null;
+        foreach ($catalogueRows as $candidate) {
+            if (is_array($candidate) && (string)($candidate['id'] ?? $candidate['slug'] ?? '') === $productId) {
+                $supplierProduct = $candidate;
+                break;
+            }
+        }
+        if (!$supplierProduct) lpJson(['success' => false, 'error' => 'This product is no longer available on the selected catalogue page. Refresh the catalogue and try again.'], 409);
+        $stock = (int)($supplierProduct['available_quantity'] ?? $supplierProduct['stock'] ?? 0);
+        $supplierPrice = lpPrice($supplierProduct);
+        $sellingPrice = lpSellingPrice($supplierPrice);
+        if ($stock < 1 || $supplierPrice <= 0 || $sellingPrice <= 0) {
+            lpJson(['success' => false, 'error' => 'This product is out of stock or has an invalid price.'], 409);
+        }
+        $productName = trim((string)($supplierProduct['name'] ?? $supplierProduct['title'] ?? 'Account'));
+        $pdo = getDBConnection();
+        $userId = (int)$user['id'];
+
+        // Lock the wallet and check idempotency in the same transaction.
+        $pdo->beginTransaction();
+        try {
+            $walletStmt = $pdo->prepare("SELECT id, balance, account_status FROM users WHERE id = ? FOR UPDATE");
+            $walletStmt->execute([$userId]);
+            $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$wallet || $wallet['account_status'] !== 'active') {
+                $pdo->rollBack();
+                lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
+            }
+            $existingStmt = $pdo->prepare("SELECT * FROM accounts_logs_orders WHERE user_id = ? AND idempotency_key = ? LIMIT 1 FOR UPDATE");
+            $existingStmt->execute([$userId, $idempotencyKey]);
+            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
+            if ($existing) {
+                $pdo->commit();
+                if (!empty($existing['provider_order_id'])) {
+                    lpJson(['success' => true, 'duplicate' => true, 'data' => ['order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'provider_order_id' => $existing['provider_order_id']]]);
+                }
+                if (in_array($existing['status'], ['reserved', 'submitted', 'unknown', 'processing'], true)) {
+                    lpJson(['success' => false, 'duplicate' => true, 'code' => 'ORDER_RECONCILIATION_REQUIRED', 'order_reference' => $existing['order_reference'], 'error' => 'This request is already recorded. Check its order status before submitting again.'], 409);
+                }
+                lpJson(['success' => false, 'duplicate' => true, 'order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'error' => 'This request has already been processed.']);
+            }
+
+            $before = (float)$wallet['balance'];
+            if ($before < $sellingPrice) {
+                $pdo->rollBack();
+                lpJson(['success' => false, 'error' => 'Insufficient wallet balance.'], 400);
+            }
+            $after = $before - $sellingPrice;
+            $orderReference = lpReference('SP-AL');
+            $debitReference = lpReference('TX-AL');
+            $payload = ['product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
+            $pdo->prepare(
+                "INSERT INTO accounts_logs_orders
+                 (user_id, idempotency_key, order_reference, product_id, product_name, amount, supplier_cost,
+                  status, balance_before, balance_after, debit_transaction_reference, request_payload)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)"
+            )->execute([$userId, $idempotencyKey, $orderReference, $productId, $productName, $sellingPrice, $supplierPrice, $before, $after, $debitReference, json_encode($payload)]);
+            $ledgerId = (int)$pdo->lastInsertId();
+            $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, $userId]);
+            $pdo->prepare(
+                "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
+                 VALUES (?, 'purchase', ?, ?, ?, ?, ?)"
+            )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
+            $pdo->prepare(
+                "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
+                 VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
+            )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'LogsPoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        // LogsPoll confirms supplier-side idempotency. A retry with the same key cannot double-submit.
+        $provider = lpRequest('/orders', true, $payload, $idempotencyKey);
+        if (!$provider['ok']) {
+            if (!empty($provider['ambiguous']) || (int)$provider['status'] >= 500 || (int)$provider['status'] === 0) {
+                $pdo->prepare("UPDATE accounts_logs_orders SET status = 'unknown', failure_reason = ?, updated_at = NOW() WHERE id = ?")
+                    ->execute([substr((string)$provider['error'], 0, 2000), $ledgerId]);
+                lpJson(['success' => false, 'code' => 'ORDER_STATUS_UNKNOWN', 'order_reference' => $orderReference, 'error' => 'The supplier response is uncertain. Your wallet debit is safely recorded; do not submit another order. Check this order status.'], 202);
+            }
+            $pdo->prepare("UPDATE accounts_logs_orders SET status = 'failed', failure_reason = ?, updated_at = NOW() WHERE id = ?")
+                ->execute([substr((string)$provider['error'], 0, 2000), $ledgerId]);
+            $refunded = lpRefundReservation($pdo, $ledgerId, (string)$provider['error']);
+            lpJson(['success' => false, 'code' => $refunded ? 'ORDER_FAILED_REFUNDED' : 'ORDER_FAILED_REFUND_PENDING', 'order_reference' => $orderReference, 'error' => $refunded ? 'LogsPoll rejected the order. Your wallet has been refunded.' : 'The order failed and the refund needs reconciliation.'], $refunded ? 400 : 202);
+        }
+
+        $providerData = lpOrderData($provider['body']);
+        $providerResult = lpPersistProviderResult($pdo, ['id' => $ledgerId, 'product_id' => $productId, 'order_reference' => $orderReference], $provider['body']);
         lpJson([
-            'success' => false,
-            'code' => 'WALLET_LEDGER_NOT_READY',
-            'error' => 'Accounts & Logs purchases are temporarily unavailable while the customer wallet and refund ledger are being unified. No money has been deducted.'
-        ], 503);
+            'success' => true,
+            'data' => [
+                'order_reference' => $orderReference,
+                'provider_order_id' => $providerResult['provider_order_id'],
+                'status' => $providerResult['status'],
+                'payment_status' => $providerResult['payment_status'],
+                'fulfillment_status' => $providerResult['fulfillment_status'],
+                'order_items' => $providerResult['order_items']
+            ]
+        ], 201);
     }
 
     if ($action === 'status' && $method === 'GET') {
         $user = getCurrentUser();
-        if (!$user) {
-            lpJson(['success' => false, 'error' => 'Please sign in to view order status.'], 401);
-        }
-
+        if (!$user) lpJson(['success' => false, 'error' => 'Please sign in to view order status.'], 401);
         $orderReference = trim((string)($_GET['order_reference'] ?? ''));
-        if ($orderReference === '' || strlen($orderReference) > 60) {
-            lpJson(['success' => false, 'error' => 'A valid order_reference is required.'], 400);
-        }
-
+        if ($orderReference === '' || strlen($orderReference) > 60) lpJson(['success' => false, 'error' => 'A valid order_reference is required.'], 400);
         $pdo = getDBConnection();
-        if (($user['role'] ?? '') === 'admin') {
-            $stmt = $pdo->prepare(
-                "SELECT order_reference, product_name, amount, currency, status,
-                        created_at, updated_at, submitted_at, completed_at, refunded_at
-                 FROM accounts_logs_orders
-                 WHERE order_reference = ? LIMIT 1"
-            );
-            $stmt->execute([$orderReference]);
-        } else {
-            $stmt = $pdo->prepare(
-                "SELECT order_reference, product_name, amount, currency, status,
-                        created_at, updated_at, submitted_at, completed_at, refunded_at
-                 FROM accounts_logs_orders
-                 WHERE order_reference = ? AND user_id = ? LIMIT 1"
-            );
-            $stmt->execute([$orderReference, (int)$user['id']]);
-        }
+        $isAdminUser = ($user['role'] ?? '') === 'admin';
+        $sql = "SELECT * FROM accounts_logs_orders WHERE order_reference = ?" . ($isAdminUser ? "" : " AND user_id = ?") . " LIMIT 1";
+        $stmt = $pdo->prepare($sql);
+        $params = [$orderReference];
+        if (!$isAdminUser) $params[] = (int)$user['id'];
+        $stmt->execute($params);
+        $ledger = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$ledger) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
 
-        $order = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$order) {
-            lpJson(['success' => false, 'error' => 'Order not found.'], 404);
+        if (!empty($ledger['provider_order_id']) && !in_array($ledger['status'], ['completed', 'refunded', 'failed'], true) && lpKey() !== '') {
+            $provider = lpRequest('/orders/' . rawurlencode((string)$ledger['provider_order_id']), true);
+            if ($provider['ok']) {
+                $refreshed = lpPersistProviderResult($pdo, $ledger, $provider['body']);
+                $ledger['status'] = $refreshed['status'];
+                $ledger['provider_response'] = json_encode($provider['body'], JSON_UNESCAPED_SLASHES);
+                $ledger['provider_order_id'] = $refreshed['provider_order_id'] ?: $ledger['provider_order_id'];
+                $ledger['completed_at'] = $refreshed['status'] === 'completed' ? ($ledger['completed_at'] ?: date('Y-m-d H:i:s')) : $ledger['completed_at'];
+            }
         }
-
-        $order['amount'] = (float)$order['amount'];
-        lpJson(['success' => true, 'data' => $order]);
+        $ledger['amount'] = (float)$ledger['amount'];
+        $response = [
+            'order_reference' => $ledger['order_reference'],
+            'product_name' => $ledger['product_name'],
+            'amount' => $ledger['amount'],
+            'currency' => $ledger['currency'],
+            'status' => $ledger['status'],
+            'provider_order_id' => $ledger['provider_order_id'],
+            'created_at' => $ledger['created_at'],
+            'submitted_at' => $ledger['submitted_at'],
+            'completed_at' => $ledger['completed_at'],
+            'refunded_at' => $ledger['refunded_at']
+        ];
+        if ($ledger['status'] === 'completed' && !empty($ledger['provider_response'])) {
+            $stored = json_decode((string)$ledger['provider_response'], true);
+            if (is_array($stored)) {
+                $providerData = lpOrderData($stored);
+                $response['order_items'] = $providerData['order_items'] ?? [];
+            }
+        }
+        lpJson(['success' => true, 'data' => $response]);
     }
 
     lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
