@@ -68,17 +68,14 @@ try {
         $sql = "SELECT t.id, t.user_id, u.full_name, u.email, t.type, t.amount,
                        t.balance_before, t.balance_after, t.reference, t.description, t.created_at,
                        CASE
-                         WHEN d.deposit_reference IS NOT NULL AND d.status = 'pending' THEN 'pending'
-                         WHEN d.deposit_reference IS NOT NULL AND d.status = 'rejected' THEN 'rejected'
-                         WHEN l.order_reference IS NOT NULL AND l.status IN ('failed','refunded') THEN 'failed'
-                         WHEN l.order_reference IS NOT NULL AND l.status <> 'completed' THEN 'pending'
+                         WHEN EXISTS (SELECT 1 FROM deposits d WHERE d.deposit_reference = t.reference AND d.status = 'pending') THEN 'pending'
+                         WHEN EXISTS (SELECT 1 FROM deposits d WHERE d.deposit_reference = t.reference AND d.status = 'rejected') THEN 'rejected'
+                         WHEN EXISTS (SELECT 1 FROM accounts_logs_orders l WHERE l.debit_transaction_reference = t.reference AND l.status IN ('failed','refunded','refund_pending')) THEN 'failed'
+                         WHEN EXISTS (SELECT 1 FROM accounts_logs_orders l WHERE l.debit_transaction_reference = t.reference AND l.status <> 'completed') THEN 'pending'
                          ELSE 'successful'
                        END AS transaction_status
                 FROM transactions t
-                INNER JOIN users u ON u.id = t.user_id
-                LEFT JOIN deposits d ON d.deposit_reference = t.reference
-                LEFT JOIN accounts_logs_orders l
-                  ON l.debit_transaction_reference = t.reference OR l.refund_transaction_reference = t.reference";
+                INNER JOIN users u ON u.id = t.user_id";
         if (!$isAdminUser) $sql .= " WHERE t.user_id = ?";
         $sql .= " ORDER BY t.created_at DESC, t.id DESC LIMIT 1000";
         $stmt = $pdo->prepare($sql);
@@ -94,7 +91,33 @@ try {
                 'status' => (string)$row['transaction_status'], 'created_at' => (string)$row['created_at']
             ];
         }
-        walletJson(['success' => true, 'transactions' => $rows]);
+        $todaySales = null;
+        if ($isAdminUser) {
+            $lagosZone = new DateTimeZone('Africa/Lagos');
+            $lagosStart = (new DateTimeImmutable('now', $lagosZone))->setTime(0, 0, 0);
+            $lagosEnd = $lagosStart->modify('+1 day');
+            $salesSql = "SELECT COALESCE(SUM(sale_rows.amount), 0) FROM (
+                            SELECT t.amount
+                            FROM transactions t
+                            WHERE t.created_at >= ? AND t.created_at < ?
+                              AND t.type IN ('purchase','product_purchase','boosting_purchase','account_logs_purchase','international_number_purchase','custom_request_payment')
+                              AND NOT EXISTS (SELECT 1 FROM deposits d WHERE d.deposit_reference = t.reference)
+                              AND NOT EXISTS (SELECT 1 FROM accounts_logs_orders l WHERE l.debit_transaction_reference = t.reference AND l.status <> 'completed')
+                              AND NOT EXISTS (SELECT 1 FROM accounts_logs_orders l WHERE l.refund_transaction_reference = t.reference)
+                            UNION ALL
+                            SELECT l.amount
+                            FROM accounts_logs_orders l
+                            WHERE l.status = 'completed' AND l.created_at >= ? AND l.created_at < ?
+                              AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.reference = l.debit_transaction_reference)
+                         ) AS sale_rows";
+            $salesStmt = $pdo->prepare($salesSql);
+            $salesStmt->execute([
+                $lagosStart->format('Y-m-d H:i:s'), $lagosEnd->format('Y-m-d H:i:s'),
+                $lagosStart->format('Y-m-d H:i:s'), $lagosEnd->format('Y-m-d H:i:s')
+            ]);
+            $todaySales = (float)$salesStmt->fetchColumn();
+        }
+        walletJson(['success' => true, 'transactions' => $rows, 'today_sales' => $todaySales]);
     }
 
     if ($method === 'POST' && $action === 'submit') {

@@ -84,6 +84,7 @@ export const App: React.FC = () => {
   const [products, setProducts] = useState<Product[]>(store.getProducts());
   const [orders, setOrders] = useState<Order[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [adminTodaySales, setAdminTodaySales] = useState<number | null>(null);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [customOrders, setCustomOrders] = useState<CustomOrder[]>([]);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
@@ -101,6 +102,7 @@ export const App: React.FC = () => {
       if (user.role === 'admin') {
         setOrders(store.getOrders());
         setTransactions(store.getTransactions());
+        setAdminTodaySales(store.getAdminTodaySales());
         setDeposits(store.getDeposits());
         setCustomOrders(store.getCustomOrders());
         setSupportTickets(store.getSupportTickets());
@@ -108,6 +110,7 @@ export const App: React.FC = () => {
       } else {
         setOrders(store.getUserOrders(user.id));
         setTransactions(store.getUserTransactions(user.id));
+        setAdminTodaySales(null);
         setDeposits(store.getUserDeposits(user.id));
         setCustomOrders(store.getUserCustomOrders(user.id));
         setSupportTickets(store.getUserSupportTickets(user.id));
@@ -116,6 +119,7 @@ export const App: React.FC = () => {
     } else {
       setOrders([]);
       setTransactions([]);
+      setAdminTodaySales(null);
       setDeposits([]);
       setCustomOrders([]);
       setSupportTickets([]);
@@ -205,13 +209,12 @@ export const App: React.FC = () => {
   // enters or changes dashboard sections; the server scopes records to the session.
   useEffect(() => {
     if (!currentUser) return;
-    void store.fetchWalletDeposits();
-    if (currentUser.role === 'admin') {
-      void store.fetchAdminServerTransactions();
-    } else {
-      void store.fetchUserLogsPollOrders();
-      void store.fetchUserServerTransactions();
-    }
+    const syncDashboardLedger = async () => {
+      if (currentUser.role === 'admin') await Promise.all([store.fetchAdminServerTransactions(), store.fetchWalletDeposits()]);
+      else await Promise.all([store.fetchUserLogsPollOrders(), store.fetchUserServerTransactions(), store.fetchWalletDeposits()]);
+      refreshData();
+    };
+    void syncDashboardLedger();
   }, [currentUser?.id, currentUser?.role, currentRoute, dashboardTab]);
 
   // Keep the admin sales ledger current while the dashboard is open.
@@ -733,6 +736,7 @@ export const App: React.FC = () => {
                 products={products}
                 orders={orders}
                 transactions={transactions}
+                adminTodaySales={adminTodaySales}
                 deposits={deposits}
                 customOrders={customOrders}
                 supportTickets={supportTickets}

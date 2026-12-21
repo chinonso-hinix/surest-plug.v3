@@ -550,7 +550,6 @@ try {
                 'status' => (string)$row['ledger_status'],
                 'payment_status' => (string)($row['payment_status'] ?? ($row['ledger_status'] === 'refunded' ? 'refunded' : 'paid')),
                 'customer_details' => [
-                    'supplier' => 'logspoll',
                     'fulfillment_status' => (string)($details['fulfillment_status'] ?? $row['ledger_status']),
                     'payment_status' => (string)($details['payment_status'] ?? ($row['payment_status'] ?? 'paid')),
                     'credentials' => is_array($details['credentials'] ?? null) ? $details['credentials'] : [],
@@ -619,7 +618,7 @@ try {
             }
         }
 
-        if (!empty($ledger['provider_order_id']) && !in_array($ledger['status'], ['completed', 'refunded', 'failed'], true) && lpKey() !== '') {
+        if (!empty($ledger['provider_order_id']) && !in_array($ledger['status'], ['refunded', 'failed'], true) && lpKey() !== '') {
             $provider = lpRequest('/orders/' . rawurlencode((string)$ledger['provider_order_id']), true);
             if ($provider['ok']) {
                 $refreshed = lpPersistProviderResult($pdo, $ledger, $provider['body']);

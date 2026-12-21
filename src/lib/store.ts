@@ -52,6 +52,11 @@ import {
   loadFirebaseAccountData
 } from './firebase';
 import { calculateSellingPrice, calculateSmmPrice } from './pricing';
+import { parseLagosDateTime } from './dateUtils';
+
+function newestFirst<T extends { created_at?: string }>(items: T[]): T[] {
+  return [...items].sort((a,b) => parseLagosDateTime(b.created_at || '').getTime() - parseLagosDateTime(a.created_at || '').getTime());
+}
 
 const STORAGE_KEYS = {
   USERS: 'sp_db_users_v4',
@@ -168,6 +173,7 @@ class Store {
   private products: Product[] = [];
   private orders: Order[] = [];
   private transactions: Transaction[] = [];
+  private adminTodaySales: number | null = null;
   private deposits: Deposit[] = [];
   private customOrders: CustomOrder[] = [];
   private supportTickets: SupportTicket[] = [];
@@ -569,10 +575,12 @@ class Store {
   }
 
   public getOrders(userId?: number): Order[] {
-    if (userId) {
-      return this.orders.filter(o => o.user_id === userId);
-    }
-    return [...this.orders];
+    if (userId) return newestFirst(this.orders.filter(o => o.user_id === userId));
+    return newestFirst(this.orders);
+  }
+
+  public getAdminTodaySales(): number | null {
+    return this.adminTodaySales;
   }
 
   public getUserOrders(userId: number): Order[] {
@@ -580,10 +588,8 @@ class Store {
   }
 
   public getTransactions(userId?: number): Transaction[] {
-    if (userId) {
-      return this.transactions.filter(t => t.user_id === userId);
-    }
-    return [...this.transactions];
+    if (userId) return newestFirst(this.transactions.filter(t => t.user_id === userId));
+    return newestFirst(this.transactions);
   }
 
   public getUserTransactions(userId: number): Transaction[] {
@@ -1688,20 +1694,36 @@ class Store {
           amount: Number(row.amount || 0),
           status,
           payment_status: row.payment_status === 'refunded' ? 'refunded' : 'paid',
-          customer_details: row.customer_details || { supplier: 'logspoll' },
+          customer_details: row.customer_details || {},
           created_at: row.created_at || new Date().toISOString(),
           updated_at: row.updated_at
         };
       }).filter((order: Order) => Boolean(order.order_reference));
       const remoteByReference = new Map(remoteOrders.map(order => [order.order_reference, order]));
-      this.orders = [
+      this.orders = newestFirst([
         ...this.orders.filter(order => !remoteByReference.has(order.order_reference)),
         ...remoteOrders
-      ];
+      ]);
       this.save();
       return { success: true };
     } catch {
       return { success: false, error: 'Unable to load Accounts & Logs order history.' };
+    }
+  }
+
+  /**
+   * Fetch the latest LogsPoll fulfillment and delivered credentials when a customer
+   * opens an Accounts & Logs order. The PHP endpoint scopes the request to the session.
+   */
+  public async fetchLogsPollOrderDetails(orderReference: string): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      const params = new URLSearchParams({ action: 'status', order_reference: orderReference });
+      const response = await fetch(`/api/logspoll.php?${params.toString()}`, {method:'GET',credentials:'same-origin',headers:{'Content-Type':'application/json'}});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.data) return {success:false,error:result.error || 'Unable to fetch account delivery details.'};
+      return {success:true,data:result.data};
+    } catch {
+      return {success:false,error:'Unable to fetch account delivery details.'};
     }
   }
 
@@ -1818,10 +1840,11 @@ class Store {
         created_at: row.created_at || new Date().toISOString()
       })).filter((tx: Transaction) => Boolean(tx.reference));
       const remoteRefs = new Set(remote.map(tx => tx.reference));
-      this.transactions = [
+      this.transactions = newestFirst([
         ...this.transactions.filter(tx => !remoteRefs.has(tx.reference)),
         ...remote
-      ];
+      ]);
+      this.adminTodaySales = typeof result.today_sales === 'number' ? Number(result.today_sales) : this.adminTodaySales;
       this.save();
       return { success: true };
     } catch {
@@ -3150,7 +3173,7 @@ class Store {
         status: row.status, created_at: row.created_at || new Date().toISOString()
       })).filter((tx: Transaction) => Boolean(tx.reference));
       const refs = new Set(remote.map(tx => tx.reference));
-      this.transactions = [...this.transactions.filter(tx => !refs.has(tx.reference)), ...remote];
+      this.transactions = newestFirst([...this.transactions.filter(tx => !refs.has(tx.reference)), ...remote]);
       this.save();
       return { success: true };
     } catch {

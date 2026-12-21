@@ -24,37 +24,78 @@ function lpCredentialsFromItems($orderItems): array {
     if (!is_array($orderItems)) return [];
     $credentials = [];
     $instructions = [];
-    $fieldAliases = [
-        'username' => ['username', 'user_name', 'login', 'account_username', 'login_username'],
+    $aliases = [
+        'username' => ['username', 'user_name', 'login', 'account_username', 'login_username', 'handle'],
         'password' => ['password', 'account_password', 'login_password'],
         'email' => ['email', 'account_email', 'login_email'],
         'phone_number' => ['phone_number', 'phone', 'mobile', 'account_phone'],
-        'two_factor' => ['two_factor', 'two_factor_code', '2fa', 'authenticator'],
+        'two_factor' => ['two_factor', 'two_factor_code', '2fa', '2fa_code', 'authenticator', 'two_factor_secret', '2fa_secret'],
         'backup_codes' => ['backup_codes', 'recovery_codes']
     ];
-    foreach ($orderItems as $item) {
-        if (!is_array($item)) continue;
-        $entitlements = is_array($item['product_entitlements'] ?? null) ? $item['product_entitlements'] : [];
-        $sources = [$entitlements, is_array($item['credentials'] ?? null) ? $item['credentials'] : [], $item];
-        foreach ($fieldAliases as $target => $aliases) {
-            if (isset($credentials[$target])) continue;
-            foreach ($sources as $source) {
-                foreach ($aliases as $alias) {
-                    if (isset($source[$alias]) && is_scalar($source[$alias]) && trim((string)$source[$alias]) !== '') {
-                        $credentials[$target] = trim((string)$source[$alias]);
-                        break 2;
-                    }
+    $normalizedAliases = [];
+    foreach ($aliases as $target => $keys) foreach ($keys as $key) $normalizedAliases[strtolower(preg_replace('/[^a-z0-9]/i', '', $key))] = $target;
+    $setCredential = function (string $key, $value) use (&$credentials, $normalizedAliases): void {
+        $normalized = strtolower(preg_replace('/[^a-z0-9]/i', '', $key));
+        $target = $normalizedAliases[$normalized] ?? null;
+        if ($target !== null && !isset($credentials[$target]) && is_scalar($value)) {
+            $clean = trim((string)$value);
+            if ($clean !== '') $credentials[$target] = $clean;
+        }
+    };
+    $parseInstruction = function ($raw) use (&$instructions, $setCredential): void {
+        if (!is_scalar($raw)) return;
+        $raw = trim((string)$raw);
+        if ($raw === '') return;
+        $labelPattern = '/(?:^|[\r\n;])\s*(username|user|login|email|password|phone|phone_number|mobile|2fa|2fa_secret|two_factor|authenticator|backup_codes|recovery_codes)\s*[:=]\s+([^\r\n;]+)/i';
+        if (preg_match_all($labelPattern, $raw, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $match) $setCredential($match[1], trim($match[2]));
+            return;
+        }
+        $parts = array_values(array_filter(array_map('trim', explode(':', $raw)), static fn($part) => $part !== ''));
+        $template = strtolower(implode(':', array_slice($parts, 0, 3)));
+        if (preg_match('/^(email|username|user|login):password:(2fa|2fa_secret|two_factor)/', $template)) {
+            $instructions[] = $raw;
+            return;
+        }
+        if (count($parts) >= 2) {
+            if (filter_var($parts[0], FILTER_VALIDATE_EMAIL)) {
+                $setCredential('email', $parts[0]); $setCredential('password', $parts[1]);
+                if (isset($parts[2])) $setCredential('two_factor', $parts[2]);
+                if (count($parts) > 3) $instructions[] = implode(':', array_slice($parts, 3));
+                return;
+            }
+            if (isset($parts[2]) && filter_var($parts[2], FILTER_VALIDATE_EMAIL)) {
+                $setCredential('username', $parts[0]); $setCredential('password', $parts[1]); $setCredential('email', $parts[2]);
+                if (isset($parts[3])) $setCredential('two_factor', $parts[3]);
+                if (count($parts) > 4) $instructions[] = implode(':', array_slice($parts, 4));
+                return;
+            }
+            if (count($parts) >= 3) {
+                $setCredential('username', $parts[0]); $setCredential('password', $parts[1]); $setCredential('two_factor', $parts[2]);
+                if (count($parts) > 3) $instructions[] = implode(':', array_slice($parts, 3));
+                return;
+            }
+            $setCredential('username', $parts[0]); $setCredential('password', $parts[1]);
+            return;
+        }
+        $instructions[] = $raw;
+    };
+    $walk = function ($value) use (&$walk, $setCredential, $parseInstruction): void {
+        if (!is_array($value)) { if (is_string($value)) $parseInstruction($value); return; }
+        if (isset($value['key'], $value['value']) && is_scalar($value['key'])) $setCredential((string)$value['key'], $value['value']);
+        foreach ($value as $key => $nested) {
+            if (is_string($key)) {
+                $normalized = strtolower(preg_replace('/[^a-z0-9]/i', '', $key));
+                if (in_array($normalized, ['instructions','additionalinfo','deliveryinstructions'], true) && is_scalar($nested)) {
+                    $parseInstruction($nested); continue;
                 }
+                $setCredential($key, $nested);
             }
+            if (is_array($nested)) $walk($nested);
         }
-        foreach ([$entitlements['instructions'] ?? null, $item['instructions'] ?? null] as $rawInstruction) {
-            if (is_scalar($rawInstruction)) {
-                $instruction = trim((string)$rawInstruction);
-                if ($instruction !== '' && !in_array($instruction, $instructions, true)) $instructions[] = $instruction;
-            }
-        }
-    }
-    if ($instructions) $credentials['additional_info'] = implode("\n\n", $instructions);
+    };
+    $walk($orderItems);
+    if ($instructions) $credentials['additional_info'] = implode("\n\n", array_values(array_unique($instructions)));
     return $credentials;
 }
 function lpReconciliationRequest(array $ledger): ?array {
@@ -237,7 +278,6 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         if ($providerId === '') $providerId = trim((string)($current['provider_order_id'] ?? ''));
         $orderItems = is_array($data['order_items'] ?? null) ? $data['order_items'] : [];
         $details = [
-            'supplier' => 'logspoll',
             'fulfillment_status' => $fulfillment,
             'payment_status' => $payment
         ];
