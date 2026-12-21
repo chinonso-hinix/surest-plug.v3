@@ -46,17 +46,34 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [orderSearch, setOrderSearch] = useState<string>('');
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
+  const [adminLedgerOrders, setAdminLedgerOrders] = useState<Array<{ order_reference: string; status: string; supplier_cost: number | null; profit: number | null }>>([]);
 
   useBodyScrollLock(Boolean(selectedOrderDetails));
 
   // Filter Accounts & Logs orders
   const cartlogsOrders = useMemo(() => {
-    return orders.filter(o => 
-      ['cartlogs', 'logspoll'].includes(String(o.customer_details?.supplier || '').toLowerCase()) ||
-      ['account_logs', 'accounts_logs'].includes(String(o.category || '').toLowerCase()) ||
-      o.order_reference.startsWith('SP-LOG-')
-    );
-  }, [orders]);
+    const ledgerByReference = new Map(adminLedgerOrders.map(row => [row.order_reference, row]));
+    return orders
+      .filter(o =>
+        ['cartlogs', 'logspoll'].includes(String(o.customer_details?.supplier || '').toLowerCase()) ||
+        ['account_logs', 'accounts_logs'].includes(String(o.category || '').toLowerCase()) ||
+        o.order_reference.startsWith('SP-LOG-') ||
+        ledgerByReference.has(o.order_reference)
+      )
+      .map(o => {
+        const ledger = ledgerByReference.get(o.order_reference);
+        if (!ledger) return o;
+        return {
+          ...o,
+          status: ledger.status as Order['status'],
+          customer_details: {
+            ...o.customer_details,
+            supplier_cost: ledger.supplier_cost,
+            profit: ledger.profit
+          }
+        };
+      });
+  }, [orders, adminLedgerOrders]);
 
   // Financial totals include only completed, paid LogsPoll orders.
   // Pending, failed, cancelled, and refunded orders remain visible in history but
@@ -128,12 +145,18 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     }
   }, []);
 
-  // Initial mount: test connection and load live products
+  const loadAdminOrderLedger = useCallback(async () => {
+    const result = await store.fetchAdminLogsPollOrders();
+    if (result.success && result.orders) setAdminLedgerOrders(result.orders);
+  }, []);
+
+  // Initial mount: test connection and load live products and authoritative admin ledger
   useEffect(() => {
     handleTestConnection();
     loadCartlogsData(true);
     handleInspectOtp();
-  }, []);
+    loadAdminOrderLedger();
+  }, [loadAdminOrderLedger]);
 
   // Test Connection
   const handleTestConnection = async () => {
