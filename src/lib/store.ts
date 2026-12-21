@@ -1626,7 +1626,7 @@ class Store {
     try {
       const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
       if (category && category !== 'all') params.set('category', category);
-      const res = await fetch(`/api/admin/cartlogs/products?${params.toString()}`);
+      const res = await fetch(`/api/logspoll/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         return { success: true, products: data.data, pagination: data.pagination };
