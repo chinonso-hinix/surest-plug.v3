@@ -537,7 +537,7 @@ export function logResellerApiCall(log: {
   return entry;
 }
 
-let catalogCache: { timestamp: number; items: ResellerProductItem[] } | null = null;
+let catalogCache: { timestamp: number; items: ResellerProductItem[]; accountsPagination?: { page: number; pages: number | null; total: number | null } } | null = null;
 const CATALOG_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
 /**
@@ -567,7 +567,8 @@ export async function getResellerProductsCatalog(
     return {
       success: true,
       products: filtered,
-      count: filtered.length
+      count: filtered.length,
+      ...(catalogCache.accountsPagination ? { accounts_pagination: catalogCache.accountsPagination } : {})
     };
   }
 
@@ -716,7 +717,10 @@ export async function getResellerProductsCatalog(
   if (!category && items.length > 0 && accountsCatalogLoaded) {
     catalogCache = {
       timestamp: Date.now(),
-      items: [...items]
+      items: [...items],
+      ...(cartlogsSettled.status === 'fulfilled' && cartlogsSettled.value?.success && cartlogsSettled.value.pagination
+        ? { accountsPagination: cartlogsSettled.value.pagination }
+        : {})
     };
   }
 
@@ -740,6 +744,7 @@ export async function getResellerProductsCatalog(
     products: filtered,
     count: filtered.length,
     ...(accountsUnavailable ? { warnings: ['Accounts & Logs catalogue is temporarily unavailable.'] } : {}),
+    ...(supplierPagination ? { accounts_pagination: supplierPagination } : {}),
     ...(isAccountsCategory && supplierPagination ? { pagination: supplierPagination } : {})
   };
 }
