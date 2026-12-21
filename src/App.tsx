@@ -40,6 +40,10 @@ import { DeploymentZipPage } from './pages/DeploymentZipPage';
 
 const PUBLIC_ROUTE_PATHS: Record<string, string> = {
   home: '/',
+  dashboard: '/dashboard',
+  admin: '/admin',
+  login: '/login',
+  register: '/register',
   marketplace: '/marketplace',
   'custom-website': '/custom-website',
   boosting: '/boosting',
@@ -53,11 +57,11 @@ const PUBLIC_PATH_ROUTES: Record<string, string> = Object.fromEntries(
 
 const routeFromPathname = (pathname: string): string => {
   const normalized = pathname.length > 1 ? pathname.replace(/\\/+$/, '') : pathname;
-  return PUBLIC_PATH_ROUTES[normalized] || 'home';
+  return PUBLIC_PATH_ROUTES[normalized] || (['/dashboard', '/admin', '/login', '/register'].includes(normalized) ? normalized.slice(1) : 'home');
 };
 
 const pathForRoute = (route: string): string =>
-  PUBLIC_ROUTE_PATHS[route] || (route === 'dashboard' || route === 'admin' || route === 'login' || route === 'register' ? `/${route}` : window.location.pathname);
+  PUBLIC_ROUTE_PATHS[route] || (['dashboard', 'admin', 'login', 'register'].includes(route) ? `/${route}` : window.location.pathname);
 
 const PUBLIC_PAGE_METADATA: Record<string, { title: string; description: string; canonical: string }> = {
   home: {
