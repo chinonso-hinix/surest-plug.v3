@@ -25,7 +25,6 @@ import {
 import {
   getLogsPollCategories,
   getLogsPollProducts,
-  testLogsPollConnection,
   createLogsPollOrder
 } from './src/server/logspollService.ts';
 import {
@@ -307,9 +306,11 @@ app.post(['/api/cartlogs/order', '/api/logspoll/order'], async (_req, res) => {
 app.get(['/api/cartlogs/status', '/api/logspoll/status'], (_req, res) => {
   res.status(503).json({ success: false, error: 'LogsPoll order status is unavailable until secure order records are enabled.' });
 });
-app.get(['/api/admin/cartlogs/test', '/api/logspoll/test'], async (_req, res) => {
-  const result = await testLogsPollConnection();
-  res.status(result.success ? 200 : 503).json(result);
+// The Express runtime has no verified MySQL admin-session middleware.
+// Never expose the credential-checking supplier diagnostic through a public route.
+// The PHP compatibility endpoint performs the authoritative isAdmin() session check.
+app.get(['/api/admin/cartlogs/test', '/api/logspoll/test'], (_req, res) => {
+  res.status(403).json({ success: false, error: 'Administrator session verification is required for LogsPoll diagnostics.' });
 });
 app.get('/api/admin/cartlogs/categories', async (_req, res) => {
   const result = await getLogsPollCategories(true);
