@@ -234,11 +234,42 @@ try {
     }
 
     if ($action === 'status' && $method === 'GET') {
-        lpJson([
-            'success' => false,
-            'code' => 'ORDER_STATUS_NOT_AVAILABLE',
-            'error' => 'LogsPoll order tracking will be enabled together with secure customer-wallet ordering.'
-        ], 503);
+        $user = getCurrentUser();
+        if (!$user) {
+            lpJson(['success' => false, 'error' => 'Please sign in to view order status.'], 401);
+        }
+
+        $orderReference = trim((string)($_GET['order_reference'] ?? ''));
+        if ($orderReference === '' || strlen($orderReference) > 60) {
+            lpJson(['success' => false, 'error' => 'A valid order_reference is required.'], 400);
+        }
+
+        $pdo = getDBConnection();
+        if (($user['role'] ?? '') === 'admin') {
+            $stmt = $pdo->prepare(
+                "SELECT order_reference, product_name, amount, currency, status,
+                        created_at, updated_at, submitted_at, completed_at, refunded_at
+                 FROM accounts_logs_orders
+                 WHERE order_reference = ? LIMIT 1"
+            );
+            $stmt->execute([$orderReference]);
+        } else {
+            $stmt = $pdo->prepare(
+                "SELECT order_reference, product_name, amount, currency, status,
+                        created_at, updated_at, submitted_at, completed_at, refunded_at
+                 FROM accounts_logs_orders
+                 WHERE order_reference = ? AND user_id = ? LIMIT 1"
+            );
+            $stmt->execute([$orderReference, (int)$user['id']]);
+        }
+
+        $order = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$order) {
+            lpJson(['success' => false, 'error' => 'Order not found.'], 404);
+        }
+
+        $order['amount'] = (float)$order['amount'];
+        lpJson(['success' => true, 'data' => $order]);
     }
 
     lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
