@@ -130,7 +130,7 @@ function syncFirebaseUserWithMySQL(string $idToken, ?string $phone = null): arra
             );
             $insert->execute([
                 $firebaseUid,
-                $fullName !== '' ? mb_substr($fullName, 0, 120) : 'Surest Plug User',
+                $fullName !== '' ? substr($fullName, 0, 120) : 'Surest Plug User',
                 $email,
                 $phone,
                 $picture !== '' ? $picture : 'assets/images/sp-logo.png'
