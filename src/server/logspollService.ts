@@ -78,7 +78,9 @@ export async function getLogsPollCategories(isAdmin = false) {
 
 export async function getLogsPollProducts(category?: string, isAdmin = false) {
   const allProducts: any[] = [];
-  const maxPages = 20;
+  // LogsPoll's documented catalogue can exceed 20 pages (the supplied example reports 63).
+  // Keep a hard ceiling, but never return a silently truncated catalogue.
+  const maxPages = 100;
   for (let page = 1; page <= maxPages; page++) {
     const params = new URLSearchParams({ limit: '200', availability: 'in-stock', page: String(page) });
     if (category && category !== 'all') params.set('category', category);
@@ -114,11 +116,15 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
           ? minorPrice / 100
           : 0;
       const sellingPrice = supplierPrice > 0 ? calculateSellingPrice(supplierPrice) : 0;
-      const stock = Number(p.available_quantity ?? 0);
+      const stock = Number(p.available_quantity ?? p.stock ?? 0);
+      const rawCategory = String(p.category_name || p.category || '').trim();
+      // Some legacy supplier responses put a server tier (e.g. "server1") in
+      // the category field. Never display that internal routing label as a category.
+      const category = /^server\\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
-        category: String(p.category_name || p.category || 'Accounts & Logs'),
+        category,
         description: String(p.description || ''),
         supplier_price: Number.isFinite(supplierPrice) ? supplierPrice : 0,
         price: sellingPrice,
