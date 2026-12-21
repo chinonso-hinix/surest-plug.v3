@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS `international_number_orders` (
 -- --------------------------------------------------------
 -- --------------------------------------------------------
 -- Accounts & Logs supplier orders: durable wallet/idempotency ledger
--- Supplier checkout remains disabled until the PHP transaction workflow is implemented.
+-- Supplier checkout remains disabled until the implemented PHP transaction workflow passes database-backed and production-host verification.
 -- --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `accounts_logs_orders` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
