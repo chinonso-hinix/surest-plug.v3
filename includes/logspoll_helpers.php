@@ -33,6 +33,16 @@ function lpCredentialsFromItems($orderItems): array {
     }
     return $instructions ? ['additional_info' => implode("\n\n", $instructions)] : [];
 }
+function lpFindOrderForViewer(PDO $pdo, string $orderReference, int $viewerId, bool $isAdmin): ?array {
+    $sql = "SELECT * FROM accounts_logs_orders WHERE order_reference = ?" . ($isAdmin ? "" : " AND user_id = ?") . " LIMIT 1";
+    $stmt = $pdo->prepare($sql);
+    $params = [$orderReference];
+    if (!$isAdmin) $params[] = $viewerId;
+    $stmt->execute($params);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
 function lpReserveOrder(PDO $pdo, int $userId, string $idempotencyKey, string $productId, string $productName, float $sellingPrice, float $supplierPrice): array {
     $pdo->beginTransaction();
     try {
