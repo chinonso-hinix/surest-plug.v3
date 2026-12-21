@@ -44,3 +44,17 @@ jobs:
           MYSQL_USER: root
           MYSQL_PASSWORD: root
         run: php tests/logspoll-ledger.integration.php
+      - name: Package InfinityFree deployment ZIP
+        run: |
+          test -f dist/index.html
+          test -f dist/install.php
+          test -f dist/database.sql
+          cd dist
+          zip -qr ../surest-plug-infinityfree-final.zip .
+      - name: Upload deployment ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: surest-plug-infinityfree-${{ github.sha }}
+          path: surest-plug-infinityfree-final.zip
+          if-no-files-found: error
+          retention-days: 14
