@@ -1,6 +1,9 @@
 name: Package Surest Plug deployment ZIP
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/logspoll-accounts-logs
 jobs:
   build-and-package:
     runs-on: ubuntu-latest
