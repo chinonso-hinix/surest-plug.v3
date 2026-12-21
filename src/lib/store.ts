@@ -3973,8 +3973,21 @@ class Store {
       if (!response.ok || result.success !== true) {
         return { success: false, error: result.error || 'Failed to approve deposit.' };
       }
+      if (result.user && Number(result.user.id) > 0) {
+        const updatedUser = {
+          ...result.user,
+          id: Number(result.user.id),
+          balance: Number(result.user.balance || 0)
+        } as User;
+        const userIndex = this.users.findIndex(user => user.id === updatedUser.id);
+        if (userIndex >= 0) this.users[userIndex] = { ...this.users[userIndex], ...updatedUser };
+        if (this.currentUser?.id === updatedUser.id) this.currentUser = { ...this.currentUser, ...updatedUser };
+        if (this.serverAuthenticatedUser?.id === updatedUser.id) this.serverAuthenticatedUser = { ...this.serverAuthenticatedUser, ...updatedUser };
+      }
       await this.fetchWalletDeposits();
       await this.fetchAdminServerTransactions();
+      this.save();
+      this.notify();
       return { success: true };
     } catch {
       return { success: false, error: 'Failed to approve deposit. Please try again.' };
