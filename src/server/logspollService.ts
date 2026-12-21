@@ -76,61 +76,30 @@ export async function getLogsPollCategories(isAdmin = false) {
   return { success: true, data };
 }
 
-export async function getLogsPollProducts(category?: string, isAdmin = false) {
-  const allProducts: any[] = [];
-  // LogsPoll's documented catalogue can exceed 20 pages (the supplied example reports 63).
-  // Keep a hard ceiling, but never return a silently truncated catalogue.
-  const maxPages = 100;
-  for (let page = 1; page <= maxPages; page++) {
-    const params = new URLSearchParams({ availability: 'in-stock', page: String(page) });
-    if (category && category !== 'all') params.set('main_category', category);
-    const result = await request<any>(`/products?${params.toString()}`);
-    if (!result.success) {
-      if (page === 1) return { success: false, error: result.error };
-      return { success: false, error: 'LogsPoll catalogue pagination failed; an incomplete product list was not returned.' };
-    }
-    const pageData = (result.data as any)?.data || result.data;
-    const pageProducts = records<any>(pageData);
-    const reportedPages = Number(pageData?.pages);
-    const reportedTotal = Number(pageData?.total);
-    if (!pageProducts.length) {
-      if ((Number.isFinite(reportedPages) && reportedPages > page) ||
-          (Number.isFinite(reportedTotal) && reportedTotal > allProducts.length)) {
-        return { success: false, error: 'LogsPoll catalogue ended before its reported total; an incomplete product list was not returned.' };
-      }
-      break;
-    }
-    allProducts.push(...pageProducts);
-    // Prefer supplier metadata. Otherwise request the next page until an empty
-    // page confirms completion; a short page alone is not proof of the final page.
-    if (Number.isFinite(reportedPages) && reportedPages > 0 && page >= reportedPages) break;
-    if (Number.isFinite(reportedTotal) && reportedTotal > 0 && allProducts.length >= reportedTotal) break;
-    if (page === maxPages) {
-      return { success: false, error: 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.' };
-    }
-  }
-  const data = allProducts
+export async function getLogsPollProducts(category?: string, isAdmin = false, page = 1) {
+  const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+  const params = new URLSearchParams({ availability: 'in-stock', page: String(safePage) });
+  if (category && category !== 'all') params.set('main_category', category);
+  const result = await request<any>(`/products?${params.toString()}`);
+  if (!result.success) return { success: false, error: result.error };
+  const pageData = (result.data as any)?.data || result.data;
+  const rows = records<any>(pageData);
+  const data = rows
     .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || p.category || ''}`))
     .map(p => {
-      // LogsPoll returns NGN supplier prices. Keep the existing Surest Plug selling-price
-      // formula unchanged and retain the real supplier cost separately for admin accounting.
       const directPrice = Number(p.price);
       const minorPrice = Number(p.price_minor);
       const supplierPrice = Number.isFinite(directPrice) && directPrice > 0
         ? directPrice
-        : Number.isFinite(minorPrice) && minorPrice > 0
-          ? minorPrice / 100
-          : 0;
+        : Number.isFinite(minorPrice) && minorPrice > 0 ? minorPrice / 100 : 0;
       const sellingPrice = supplierPrice > 0 ? calculateSellingPrice(supplierPrice) : 0;
       const stock = Number(p.available_quantity ?? p.stock ?? 0);
       const rawCategory = String(p.category_name || p.category || '').trim();
-      // Some legacy supplier responses put a server tier (e.g. "server1") in
-      // the category field. Never display that internal routing label as a category.
-      const category = /^server\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
+      const productCategory = /^server\\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
-        category,
+        category: productCategory,
         description: String(p.description || ''),
         supplier_price: Number.isFinite(supplierPrice) ? supplierPrice : 0,
         price: sellingPrice,
@@ -140,7 +109,17 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
       } satisfies LogsPollProduct;
     })
     .filter(p => p.id && p.price > 0);
-  return { success: true, data };
+  const pages = Number(pageData?.pages);
+  const total = Number(pageData?.total);
+  return {
+    success: true,
+    data,
+    pagination: {
+      page: safePage,
+      pages: Number.isFinite(pages) && pages > 0 ? pages : null,
+      total: Number.isFinite(total) && total >= 0 ? total : null
+    }
+  };
 }
 
 export async function testLogsPollConnection() {
