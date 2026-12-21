@@ -132,6 +132,7 @@ try {
              SELECT id, 'New Deposit Awaiting Review', ?, 'deposit', ?, 'admin', 0, NOW() FROM users WHERE role = 'admin'"
         );
         $adminNotice->execute([$user['full_name'] . ' submitted a deposit of ₦' . number_format($amount, 2) . ' for review.', $depositId]);
+        $pdo->commit();
         walletJson(['success' => true, 'deposit' => [
             'id' => $depositId, 'deposit_reference' => $reference, 'user_id' => (int)$user['id'],
             'user_name' => (string)$user['full_name'], 'user_email' => (string)$user['email'],
