@@ -1777,6 +1777,48 @@ class Store {
   }
 
   /**
+   * Load the authoritative MySQL transaction history for the admin dashboard.
+   * LogsPoll debits are marked successful only after supplier fulfillment completes.
+   */
+  public async fetchAdminServerTransactions(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/logspoll.php?action=admin_transactions', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.data)) {
+        return { success: false, error: result.error || 'Unable to load server transactions.' };
+      }
+      const remote = result.data.map((row: any): Transaction => ({
+        id: Number(row.id || 0),
+        user_id: Number(row.user_id || 0),
+        user_name: String(row.user_name || ''),
+        user_email: String(row.user_email || ''),
+        type: row.type,
+        amount: Number(row.amount || 0),
+        currency: row.currency || 'NGN',
+        balance_before: Number(row.balance_before || 0),
+        balance_after: Number(row.balance_after || 0),
+        reference: String(row.reference || ''),
+        description: String(row.description || ''),
+        status: row.status,
+        created_at: row.created_at || new Date().toISOString()
+      })).filter((tx: Transaction) => Boolean(tx.reference));
+      const remoteRefs = new Set(remote.map(tx => tx.reference));
+      this.transactions = [
+        ...this.transactions.filter(tx => !remoteRefs.has(tx.reference)),
+        ...remote
+      ];
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load server transactions.' };
+    }
+  }
+
+  /**
    * Admin Inspect LogsPoll OTP Capabilities
    */
   public async inspectCartlogsOtpCapabilities(): Promise<{ supported: boolean; categories: string[]; message: string }> {
