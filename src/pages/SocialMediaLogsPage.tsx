@@ -44,60 +44,50 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   // Lock body scroll when any modal is open on mobile/tablet
   useBodyScrollLock(Boolean(selectedProduct || detailsModalProduct || purchaseSuccessOrder));
 
-  // Load Categories & Products from LogsPoll
-  useEffect(() => {
-    let isMounted = true;
+  const [catalogPage, setCatalogPage] = useState<number>(1);
+  const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null } | null>(null);
 
-    async function loadData() {
+  // Categories are loaded once; product requests retrieve only the selected supplier page.
+  useEffect(() => {
+    let active = true;
+    store.fetchCartlogsCategories().then(result => {
+      if (active) setCategories(result.success && result.categories ? result.categories : []);
+    }).catch(() => { if (active) setCategories([]); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPage() {
       setLoading(true);
       try {
-        const [catRes, prodRes] = await Promise.all([
-          store.fetchCartlogsCategories(),
-          store.fetchCartlogsProducts()
-        ]);
-
-        if (!isMounted) return;
-
-        if (catRes.success && catRes.categories && catRes.categories.length > 0) {
-          setCategories(catRes.categories);
-        } else {
-          setCategories([]);
-        }
-
-        if (prodRes.success && prodRes.products) {
-          setProducts(prodRes.products);
-        } else {
-          // Never display invented demo inventory when the live supplier catalog is unavailable.
-          setProducts([]);
-        }
+        const result = await store.fetchCartlogsProducts(selectedCategory, catalogPage);
+        if (!active) return;
+        setProducts(result.success && result.products ? result.products : []);
+        setCatalogPagination(result.success ? (result.pagination || null) : null);
       } catch {
-        if (isMounted) {
+        if (active) {
           setProducts([]);
-          setCategories([]);
+          setCatalogPagination(null);
         }
       } finally {
-        if (isMounted) setLoading(false);
+        if (active) setLoading(false);
       }
     }
-
-    loadData();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    loadPage();
+    return () => { active = false; };
+  }, [selectedCategory, catalogPage]);
 
   // Filter products by category and search
   const filteredProducts = useMemo(() => {
     return products.filter(prod => {
-      const matchesCat = selectedCategory === 'all' || prod.category.toLowerCase() === selectedCategory.toLowerCase();
-      const matchesQuery = 
+      const matchesQuery =
         prod.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         prod.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
         prod.category.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCat && matchesQuery;
+      return matchesQuery;
     });
-  }, [products, selectedCategory, searchQuery]);
+  }, [products, searchQuery]);
 
   // Handle Quick Buy
   const handleInitiateBuy = (product: CartlogsProduct) => {
@@ -167,21 +157,21 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         {/* Dynamic Category Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 scrollbar-none">
           <button
-            onClick={() => setSelectedCategory('all')}
+            onClick={() => { setSelectedCategory('all'); setCatalogPage(1); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
               selectedCategory === 'all'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
             }`}
           >
-            All Accounts ({products.length})
+            All Accounts ({catalogPagination?.total ?? products.length})
           </button>
           {categories.map(cat => (
             <button
               key={`cat-tab-${cat.id}`}
-              onClick={() => setSelectedCategory(cat.name)}
+              onClick={() => { setSelectedCategory(cat.slug || cat.name); setCatalogPage(1); }}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                selectedCategory.toLowerCase() === cat.name.toLowerCase()
+                selectedCategory.toLowerCase() === (cat.slug || cat.name).toLowerCase()
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -336,6 +326,30 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {!loading && (catalogPagination?.pages ? catalogPagination.pages > 1 : products.length >= 20) && (
+        <div className="flex items-center justify-center gap-4 pt-2">
+          <button
+            type="button"
+            onClick={() => setCatalogPage(page => Math.max(1, page - 1))}
+            disabled={catalogPage <= 1}
+            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Previous
+          </button>
+          <span className="text-xs font-semibold text-slate-500">
+            Page {catalogPage}{catalogPagination?.pages ? ` of ${catalogPagination.pages}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCatalogPage(page => page + 1)}
+            disabled={Boolean(catalogPagination?.pages && catalogPage >= catalogPagination.pages)}
+            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Next
+          </button>
         </div>
       )}
 
