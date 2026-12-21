@@ -851,17 +851,76 @@ class Store {
    */
   public syncServerUser(serverUser: User): User {
     const cleanEmail = serverUser.email.toLowerCase().trim();
-    let user = this.users.find(
-      u => u.id === serverUser.id || u.email.toLowerCase() === cleanEmail
-    );
+    const cleanUid = (serverUser.firebase_uid || '').trim();
 
-    if (user) {
-      Object.assign(user, serverUser);
-    } else {
-      user = { ...serverUser };
-      this.users.push(user);
+    // Match by verified identity first. Numeric IDs can collide with IDs created
+    // by the legacy browser store, so an ID match alone must never merge accounts.
+    const matchingUsers = this.users.filter(u =>
+      u.email?.toLowerCase().trim() === cleanEmail ||
+      (!!cleanUid && u.firebase_uid === cleanUid)
+    );
+    const matchingSet = new Set(matchingUsers);
+    const sourceIds = [...new Set(matchingUsers
+      .map(u => Number(u.id))
+      .filter(id => Number.isFinite(id) && id > 0 && id !== Number(serverUser.id)))];
+
+    // If the authoritative MySQL ID collides with an unrelated legacy local ID,
+    // move that unrelated local identity out of the way and preserve its records.
+    const idCollision = this.users.find(u =>
+      Number(u.id) === Number(serverUser.id) && !matchingSet.has(u)
+    );
+    if (idCollision) {
+      const replacementId = Math.max(
+        Number(serverUser.id),
+        ...this.users.map(u => Number(u.id) || 0)
+      ) + 1;
+      const previousId = idCollision.id;
+      idCollision.id = replacementId;
+      this.orders.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.transactions.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.deposits.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.customOrders.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.supportTickets.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.notifications.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.referrals.forEach(x => {
+        if (x.referrer_user_id === previousId) x.referrer_user_id = replacementId;
+        if (x.referred_user_id === previousId) x.referred_user_id = replacementId;
+      });
+      this.referralRewards.forEach(x => {
+        if (x.referrer_user_id === previousId) x.referrer_user_id = replacementId;
+        if (x.referred_user_id === previousId) x.referred_user_id = replacementId;
+      });
+      this.products.forEach(x => {
+        if (x.sold_to_user_id === previousId) x.sold_to_user_id = replacementId;
+      });
+      if (this.currentUser?.id === previousId) this.currentUser.id = replacementId;
     }
 
+    // Consolidate every local representation of this same verified email/UID
+    // under the MySQL ID. Preserve all history; never add cached balances together.
+    for (const sourceId of sourceIds) {
+      this.orders.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.transactions.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.deposits.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.customOrders.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.supportTickets.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.notifications.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.referrals.forEach(x => {
+        if (x.referrer_user_id === sourceId) x.referrer_user_id = serverUser.id;
+        if (x.referred_user_id === sourceId) x.referred_user_id = serverUser.id;
+      });
+      this.referralRewards.forEach(x => {
+        if (x.referrer_user_id === sourceId) x.referrer_user_id = serverUser.id;
+        if (x.referred_user_id === sourceId) x.referred_user_id = serverUser.id;
+      });
+      this.products.forEach(x => {
+        if (x.sold_to_user_id === sourceId) x.sold_to_user_id = serverUser.id;
+      });
+    }
+
+    const user: User = { ...serverUser };
+    this.users = this.users.filter(u => !matchingSet.has(u) && Number(u.id) !== Number(serverUser.id));
+    this.users.push(user);
     this.currentUser = user;
     this.save();
     return user;
