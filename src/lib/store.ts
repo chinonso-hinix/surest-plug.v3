@@ -3190,6 +3190,7 @@ class Store {
         return { success: false, error: result.error || 'Deposit request could not be submitted.' };
       }
       await this.fetchWalletDeposits();
+      await this.fetchUserServerTransactions();
       return { success: true, deposit: result.deposit as Deposit };
     } catch {
       return { success: false, error: 'Deposit request could not be submitted. Please try again.' };
