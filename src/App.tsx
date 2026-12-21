@@ -199,7 +199,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void store.fetchSiteSettings();
-  }, []);
+  }, [currentUser?.id, currentUser?.role]);
 
   // Refresh durable Accounts & Logs history whenever an authenticated customer
   // enters or changes dashboard sections; the server scopes records to the session.
