@@ -522,7 +522,7 @@ try {
                 )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
                 $pdo->prepare(
                     "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
-                     VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'pending', ?)"
+                     VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
                 )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'logspoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
                 $pdo->commit();
             }
