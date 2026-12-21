@@ -109,12 +109,20 @@ try {
         if ($paymentMethod === '' || strlen($paymentMethod) > 50) walletJson(['success' => false, 'error' => 'Select a valid payment method.'], 400);
         if ($proof === '' || strlen($proof) > 8 * 1024 * 1024) walletJson(['success' => false, 'error' => 'A valid payment receipt is required (maximum 8 MB).'], 400);
         $reference = 'SP-DEP-' . strtoupper(bin2hex(random_bytes(5)));
+        $pdo->beginTransaction();
+        $walletStmt = $pdo->prepare("SELECT balance FROM users WHERE id = ? FOR UPDATE");
+        $walletStmt->execute([(int)$user['id']]);
+        $balance = (float)$walletStmt->fetchColumn();
         $stmt = $pdo->prepare(
             "INSERT INTO deposits (deposit_reference, user_id, amount, payment_method, payment_reference, proof_image, status, created_at)
              VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW())"
         );
         $stmt->execute([$reference, (int)$user['id'], round($amount, 2), $paymentMethod, $paymentReference ?: null, $proof]);
         $depositId = (int)$pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description, created_at)
+             VALUES (?, 'deposit', ?, ?, ?, ?, ?, NOW())"
+        )->execute([(int)$user['id'], round($amount, 2), $balance, $balance, $reference, 'Wallet deposit submitted via ' . $paymentMethod . ' (Pending verification)']);
         $pdo->prepare(
             "INSERT INTO notifications (user_id, title, message, type, reference_id, link_route, read_status, created_at)
              VALUES (?, 'Deposit Submitted', ?, 'deposit', ?, 'wallet', 0, NOW())"
@@ -157,10 +165,17 @@ try {
             $before = (float)$wallet['balance'];
             $after = round($before + $amount, 2);
             $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, (int)$deposit['user_id']]);
-            $pdo->prepare(
-                "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description, created_at)
-                 VALUES (?, 'deposit', ?, ?, ?, ?, ?, NOW())"
-            )->execute([(int)$deposit['user_id'], $amount, $before, $after, $deposit['deposit_reference'], 'Wallet deposit approved (' . $deposit['payment_method'] . ')']);
+            $updateTx = $pdo->prepare(
+                "UPDATE transactions SET balance_before = ?, balance_after = ?, description = ?
+                 WHERE user_id = ? AND reference = ? AND type = 'deposit'"
+            );
+            $updateTx->execute([$before, $after, 'Wallet deposit approved (' . $deposit['payment_method'] . ')', (int)$deposit['user_id'], $deposit['deposit_reference']]);
+            if ($updateTx->rowCount() === 0) {
+                $pdo->prepare(
+                    "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description, created_at)
+                     VALUES (?, 'deposit', ?, ?, ?, ?, ?, NOW())"
+                )->execute([(int)$deposit['user_id'], $amount, $before, $after, $deposit['deposit_reference'], 'Wallet deposit approved (' . $deposit['payment_method'] . ')']);
+            }
             $pdo->prepare("UPDATE deposits SET status = 'approved', admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?")
                 ->execute([$note ?: null, (int)$user['id'], $depositId]);
             $message = 'Your deposit of ₦' . number_format($amount, 2) . ' has been verified and credited to your wallet.';
@@ -169,6 +184,8 @@ try {
             $reason = $note ?: 'Payment receipt could not be verified.';
             $pdo->prepare("UPDATE deposits SET status = 'rejected', admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?")
                 ->execute([$reason, (int)$user['id'], $depositId]);
+            $pdo->prepare("UPDATE transactions SET description = ? WHERE user_id = ? AND reference = ? AND type = 'deposit'")
+                ->execute(['Wallet deposit declined: ' . $reason, (int)$deposit['user_id'], $deposit['deposit_reference']]);
             $message = 'Your deposit request was declined. Reason: ' . $reason;
             $title = 'Deposit Declined';
         }
