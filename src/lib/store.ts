@@ -1647,6 +1647,54 @@ class Store {
   }
 
   /**
+   * Load the signed-in customer's durable Accounts & Logs history from MySQL.
+   * The server scopes the query to the authenticated session, not a client user ID.
+   */
+  public async fetchUserLogsPollOrders(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/logspoll.php?action=my_orders', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.data)) {
+        return { success: false, error: result.error || 'Unable to load Accounts & Logs order history.' };
+      }
+      const remoteOrders = result.data.map((row: any): Order => {
+        const rawStatus = String(row.status || 'unknown').toLowerCase();
+        const status: Order['status'] = rawStatus === 'completed' ? 'completed'
+          : rawStatus === 'refunded' ? 'refunded'
+          : rawStatus === 'failed' ? 'cancelled'
+          : rawStatus === 'cancelled' ? 'cancelled'
+          : 'processing';
+        return {
+          id: Number(row.id || 0),
+          order_reference: String(row.order_reference || ''),
+          user_id: Number(this.currentUser?.id || 0),
+          product_name: String(row.product_name || 'Account / Log'),
+          category: 'accounts_logs',
+          amount: Number(row.amount || 0),
+          status,
+          payment_status: row.payment_status === 'refunded' ? 'refunded' : 'paid',
+          customer_details: row.customer_details || { supplier: 'logspoll' },
+          created_at: row.created_at || new Date().toISOString(),
+          updated_at: row.updated_at
+        };
+      }).filter((order: Order) => Boolean(order.order_reference));
+      const remoteByReference = new Map(remoteOrders.map(order => [order.order_reference, order]));
+      this.orders = [
+        ...this.orders.filter(order => !remoteByReference.has(order.order_reference)),
+        ...remoteOrders
+      ];
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load Accounts & Logs order history.' };
+    }
+  }
+
+  /**
    * Admin LogsPoll Connection Diagnostic
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
