@@ -104,6 +104,33 @@ try {
         ], 201);
     }
 
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'users') {
+        $admin = getCurrentUser();
+        if (!$admin || ($admin['role'] ?? '') !== 'admin') {
+            jsonResponse(['success' => false, 'error' => 'Administrator access required.'], 403);
+        }
+
+        $pdo = getDBConnection();
+        $stmt = $pdo->query(
+            "SELECT id, firebase_uid, full_name, email, phone, profile_image, role, balance,
+                    account_status, referral_code, referral_unlocked, referred_by,
+                    referred_by_code, welcome_seen, admin_welcome_seen, created_at, updated_at
+             FROM users
+             ORDER BY id DESC"
+        );
+        $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($users as &$user) {
+            $user['id'] = (int)$user['id'];
+            $user['balance'] = (float)$user['balance'];
+            $user['referral_unlocked'] = (bool)$user['referral_unlocked'];
+            $user['welcome_seen'] = (bool)$user['welcome_seen'];
+            $user['admin_welcome_seen'] = (bool)$user['admin_welcome_seen'];
+        }
+        unset($user);
+
+        jsonResponse(['success' => true, 'users' => $users]);
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'me') {
         $user = getCurrentUser();
 
