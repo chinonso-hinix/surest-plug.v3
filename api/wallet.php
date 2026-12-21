@@ -216,8 +216,21 @@ try {
             "INSERT INTO notifications (user_id, title, message, type, reference_id, link_route, read_status, created_at)
              VALUES (?, ?, ?, 'deposit', ?, 'wallet', 0, NOW())"
         )->execute([(int)$deposit['user_id'], $title, $message, $depositId]);
+        $updatedUser = null;
+        if ($action === 'approve') {
+            $updatedUserStmt = $pdo->prepare("SELECT id, full_name, email, role, balance, account_status, updated_at FROM users WHERE id = ? LIMIT 1");
+            $updatedUserStmt->execute([(int)$deposit['user_id']]);
+            $updatedUser = $updatedUserStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$updatedUser) throw new RuntimeException('Updated wallet owner could not be reloaded.');
+            $updatedUser['id'] = (int)$updatedUser['id'];
+            $updatedUser['balance'] = (float)$updatedUser['balance'];
+        }
         $pdo->commit();
-        walletJson(['success' => true, 'message' => $action === 'approve' ? 'Deposit approved and wallet credited.' : 'Deposit rejected.']);
+        walletJson([
+            'success' => true,
+            'message' => $action === 'approve' ? 'Deposit approved and wallet credited.' : 'Deposit rejected.',
+            'user' => $updatedUser
+        ]);
     }
 
     walletJson(['success' => false, 'error' => 'Unknown wallet action.'], 404);
