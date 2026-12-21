@@ -1638,6 +1638,35 @@ class Store {
   }
 
   /**
+   * Admin-only LogsPoll order ledger. Supplier costs and reconciliation states
+   * are never returned by the customer order-status endpoint.
+   */
+  public async fetchAdminLogsPollOrders(): Promise<{
+    success: boolean;
+    orders?: Array<{ order_reference: string; status: string; supplier_cost: number | null; profit: number | null }>;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch('/api/logspoll.php?action=admin_orders', { method: 'GET' });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return {
+          success: true,
+          orders: data.data.map((row: any) => ({
+            order_reference: String(row.order_reference || ''),
+            status: String(row.status || 'unknown'),
+            supplier_cost: row.supplier_cost == null ? null : Number(row.supplier_cost),
+            profit: row.profit == null ? null : Number(row.profit)
+          }))
+        };
+      }
+      return { success: false, error: data.error || 'Failed to load the Accounts & Logs admin ledger.' };
+    } catch (e: any) {
+      return { success: false, error: e.message || 'Failed to load the Accounts & Logs admin ledger.' };
+    }
+  }
+
+  /**
    * Admin Inspect LogsPoll OTP Capabilities
    */
   public async inspectCartlogsOtpCapabilities(): Promise<{ supported: boolean; categories: string[]; message: string }> {
