@@ -161,6 +161,7 @@ try {
         }
         $out = [];
         foreach ($allRows as $p) {
+            if (!is_array($p)) continue;
             // Match the Node mapper's non-empty name/category fallbacks exactly.
             $productName = trim((string)($p['name'] ?? ''));
             if ($productName === '') $productName = trim((string)($p['title'] ?? ''));
