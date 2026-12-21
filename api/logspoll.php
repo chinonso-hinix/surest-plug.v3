@@ -291,8 +291,7 @@ try {
             if (!empty($preflight['provider_order_id'])) {
                 lpJson(['success' => true, 'duplicate' => true, 'data' => [
                     'order_reference' => $preflight['order_reference'],
-                    'status' => $preflight['status'],
-                    'provider_order_id' => $preflight['provider_order_id']
+                    'status' => $preflight['status']
                 ]]);
             }
             lpJson([
@@ -346,8 +345,7 @@ try {
             if (!empty($reservation['provider_order_id'])) {
                 lpJson(['success' => true, 'duplicate' => true, 'data' => [
                     'order_reference' => $reservation['order_reference'],
-                    'status' => $reservation['status'],
-                    'provider_order_id' => $reservation['provider_order_id']
+                    'status' => $reservation['status']
                 ]]);
             }
             lpJson([
