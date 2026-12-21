@@ -135,8 +135,10 @@ try {
     if ($action === 'products' && $method === 'GET') {
         $page = isset($_GET['page']) && is_numeric($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
         $query = '/products?availability=in-stock&page=' . $page;
-        if (!empty($_GET['category'])) $query .= '&main_category=' . rawurlencode((string)$_GET['category']);
-        if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
+        $category = trim((string)($_GET['category'] ?? ''));
+        if ($category !== '' && $category !== 'all') $query .= '&main_category=' . rawurlencode($category);
+        $search = substr(trim((string)($_GET['q'] ?? '')), 0, 120);
+        if ($search !== '') $query .= '&q=' . rawurlencode($search);
         $r = lpRequest($query);
         if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
         $pageData = lpData($r['body']);
