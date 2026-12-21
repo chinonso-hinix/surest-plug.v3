@@ -59,7 +59,7 @@ interface AdminDashboardPageProps {
   onUpdateOrderStatus: (orderId: number, status: string) => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
-  onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
+  onUpdateSettings: (newSettings: Partial<SystemSettings>) => Promise<void>;
 }
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
@@ -595,19 +595,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
-  const handleSettingsSave = (e: React.FormEvent) => {
+  const handleSettingsSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateSettings({
-      bank_name: bankName,
-      bank_account_number: bankAccNum,
-      bank_account_name: bankAccName,
-      contact_whatsapp: whatsapp,
-      announcement_headline: announcementHeadline,
-      announcementHeadline: announcementHeadline,
-      announcement_enabled: announcementEnabled,
-      announcementEnabled: announcementEnabled,
-    });
-    alert('System & routing settings updated successfully!');
+    try {
+      await onUpdateSettings({
+        bank_name: bankName,
+        bank_account_number: bankAccNum,
+        bank_account_name: bankAccName,
+        contact_whatsapp: whatsapp,
+        announcement_headline: announcementHeadline,
+        announcementHeadline: announcementHeadline,
+        announcement_enabled: announcementEnabled,
+        announcementEnabled: announcementEnabled,
+      });
+      alert('System & routing settings updated successfully!');
+    } catch (error: any) {
+      alert(error?.message || 'System settings could not be saved.');
+    }
   };
 
   return (
