@@ -40,7 +40,7 @@ try {
                 'amount' => (float)$row['amount'],
                 'payment_method' => (string)$row['payment_method'],
                 'payment_reference' => (string)($row['payment_reference'] ?? ''),
-                'proof_image' => $row['proof_image'],
+                'proof_image' => !empty($row['proof_image']) ? 'receipt_uploaded' : null,
                 'status' => (string)$row['status'],
                 'admin_note' => $row['admin_note'],
                 'reviewed_by' => $row['reviewed_by'] === null ? null : (int)$row['reviewed_by'],
@@ -49,6 +49,18 @@ try {
             ];
         }
         walletJson(['success' => true, 'deposits' => $rows]);
+    }
+
+    if ($method === 'GET' && $action === 'proof') {
+        $depositId = filter_var($_GET['deposit_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$depositId || $depositId < 1) walletJson(['success' => false, 'error' => 'A valid deposit ID is required.'], 400);
+        $stmt = $pdo->prepare("SELECT user_id, proof_image FROM deposits WHERE id = ? LIMIT 1");
+        $stmt->execute([$depositId]);
+        $proofRow = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$proofRow || (($user['role'] ?? '') !== 'admin' && (int)$proofRow['user_id'] !== (int)$user['id'])) {
+            walletJson(['success' => false, 'error' => 'Deposit receipt not found.'], 404);
+        }
+        walletJson(['success' => true, 'proof_image' => $proofRow['proof_image']]);
     }
 
     if ($method === 'GET' && $action === 'transactions') {
