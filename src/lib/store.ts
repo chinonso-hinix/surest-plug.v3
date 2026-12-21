@@ -182,7 +182,7 @@ class Store {
   private referralRewards: ReferralReward[] = [];
   private siteUpdates: SiteUpdate[] = [];
   private settings: SystemSettings = DEFAULT_SETTINGS;
-  private currentUser: User | null = null;
+  private currentUser: User | null = null;\n  private serverAuthenticatedUser: User | null = null;
   private listeners: (() => void)[] = [];
   private processedPaystackReferences: Set<string> = new Set<string>();
 
@@ -265,41 +265,7 @@ class Store {
       this.settings.whatsapp_number = '+2348141853557';
     }
 
-    // Ensure Chinonso is registered with admin role
-    const adminUser = this.users.find(u => u.email.toLowerCase() === 'chinonsochinix@gmail.com');
-    if (!adminUser) {
-      const adminId = this.users.length > 0 ? Math.max(...this.users.map(u => u.id)) + 1 : 1;
-      this.users.unshift({
-        id: adminId,
-        firebase_uid: 'admin_chinonso_uid',
-        full_name: 'CHINONSO MONDAY',
-        email: 'chinonsochinix@gmail.com',
-        phone: '8141853557',
-        profile_image: '/assets/images/sp-logo.png',
-        role: 'admin',
-        balance: 500000.00,
-        account_status: 'active',
-        referral_code: 'SP-ADMIN1',
-        referral_unlocked: true,
-        welcome_seen: true,
-        admin_welcome_seen: true,
-        created_at: new Date().toISOString()
-      });
-    } else {
-      adminUser.role = 'admin';
-      adminUser.referral_unlocked = true;
-      if (!adminUser.full_name || adminUser.full_name === 'Surest Plug User') {
-        adminUser.full_name = 'CHINONSO MONDAY';
-      }
-      if (!adminUser.phone) {
-        adminUser.phone = '8141853557';
-      }
-      if (!adminUser.referral_code) {
-        adminUser.referral_code = 'SP-ADMIN1';
-      }
-    }
-
-    // Evaluate referral unlock strictly: 10 qualifying purchases
+    // Administrator identity and permissions come only from the PHP/MySQL session.\n    // Evaluate referral unlock strictly: 10 qualifying purchases
     this.users.forEach(u => {
       if (u.role === 'admin') {
         u.referral_unlocked = true;
@@ -436,6 +402,12 @@ class Store {
             if (audio) m.audio_data = audio;
           }
         }
+      }
+
+      // IndexedDB can finish after PHP authentication and otherwise overwrite the
+      // freshly synchronized account/history with an older browser snapshot.
+      if (this.serverAuthenticatedUser) {
+        this.syncServerUser(this.serverAuthenticatedUser);
       }
 
       // Populate processed Paystack references cache from hydrated transactions/deposits
@@ -850,6 +822,7 @@ class Store {
    * The PHP/MySQL account remains the authoritative source for email/password auth.
    */
   public syncServerUser(serverUser: User): User {
+    this.serverAuthenticatedUser = { ...serverUser };
     const cleanEmail = serverUser.email.toLowerCase().trim();
     const cleanUid = (serverUser.firebase_uid || '').trim();
 
