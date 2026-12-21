@@ -309,8 +309,7 @@ export interface CartlogsProduct {
   title: string;
   category: string;
   description: string;
-  supplier_price: number;
-  price: number; // Customer price calculated via Surest Plug pricing formula
+  price: number; // Customer-facing selling price calculated via Surest Plug pricing formula
   stock: number;
   in_stock: boolean;
   followers_count?: number | string;
