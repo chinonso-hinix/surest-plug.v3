@@ -170,6 +170,7 @@ try {
         $pages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : null;
         $total = isset($pageData['total']) && is_numeric($pageData['total']) ? (int)$pageData['total'] : null;
         lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total]]);
+    }
 
     if ($action === 'test' && $method === 'GET') {
         if (!isAdmin()) lpJson(['success' => false, 'error' => 'Administrator access required.'], 403);
