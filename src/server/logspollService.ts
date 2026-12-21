@@ -117,7 +117,7 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
     }
   }
   if (categoryCandidates.length === 0) categoryCandidates.push('');
-  let result: Awaited<ReturnType<typeof request<any>>> | null = null;
+  let result: any = null;
   let pageData: any = null;
   for (const categoryValue of categoryCandidates) {
     const params = new URLSearchParams({ availability: 'in-stock', page: String(safePage) });
