@@ -51,6 +51,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   // Dashboard Collapsible Menu state
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [expandedOrderReferences, setExpandedOrderReferences] = useState<string[]>([]);
 
   // Fund Account state
   const currentSettings = store.getSettings();
@@ -917,9 +918,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             <span className="text-xs text-slate-400">
                               Purchased on {new Date(order.created_at).toLocaleString()}
                             </span>
+                            <button
+                              type="button"
+                              aria-expanded={expandedOrderReferences.includes(order.order_reference)}
+                              onClick={() => setExpandedOrderReferences(current =>
+                                current.includes(order.order_reference)
+                                  ? current.filter(reference => reference !== order.order_reference)
+                                  : [...current, order.order_reference]
+                              )}
+                              className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              {expandedOrderReferences.includes(order.order_reference) ? 'Hide Order Details' : 'View Order Details'}
+                            </button>
                           </div>
                         </div>
 
+                        {expandedOrderReferences.includes(order.order_reference) && (
+                        <>
                         {/* If this is a Ready-Made Website Order */}
                         {isWebsiteOrder ? (
                           <div className="space-y-4">
@@ -1272,6 +1287,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </div>
                             )}
                           </div>
+                        )}
+                        </>
                         )}
 
                       </div>
