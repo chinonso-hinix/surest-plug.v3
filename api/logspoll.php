@@ -157,7 +157,7 @@ try {
             // the category field. Never display that internal routing label as a category.
             if (preg_match('/^server\\d+$/i', $productCategory)) $productCategory = 'Accounts & Logs';
             $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . ($productCategory !== '' ? $productCategory : 'Accounts & Logs'));
-            if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
+            if (preg_match('/smm|boost|follower|likes|views|subscriber/i', $label)) continue;
             $productId = trim((string)($p['id'] ?? ''));
             if ($productId === '') $productId = trim((string)($p['slug'] ?? ''));
             if ($productId === '') continue;
