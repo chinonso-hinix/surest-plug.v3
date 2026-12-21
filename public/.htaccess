@@ -10,12 +10,19 @@ Options +FollowSymLinks
 # Set Default Charset
 AddDefaultCharset UTF-8
 
-# Security Headers
+# Security Headers and HTML cache control
 <IfModule mod_headers.c>
     Header set X-Content-Type-Options "nosniff"
     Header set X-Frame-Options "SAMEORIGIN"
     Header set X-XSS-Protection "1; mode=block"
     Header set Referrer-Policy "strict-origin-when-cross-origin"
+
+    # Keep the homepage HTML fresh for search crawlers; fingerprinted assets remain cacheable.
+    <FilesMatch "^index\.html$">
+        Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+        Header always set Pragma "no-cache"
+        Header always set Expires "0"
+    </FilesMatch>
 </IfModule>
 
 # Protect sensitive files and directories
