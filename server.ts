@@ -797,7 +797,9 @@ app.get('/api/v1/balance', handleV1Auth, (req, res) => {
 app.get(['/api/v1/products', '/api/v1/services'], handleV1Auth, async (req, res) => {
   const reseller = (req as any).reseller;
   const { category, search } = req.query;
-  const result = await getResellerProductsCatalog(category as string, search as string);
+  const requestedPage = Number(req.query.page);
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const result = await getResellerProductsCatalog(category as string, search as string, page);
 
   const latency = Date.now() - ((req as any).apiStartTime || Date.now());
   logResellerApiCall({
@@ -817,7 +819,10 @@ app.get(['/api/v1/products', '/api/v1/services'], handleV1Auth, async (req, res)
 app.get('/api/v1/products/:id', handleV1Auth, async (req, res) => {
   const reseller = (req as any).reseller;
   const productId = req.params.id;
-  const catalog = await getResellerProductsCatalog();
+  const requestedPage = Number(req.query.page);
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const isAccountsProduct = productId.startsWith('acc_');
+  const catalog = await getResellerProductsCatalog(isAccountsProduct ? 'accounts' : undefined, undefined, page);
   const product = catalog.products.find(p => String(p.id) === String(productId));
 
   const latency = Date.now() - ((req as any).apiStartTime || Date.now());
