@@ -1,5 +1,5 @@
 # Surest Plug crawler policy
-# Public pages are available for search and user-requested AI retrieval.
+# Public pages are available for search, user-requested retrieval and approved AI development.
 # Account, admin, API and server-private paths are not for indexing.
 
 User-agent: *
@@ -13,7 +13,7 @@ Disallow: /config/
 Disallow: /includes/
 Disallow: /private/
 
-# Meta AI search and user-requested page retrieval
+# Meta AI search, user-requested retrieval and approved AI development
 User-agent: Meta-WebIndexer
 Allow: /
 Disallow: /admin
@@ -26,6 +26,17 @@ Disallow: /includes/
 Disallow: /private/
 
 User-agent: Meta-ExternalFetcher
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /private/
+
+User-agent: Meta-ExternalAgent
 Allow: /
 Disallow: /admin
 Disallow: /dashboard
@@ -116,14 +127,11 @@ Disallow: /config/
 Disallow: /includes/
 Disallow: /private/
 
-# Training crawlers remain blocked unless separately approved.
+# AI model-training crawlers remain blocked unless separately approved.
 User-agent: GPTBot
 Disallow: /
 
 User-agent: ClaudeBot
-Disallow: /
-
-User-agent: Meta-ExternalAgent
 Disallow: /
 
 Sitemap: https://surestplug.is-great.net/sitemap.xml
