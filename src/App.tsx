@@ -438,10 +438,10 @@ export const App: React.FC = () => {
       alert('Minimum funding amount is ₦1,000.');
       return;
     }
-    triggerLoading('Submitting deposit for review....', () => {
-      const res = store.createDeposit(currentUser.id, amount, method, reference, proof);
-      if (res && res.error) {
-        alert(res.error);
+    triggerLoading('Submitting deposit for review....', async () => {
+      const res = await store.createDeposit(currentUser.id, amount, method, reference, proof);
+      if (!res.success) {
+        alert(res.error || 'Deposit request could not be submitted.');
         return;
       }
       refreshData();
@@ -528,8 +528,8 @@ export const App: React.FC = () => {
   };
 
   const handleApproveDeposit = (depositId: number) => {
-    triggerLoading('Approving deposit and crediting user....', () => {
-      const res = store.approveDeposit(depositId);
+    triggerLoading('Approving deposit and crediting user....', async () => {
+      const res = await store.approveDeposit(depositId);
       refreshData();
       if (res.success) {
         alert('Deposit approved and user wallet balance credited!');
@@ -540,9 +540,10 @@ export const App: React.FC = () => {
   };
 
   const handleRejectDeposit = (depositId: number) => {
-    triggerLoading('Rejecting deposit....', () => {
-      store.rejectDeposit(depositId);
+    triggerLoading('Rejecting deposit....', async () => {
+      const res = await store.rejectDeposit(depositId);
       refreshData();
+      if (!res.success) alert(res.error || 'Failed to reject deposit.');
     });
   };
 
