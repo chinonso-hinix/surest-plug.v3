@@ -403,6 +403,10 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               <option value="completed">Completed</option>
               <option value="processing">Processing</option>
               <option value="pending">Pending</option>
+              <option value="unknown">Needs Reconciliation</option>
+              <option value="failed">Failed</option>
+              <option value="refund_pending">Refund Pending</option>
+              <option value="refunded">Refunded</option>
               <option value="cancelled">Cancelled</option>
             </select>
 
