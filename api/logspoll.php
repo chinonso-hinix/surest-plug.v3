@@ -388,14 +388,44 @@ try {
             ], 202);
         }
 
-        // Re-read the same filtered supplier catalogue server-side. Never trust a client-supplied price.
-        $catalogueParams = ['availability' => 'in-stock', 'page' => $page];
-        if ($mainCategory !== '' && $mainCategory !== 'all') $catalogueParams['main_category'] = $mainCategory;
-        if ($catalogSearch !== '') $catalogueParams['q'] = $catalogSearch;
-        $catalogue = lpRequest('/products?' . http_build_query($catalogueParams));
-        if (!$catalogue['ok']) lpJson(['success' => false, 'error' => $catalogue['error']], 503);
-        $catalogueData = lpData($catalogue['body']);
-        $catalogueRows = lpRecords($catalogueData, ['records', 'products']);
+        // Re-read the same supplier catalogue server-side. Resolve UUID/slug/name aliases
+        // so category tabs and checkout validate the exact same product listing.
+        $checkoutCategories = [];
+        if ($mainCategory !== '' && strtolower($mainCategory) !== 'all') {
+            $checkoutCategories[] = $mainCategory;
+            $categoryResponse = lpRequest('/categories');
+            if ($categoryResponse['ok']) {
+                $categoryRows = lpRecords(lpData($categoryResponse['body']), ['records', 'categories']);
+                foreach ($categoryRows as $categoryRow) {
+                    if (!is_array($categoryRow)) continue;
+                    $id = trim((string)($categoryRow['id'] ?? ''));
+                    $slug = trim((string)($categoryRow['slug'] ?? ''));
+                    $name = trim((string)($categoryRow['name'] ?? $categoryRow['short_name'] ?? ''));
+                    if (in_array(strtolower($mainCategory), array_map('strtolower', array_filter([$id, $slug, $name])), true)) {
+                        foreach ([$id, $slug, $name] as $alias) {
+                            if ($alias !== '' && !in_array($alias, $checkoutCategories, true)) $checkoutCategories[] = $alias;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (!$checkoutCategories) $checkoutCategories = [''];
+        $catalogueRows = [];
+        $catalogueError = '';
+        foreach ($checkoutCategories as $categoryValue) {
+            $catalogueParams = ['availability' => 'in-stock', 'page' => $page];
+            if ($categoryValue !== '') $catalogueParams['main_category'] = $categoryValue;
+            if ($catalogSearch !== '') $catalogueParams['q'] = $catalogSearch;
+            $catalogue = lpRequest('/products?' . http_build_query($catalogueParams));
+            if (!$catalogue['ok']) {
+                $catalogueError = (string)($catalogue['error'] ?? 'LogsPoll catalogue unavailable.');
+                continue;
+            }
+            $catalogueRows = lpRecords(lpData($catalogue['body']), ['records', 'products']);
+            if ($catalogueRows) break;
+        }
+        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => $catalogueError], 503);
         $supplierProduct = null;
         foreach ($catalogueRows as $candidate) {
             if (!is_array($candidate) || (string)($candidate['id'] ?? $candidate['slug'] ?? '') !== $productId) {
