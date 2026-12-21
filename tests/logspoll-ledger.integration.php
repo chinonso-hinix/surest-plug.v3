@@ -46,6 +46,11 @@ $pdo->exec("CREATE TABLE transactions (
 $pdo->exec("CREATE TABLE orders (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     order_reference VARCHAR(60) NOT NULL UNIQUE,
+    user_id INT UNSIGNED NULL,
+    product_id BIGINT UNSIGNED NULL,
+    product_name VARCHAR(200) NULL,
+    category VARCHAR(100) NULL,
+    amount DECIMAL(15,2) NOT NULL DEFAULT 0,
     status ENUM('pending','processing','completed','cancelled','refunded') NOT NULL DEFAULT 'pending',
     payment_status ENUM('paid','unpaid','refunded') NOT NULL DEFAULT 'paid',
     customer_details LONGTEXT NULL,
