@@ -16,6 +16,7 @@ import { store } from '../lib/store';
 import { openPaystackPayment } from '../lib/paystack';
 import { useBodyScrollLock } from '../lib/scrollLock';
 import { ScrollReveal } from '../components/ScrollReveal';
+import { formatLagosDate, formatLagosDateTime, formatLagosTime, parseLagosDateTime } from '../lib/dateUtils';
 
 interface DashboardPageProps {
   currentUser: User;
@@ -48,8 +49,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onReplySupportTicket,
   onUpdateProfile
 }) => {
+
   // Dashboard Collapsible Menu state
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [expandedOrderReferences, setExpandedOrderReferences] = useState<string[]>([]);
+  const [logsPollCredentials, setLogsPollCredentials] = useState<Record<string, Record<string, string>>>({});
+  const [loadingLogsPollReferences, setLoadingLogsPollReferences] = useState<string[]>([]);
 
   // Fund Account state
   const currentSettings = store.getSettings();
@@ -130,7 +135,29 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const totalOrdersCount = orders.length;
   const pendingOrdersCount = orders.filter(o => o.status === 'pending' || o.status === 'processing').length;
   const completedOrdersCount = orders.filter(o => o.status === 'completed').length;
-  const totalSpent = orders.reduce((sum, o) => sum + (o.payment_status === 'paid' ? o.amount : 0), 0);
+  const totalSpent = orders.reduce((sum, o) => sum + (o.status === 'completed' && o.payment_status === 'paid' ? o.amount : 0), 0);
+
+  const newestFirstOrders = [...orders].sort((a,b) => parseLagosDateTime(b.created_at).getTime() - parseLagosDateTime(a.created_at).getTime());
+  const newestFirstTransactions = [...transactions].sort((a,b) => parseLagosDateTime(b.created_at).getTime() - parseLagosDateTime(a.created_at).getTime());
+
+  const handleToggleOrderDetails = async (order: Order) => {
+    const reference = order.order_reference;
+    if (expandedOrderReferences.includes(reference)) {
+      setExpandedOrderReferences(current => current.filter(item => item !== reference));
+      return;
+    }
+    setExpandedOrderReferences(current => [...current, reference]);
+    if (order.category !== 'accounts_logs') return;
+    setLoadingLogsPollReferences(current => current.includes(reference) ? current : [...current, reference]);
+    try {
+      const result = await store.fetchLogsPollOrderDetails(reference);
+      if (result.success && result.data?.credentials && typeof result.data.credentials === 'object' && Object.keys(result.data.credentials).length > 0) {
+        setLogsPollCredentials(current => ({...current,[reference]:result.data.credentials}));
+      }
+    } finally {
+      setLoadingLogsPollReferences(current => current.filter(item => item !== reference));
+    }
+  };
 
   const handleCheckSmmStatus = async (smmOrderId: number | string) => {
     setCheckingSmmId(smmOrderId);
@@ -431,7 +458,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           const manifestContent = `Surest Plug Ready-Made Website Source Package\n\n` +
             `Website Name: ${order.customer_details?.website_name || order.product_name}\n` +
             `Order Reference: ${order.order_reference}\n` +
-            `Purchase Date: ${new Date(order.created_at).toLocaleString()}\n` +
+            `Purchase Date: ${formatLagosDateTime(order.created_at)}\n` +
             `Admin Login Email: ${order.customer_details?.admin_email || 'Not configured'}\n` +
             `Admin Login Password: ${order.customer_details?.admin_password || 'Not configured'}\n` +
             `Preview URL: ${order.customer_details?.preview_url || 'N/A'}\n\n` +
@@ -709,7 +736,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <>
                   {/* Mobile Cards for Recent Orders */}
                   <div className="block md:hidden divide-y divide-slate-100">
-                    {orders.slice(0, 5).map((order, idx) => (
+                    {newestFirstOrders.slice(0, 5).map((order, idx) => (
                       <div key={`dash-ov-ord-mob-${order.id}-${idx}`} className="p-4 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -736,7 +763,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100">
                           <span>Date:</span>
-                          <span>{new Date(order.created_at).toLocaleDateString()}</span>
+                          <span>{formatLagosDate(order.created_at)}</span>
                         </div>
                       </div>
                     ))}
@@ -755,7 +782,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {orders.slice(0, 5).map((order, idx) => (
+                        {newestFirstOrders.slice(0, 5).map((order, idx) => (
                           <tr key={`dash-ov-ord-${order.id}-${idx}`} className="hover:bg-slate-50/60 transition-colors">
                             <td className="p-4 pl-6 font-mono font-bold text-slate-800 whitespace-nowrap">{order.order_reference}</td>
                             <td className="p-4 font-semibold text-slate-900 whitespace-nowrap">{order.product_name}</td>
@@ -772,7 +799,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </span>
                             </td>
                             <td className="p-4 pr-6 text-slate-500 whitespace-nowrap">
-                              {new Date(order.created_at).toLocaleDateString()}
+                              {formatLagosDate(order.created_at)}
                             </td>
                           </tr>
                         ))}
@@ -808,7 +835,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <>
                   {/* Mobile Cards for Recent Transactions */}
                   <div className="block md:hidden divide-y divide-slate-100">
-                    {transactions.slice(0, 5).map((tx, idx) => (
+                    {newestFirstTransactions.slice(0, 5).map((tx, idx) => (
                       <div key={`dash-ov-tx-mob-${tx.id}-${idx}`} className="p-4 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -824,7 +851,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100">
                           <span>Balance: ₦{tx.balance_after.toLocaleString()}</span>
-                          <span>{new Date(tx.created_at).toLocaleDateString()}</span>
+                          <span>{formatLagosDate(tx.created_at)}</span>
                         </div>
                       </div>
                     ))}
@@ -843,7 +870,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
-                        {transactions.slice(0, 5).map((tx, idx) => (
+                        {newestFirstTransactions.slice(0, 5).map((tx, idx) => (
                           <tr key={`dash-ov-tx-${tx.id}-${idx}`} className="hover:bg-slate-50/60 transition-colors">
                             <td className="p-4 pl-6 font-mono text-slate-700 whitespace-nowrap">{tx.reference}</td>
                             <td className="p-4 font-medium text-slate-800 whitespace-nowrap">{tx.description}</td>
@@ -851,7 +878,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               {['deposit', 'admin_credit', 'refund'].includes(tx.type) ? '+' : '-'}₦{tx.amount.toLocaleString()}
                             </td>
                             <td className="p-4 font-semibold text-slate-600 whitespace-nowrap">₦{tx.balance_after.toLocaleString()}</td>
-                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{new Date(tx.created_at).toLocaleDateString()}</td>
+                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{formatLagosDate(tx.created_at)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -870,7 +897,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="space-y-6 animate-tab-enter">
             <div>
               <h1 className="text-2xl font-bold text-slate-900">My Orders</h1>
-              <p className="text-slate-500 text-sm">All ready-made website downloads and boosting purchases</p>
+              <p className="text-slate-500 text-sm">Your website, boosting, and Accounts & Logs purchases</p>
             </div>
 
             <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -886,11 +913,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {orders.map((order, oIdx) => {
+                  {newestFirstOrders.map((order, oIdx) => {
                     const isWebsiteOrder = order.category === 'ready_made_website' || 
                       !!order.customer_details?.admin_email || 
                       !!order.customer_details?.website_zip_data || 
                       !!order.customer_details?.website_zip_path;
+                    const orderCredentials = logsPollCredentials[order.order_reference] || order.customer_details?.credentials || {};
 
                     return (
                       <div key={`dash-ord-${order.id}-${oIdx}`} className="p-6 space-y-4 hover:bg-slate-50/50 transition-colors">
@@ -912,11 +940,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </span>
                             )}
                           </div>
-                          <span className="text-xs text-slate-400">
-                            Purchased on {new Date(order.created_at).toLocaleString()}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-xs text-slate-400">
+                              Purchased on {formatLagosDateTime(order.created_at)}
+                            </span>
+                            <button
+                              type="button"
+                              aria-expanded={expandedOrderReferences.includes(order.order_reference)}
+                              onClick={() => { void handleToggleOrderDetails(order); }}
+                              className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              {expandedOrderReferences.includes(order.order_reference) ? 'Hide Order Details' : 'View Order Details'}
+                            </button>
+                          </div>
                         </div>
 
+                        {expandedOrderReferences.includes(order.order_reference) && (
+                        <>
                         {/* If this is a Ready-Made Website Order */}
                         {isWebsiteOrder ? (
                           <div className="space-y-4">
@@ -1114,8 +1154,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 {order.customer_details.demo_url && <div>Demo Preview: <a href={order.customer_details.demo_url} target="_blank" rel="noreferrer" className="text-blue-600 underline">{order.customer_details.demo_url}</a></div>}
                                 {order.customer_details.delivery && <div>Delivery: {order.customer_details.delivery}</div>}
 
-                                {/* Cartlogs Social Media Account Credentials Delivery Box */}
-                                {order.customer_details?.credentials && (
+                                {loadingLogsPollReferences.includes(order.order_reference) && (
+                                  <p className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">Fetching your account login details securely...</p>
+                                )}
+                                {/* Accounts & Logs customer credentials */}
+                                {Object.keys(orderCredentials).length > 0 && (
                                   <div className="mt-3 p-4 bg-slate-900 text-white rounded-2xl space-y-3 font-sans border border-slate-800 shadow-md">
                                     <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                                       <div className="flex items-center gap-2">
@@ -1126,15 +1169,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                     </div>
 
                                     <div className="space-y-2 font-mono text-xs">
-                                      {order.customer_details.credentials.username && (
+                                      {orderCredentials.username && (
                                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 p-2 bg-slate-950/80 rounded-xl border border-slate-800">
                                           <span className="text-slate-400 font-sans text-[11px]">Username / Handle:</span>
                                           <div className="flex items-center gap-2">
-                                            <span className="text-white font-bold select-all">{order.customer_details.credentials.username}</span>
+                                            <span className="text-white font-bold select-all">{orderCredentials.username}</span>
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                navigator.clipboard.writeText(order.customer_details?.credentials?.username || '');
+                                                navigator.clipboard.writeText(orderCredentials?.username || '');
                                                 alert('Username copied to clipboard!');
                                               }}
                                               className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 rounded font-sans cursor-pointer"
@@ -1145,15 +1188,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                         </div>
                                       )}
 
-                                      {order.customer_details.credentials.password && (
+                                      {orderCredentials.password && (
                                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 p-2 bg-slate-950/80 rounded-xl border border-slate-800">
                                           <span className="text-slate-400 font-sans text-[11px]">Password:</span>
                                           <div className="flex items-center gap-2">
-                                            <span className="text-amber-300 font-bold select-all">{order.customer_details.credentials.password}</span>
+                                            <span className="text-amber-300 font-bold select-all">{orderCredentials.password}</span>
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                navigator.clipboard.writeText(order.customer_details?.credentials?.password || '');
+                                                navigator.clipboard.writeText(orderCredentials?.password || '');
                                                 alert('Password copied to clipboard!');
                                               }}
                                               className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-[10px] text-white rounded font-sans cursor-pointer"
@@ -1164,15 +1207,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                         </div>
                                       )}
 
-                                      {order.customer_details.credentials.email && (
+                                      {orderCredentials.email && (
                                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 p-2 bg-slate-950/80 rounded-xl border border-slate-800">
                                           <span className="text-slate-400 font-sans text-[11px]">Master Email:</span>
                                           <div className="flex items-center gap-2">
-                                            <span className="text-cyan-300 font-bold select-all">{order.customer_details.credentials.email}</span>
+                                            <span className="text-cyan-300 font-bold select-all">{orderCredentials.email}</span>
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                navigator.clipboard.writeText(order.customer_details?.credentials?.email || '');
+                                                navigator.clipboard.writeText(orderCredentials?.email || '');
                                                 alert('Email copied to clipboard!');
                                               }}
                                               className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 rounded font-sans cursor-pointer"
@@ -1183,9 +1226,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                         </div>
                                       )}
 
-                                      {order.customer_details.credentials.additional_info && (
+                                      {orderCredentials.phone_number && <div className="p-2 bg-slate-950/80 rounded-xl border border-slate-800"><span className="text-slate-400 font-sans text-[11px]">Phone Number:</span><p className="text-white font-bold select-all break-all">{orderCredentials.phone_number}</p></div>}
+                                      {orderCredentials.two_factor && <div className="p-2 bg-slate-950/80 rounded-xl border border-slate-800"><span className="text-slate-400 font-sans text-[11px]">2FA / Authenticator:</span><p className="text-amber-300 font-bold select-all break-all">{orderCredentials.two_factor}</p></div>}
+                                      {orderCredentials.backup_codes && <div className="p-2 bg-slate-950/80 rounded-xl border border-slate-800"><span className="text-slate-400 font-sans text-[11px]">Backup Codes:</span><p className="text-white font-bold select-all break-all whitespace-pre-wrap">{orderCredentials.backup_codes}</p></div>}
+                                      {orderCredentials.additional_info && (
                                         <p className="text-[11px] text-slate-300 font-sans pt-1 leading-relaxed">
-                                          {order.customer_details.credentials.additional_info}
+                                          {orderCredentials.additional_info}
                                         </p>
                                       )}
                                     </div>
@@ -1269,6 +1315,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </div>
                             )}
                           </div>
+                        )}
+                        </>
                         )}
 
                       </div>
@@ -1382,7 +1430,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[10px] uppercase">Submitted</span>
-                            <span className="text-slate-500">{new Date(req.created_at).toLocaleDateString()}</span>
+                            <span className="text-slate-500">{formatLagosDate(req.created_at)}</span>
                           </div>
                         </div>
                       </div>
@@ -1878,7 +1926,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             {dep.status === 'approved' ? 'Completed' : dep.status}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-1">{dep.payment_method} • {new Date(dep.created_at).toLocaleDateString()}</p>
+                        <p className="text-xs text-slate-500 mt-1">{dep.payment_method} • {formatLagosDate(dep.created_at)}</p>
                       </div>
                       <div className="text-right">
                         <div className="text-base font-black text-slate-900">+₦{dep.amount.toLocaleString()}</div>
@@ -2118,7 +2166,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               </span>
                             </div>
                             <p className="text-xs text-slate-400 mt-1">
-                              Referred Buyer: <strong className="text-slate-700">{reward.buyer_name}</strong> • {new Date(reward.created_at).toLocaleDateString()}
+                              Referred Buyer: <strong className="text-slate-700">{reward.buyer_name}</strong> • {formatLagosDate(reward.created_at)}
                             </p>
                           </div>
                           <div className="text-right">
@@ -2207,7 +2255,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             <strong>Payment Method:</strong> {dep.payment_method}
                           </p>
                           <p className="text-slate-400 text-[11px]">
-                            <strong>Submitted:</strong> {new Date(dep.created_at).toLocaleString()}
+                            <strong>Submitted:</strong> {formatLagosDateTime(dep.created_at)}
                           </p>
                           {dep.payment_proof && (
                             <div className="pt-1 flex items-center gap-2">
@@ -2280,7 +2328,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100">
                           <span>Balance: ₦{tx.balance_after.toLocaleString()}</span>
-                          <span>{new Date(tx.created_at).toLocaleString()}</span>
+                          <span>{formatLagosDateTime(tx.created_at)}</span>
                         </div>
                       </div>
                     ))}
@@ -2313,7 +2361,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               {['deposit', 'admin_credit', 'refund'].includes(tx.type) ? '+' : '-'}₦{tx.amount.toLocaleString()}
                             </td>
                             <td className="p-4 font-semibold text-slate-600 whitespace-nowrap">₦{tx.balance_after.toLocaleString()}</td>
-                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{new Date(tx.created_at).toLocaleString()}</td>
+                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{formatLagosDateTime(tx.created_at)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -2530,7 +2578,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             {ticket.status}
                           </span>
                         </div>
-                        <span className="text-xs text-slate-400">{new Date(ticket.created_at).toLocaleDateString()}</span>
+                        <span className="text-xs text-slate-400">{formatLagosDate(ticket.created_at)}</span>
                       </div>
 
                       <h4 className="text-base font-bold text-slate-900">{ticket.subject}</h4>
@@ -2548,7 +2596,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           >
                             <div className="flex items-center justify-between font-bold">
                               <span>{msg.sender_role === 'admin' ? '🛡️ Support Agent' : msg.sender_name}</span>
-                              <span className="text-[10px] text-slate-400">{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span className="text-[10px] text-slate-400">{formatLagosTime(msg.created_at)}</span>
                             </div>
 
                             {msg.message && msg.message !== 'Voice Message' && (

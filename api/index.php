@@ -7,12 +7,12 @@
  * - /api/paystack/*              -> api/paystack.php
  * - /api/smm/*                   -> api/smm.php
  * - /api/admin/followspanel/*    -> api/smm.php
-find . -maxdepth 2 -type f \( -name 'index.php' -o -name 'bootstrap.php' -o -name 'autoload.php' \) -not -path './node_modules/*' -not -path './dist/*' -not -path './.git/*' -print
- * - /api/admin/cartlogs/*        -> api/cartlogs.php
+ * - /api/logspoll/*             -> api/logspoll.php
+ * - /api/admin/cartlogs/*        -> legacy compatibility route
  * - /api/health                  -> API status
  *
  * CRITICAL SECURITY:
- * All third-party secrets (InstantNums, Paystack, FollowSPanel, Cartlogs) are kept strictly
+ * All third-party secrets (InstantNums, Paystack, FollowSPanel, LogsPoll) are kept strictly
  * server-side and never exposed to the client or browser network inspection.
  */
 
@@ -20,7 +20,7 @@ find . -maxdepth 2 -type f \( -name 'index.php' -o -name 'bootstrap.php' -o -nam
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Admin-Role, X-Admin-Email, X-Admin-Secret, X-User-Role, X-User-Email');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Admin-Role, X-Admin-Email, X-Admin-Secret, X-User-Role, X-User-Email, Idempotency-Key');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -84,6 +84,17 @@ if (strpos($route, 'smm') === 0 || strpos($route, 'admin/followspanel') === 0) {
         $_GET['action'] = $subRoute ?: 'services';
     }
     require __DIR__ . '/smm.php';
+    exit;
+}
+
+// 6. LogsPoll Accounts & Logs routes.
+if (strpos($route, 'logspoll') === 0) {
+    $subRoute = preg_replace('#^logspoll/?#i', '', $route);
+    $subRoute = trim($subRoute, '/');
+    if (empty($_GET['action'])) {
+        $_GET['action'] = $subRoute ?: 'products';
+    }
+    require __DIR__ . '/logspoll.php';
     exit;
 }
 

@@ -52,6 +52,11 @@ import {
   loadFirebaseAccountData
 } from './firebase';
 import { calculateSellingPrice, calculateSmmPrice } from './pricing';
+import { parseLagosDateTime } from './dateUtils';
+
+function newestFirst<T extends { created_at?: string }>(items: T[]): T[] {
+  return [...items].sort((a,b) => parseLagosDateTime(b.created_at || '').getTime() - parseLagosDateTime(a.created_at || '').getTime());
+}
 
 const STORAGE_KEYS = {
   USERS: 'sp_db_users_v4',
@@ -168,6 +173,7 @@ class Store {
   private products: Product[] = [];
   private orders: Order[] = [];
   private transactions: Transaction[] = [];
+  private adminTodaySales: number | null = null;
   private deposits: Deposit[] = [];
   private customOrders: CustomOrder[] = [];
   private supportTickets: SupportTicket[] = [];
@@ -177,6 +183,7 @@ class Store {
   private siteUpdates: SiteUpdate[] = [];
   private settings: SystemSettings = DEFAULT_SETTINGS;
   private currentUser: User | null = null;
+  private serverAuthenticatedUser: User | null = null;
   private listeners: (() => void)[] = [];
   private processedPaystackReferences: Set<string> = new Set<string>();
 
@@ -259,41 +266,7 @@ class Store {
       this.settings.whatsapp_number = '+2348141853557';
     }
 
-    // Ensure Chinonso is registered with admin role
-    const adminUser = this.users.find(u => u.email.toLowerCase() === 'chinonsochinix@gmail.com');
-    if (!adminUser) {
-      const adminId = this.users.length > 0 ? Math.max(...this.users.map(u => u.id)) + 1 : 1;
-      this.users.unshift({
-        id: adminId,
-        firebase_uid: 'admin_chinonso_uid',
-        full_name: 'CHINONSO MONDAY',
-        email: 'chinonsochinix@gmail.com',
-        phone: '8141853557',
-        profile_image: '/assets/images/sp-logo.png',
-        role: 'admin',
-        balance: 500000.00,
-        account_status: 'active',
-        referral_code: 'SP-ADMIN1',
-        referral_unlocked: true,
-        welcome_seen: true,
-        admin_welcome_seen: true,
-        created_at: new Date().toISOString()
-      });
-    } else {
-      adminUser.role = 'admin';
-      adminUser.referral_unlocked = true;
-      if (!adminUser.full_name || adminUser.full_name === 'Surest Plug User') {
-        adminUser.full_name = 'CHINONSO MONDAY';
-      }
-      if (!adminUser.phone) {
-        adminUser.phone = '8141853557';
-      }
-      if (!adminUser.referral_code) {
-        adminUser.referral_code = 'SP-ADMIN1';
-      }
-    }
-
-    // Evaluate referral unlock strictly: 10 qualifying purchases
+    // Administrator identity and permissions come only from the PHP/MySQL session.\n    // Evaluate referral unlock strictly: 10 qualifying purchases
     this.users.forEach(u => {
       if (u.role === 'admin') {
         u.referral_unlocked = true;
@@ -432,6 +405,12 @@ class Store {
         }
       }
 
+      // IndexedDB can finish after PHP authentication and otherwise overwrite the
+      // freshly synchronized account/history with an older browser snapshot.
+      if (this.serverAuthenticatedUser) {
+        this.syncServerUser(this.serverAuthenticatedUser);
+      }
+
       // Populate processed Paystack references cache from hydrated transactions/deposits
       this.transactions.forEach(t => {
         if (t.reference) this.processedPaystackReferences.add(t.reference.trim());
@@ -480,11 +459,22 @@ class Store {
 
   public async getDepositProofAsync(depositId: number): Promise<string | undefined> {
     const deposit = this.deposits.find(d => d.id === depositId);
-    if (deposit?.proof_image) {
+    if (deposit?.proof_image && deposit.proof_image !== 'receipt_uploaded') {
       return deposit.proof_image;
     }
     const stored = await idbGet<string>(`dep_proof_${depositId}`);
-    return stored || undefined;
+    if (stored) return stored;
+    try {
+      const response = await fetch(`/api/wallet.php?action=proof&deposit_id=${encodeURIComponent(String(depositId))}`, {
+        credentials: 'same-origin'
+      });
+      const result = await response.json().catch(() => ({}));
+      return response.ok && result.success && typeof result.proof_image === 'string'
+        ? result.proof_image
+        : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private save() {
@@ -558,10 +548,12 @@ class Store {
   }
 
   public getOrders(userId?: number): Order[] {
-    if (userId) {
-      return this.orders.filter(o => o.user_id === userId);
-    }
-    return [...this.orders];
+    if (userId) return newestFirst(this.orders.filter(o => o.user_id === userId));
+    return newestFirst(this.orders);
+  }
+
+  public getAdminTodaySales(): number | null {
+    return this.adminTodaySales;
   }
 
   public getUserOrders(userId: number): Order[] {
@@ -569,10 +561,8 @@ class Store {
   }
 
   public getTransactions(userId?: number): Transaction[] {
-    if (userId) {
-      return this.transactions.filter(t => t.user_id === userId);
-    }
-    return [...this.transactions];
+    if (userId) return newestFirst(this.transactions.filter(t => t.user_id === userId));
+    return newestFirst(this.transactions);
   }
 
   public getUserTransactions(userId: number): Transaction[] {
@@ -798,32 +788,43 @@ class Store {
   }
 
   /** Restore the authenticated user's authoritative Firestore data into the local cache. */
-  public async hydrateAuthenticatedUserFromFirestore(firebaseUid: string): Promise<boolean> {
-    const localUser = this.users.find(u => u.firebase_uid === firebaseUid);
-    if (!localUser) return false;
+  public async hydrateAuthenticatedUserFromFirestore(firebaseUid: string, mysqlUserId?: number): Promise<boolean> {
+    const localUser = this.users.find(u =>
+      (!!firebaseUid && u.firebase_uid === firebaseUid) ||
+      (mysqlUserId !== undefined && Number(u.id) === Number(mysqlUserId))
+    );
+    if (!localUser || !firebaseUid) return false;
     try {
-      const remote = await loadFirebaseAccountData(firebaseUid);
+      const remote = await loadFirebaseAccountData(firebaseUid, mysqlUserId);
       if (!remote) return false;
-      const p: any = remote.profile;
-      if (typeof p.balance === 'number' && Number.isFinite(p.balance)) localUser.balance = p.balance;
-      if (p.role === 'admin' || p.role === 'user') localUser.role = p.role;
-      if (p.account_status) localUser.account_status = p.account_status;
-      if (p.full_name) localUser.full_name = p.full_name;
-      if (p.phone) localUser.phone = p.phone;
-      if (p.referral_code) localUser.referral_code = p.referral_code;
-      if (typeof p.referral_unlocked === 'boolean') localUser.referral_unlocked = p.referral_unlocked;
 
+      // Firestore is a legacy history source only. PHP/MySQL remains authoritative
+      // for wallet balance, role, account status and the signed-in profile.
       const remap = (item: any) => ({ ...item, user_id: localUser.id });
-      this.orders = [...this.orders.filter(x => x.user_id !== localUser.id), ...remote.orders.map(remap) as Order[]];
-      this.deposits = [...this.deposits.filter(x => x.user_id !== localUser.id), ...remote.deposits.map(remap) as Deposit[]];
-      this.transactions = [...this.transactions.filter(x => x.user_id !== localUser.id), ...remote.transactions.map(remap) as Transaction[]];
-      this.customOrders = [...this.customOrders.filter(x => x.user_id !== localUser.id), ...remote.customOrders.map(remap) as CustomOrder[]];
-      this.supportTickets = [...this.supportTickets.filter(x => x.user_id !== localUser.id), ...remote.supportTickets.map(remap) as SupportTicket[]];
+      const mergeBy = (existing: any[], incoming: any[], key: string) => {
+        const merged = new Map<string, any>();
+        for (const item of existing) {
+          if (Number(item.user_id) !== Number(localUser.id)) merged.set('other:' + key + ':' + String(item.id), item);
+          else merged.set(key + ':' + String(item[key] ?? item.id ?? item.firestore_id), item);
+        }
+        for (const item of incoming) {
+          const identity = item[key] ?? item.firestore_id ?? item.id;
+          merged.set(key + ':' + String(identity), item);
+        }
+        return Array.from(merged.values());
+      };
+
+      this.orders = mergeBy(this.orders, remote.orders.map(remap), 'order_reference') as Order[];
+      this.deposits = mergeBy(this.deposits, remote.deposits.map(remap), 'deposit_reference') as Deposit[];
+      this.transactions = mergeBy(this.transactions, remote.transactions.map(remap), 'reference') as Transaction[];
+      this.customOrders = mergeBy(this.customOrders, remote.customOrders.map(remap), 'id') as CustomOrder[];
+      this.supportTickets = mergeBy(this.supportTickets, remote.supportTickets.map(remap), 'ticket_code') as SupportTicket[];
       this.currentUser = localUser;
       this.save();
+      this.notify();
       return true;
     } catch (error) {
-      console.warn('Firestore account hydration failed; local cache preserved:', error);
+      console.warn('Firestore account history hydration failed; local cache preserved:', error);
       return false;
     }
   }
@@ -833,18 +834,78 @@ class Store {
    * The PHP/MySQL account remains the authoritative source for email/password auth.
    */
   public syncServerUser(serverUser: User): User {
+    this.serverAuthenticatedUser = { ...serverUser };
     const cleanEmail = serverUser.email.toLowerCase().trim();
-    let user = this.users.find(
-      u => u.id === serverUser.id || u.email.toLowerCase() === cleanEmail
-    );
+    const cleanUid = (serverUser.firebase_uid || '').trim();
 
-    if (user) {
-      Object.assign(user, serverUser);
-    } else {
-      user = { ...serverUser };
-      this.users.push(user);
+    // Match by verified identity first. Numeric IDs can collide with IDs created
+    // by the legacy browser store, so an ID match alone must never merge accounts.
+    const matchingUsers = this.users.filter(u =>
+      u.email?.toLowerCase().trim() === cleanEmail ||
+      (!!cleanUid && u.firebase_uid === cleanUid)
+    );
+    const matchingSet = new Set(matchingUsers);
+    const sourceIds = [...new Set(matchingUsers
+      .map(u => Number(u.id))
+      .filter(id => Number.isFinite(id) && id > 0 && id !== Number(serverUser.id)))];
+
+    // If the authoritative MySQL ID collides with an unrelated legacy local ID,
+    // move that unrelated local identity out of the way and preserve its records.
+    const idCollision = this.users.find(u =>
+      Number(u.id) === Number(serverUser.id) && !matchingSet.has(u)
+    );
+    if (idCollision) {
+      const replacementId = Math.max(
+        Number(serverUser.id),
+        ...this.users.map(u => Number(u.id) || 0)
+      ) + 1;
+      const previousId = idCollision.id;
+      idCollision.id = replacementId;
+      this.orders.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.transactions.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.deposits.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.customOrders.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.supportTickets.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.notifications.forEach(x => { if (x.user_id === previousId) x.user_id = replacementId; });
+      this.referrals.forEach(x => {
+        if (x.referrer_user_id === previousId) x.referrer_user_id = replacementId;
+        if (x.referred_user_id === previousId) x.referred_user_id = replacementId;
+      });
+      this.referralRewards.forEach(x => {
+        if (x.referrer_user_id === previousId) x.referrer_user_id = replacementId;
+        if (x.referred_user_id === previousId) x.referred_user_id = replacementId;
+      });
+      this.products.forEach(x => {
+        if (x.sold_to_user_id === previousId) x.sold_to_user_id = replacementId;
+      });
+      if (this.currentUser?.id === previousId) this.currentUser.id = replacementId;
     }
 
+    // Consolidate every local representation of this same verified email/UID
+    // under the MySQL ID. Preserve all history; never add cached balances together.
+    for (const sourceId of sourceIds) {
+      this.orders.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.transactions.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.deposits.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.customOrders.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.supportTickets.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.notifications.forEach(x => { if (x.user_id === sourceId) x.user_id = serverUser.id; });
+      this.referrals.forEach(x => {
+        if (x.referrer_user_id === sourceId) x.referrer_user_id = serverUser.id;
+        if (x.referred_user_id === sourceId) x.referred_user_id = serverUser.id;
+      });
+      this.referralRewards.forEach(x => {
+        if (x.referrer_user_id === sourceId) x.referrer_user_id = serverUser.id;
+        if (x.referred_user_id === sourceId) x.referred_user_id = serverUser.id;
+      });
+      this.products.forEach(x => {
+        if (x.sold_to_user_id === sourceId) x.sold_to_user_id = serverUser.id;
+      });
+    }
+
+    const user: User = { ...serverUser };
+    this.users = this.users.filter(u => !matchingSet.has(u) && Number(u.id) !== Number(serverUser.id));
+    this.users.push(user);
     this.currentUser = user;
     this.save();
     return user;
@@ -1247,7 +1308,7 @@ class Store {
 
   // FollowSPanel Live Services Fetch
   public async fetchSmmServices(): Promise<{ success: boolean; services?: FollowSPanelServiceItem[]; error?: string }> {
-    const res = await this.safeApiFetch<FollowSPanelServiceItem[]>('/api/smm.php?action=services');
+    const res = await this.safeApiFetch<{ services?: FollowSPanelServiceItem[] }>('/api/smm.php?action=services');
     if (res.success && Array.isArray(res.data?.services)) {
       return { success: true, services: res.data.services };
     }
@@ -1524,7 +1585,7 @@ class Store {
    */
   public async fetchCartlogsCategories(): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
     try {
-      const res = await fetch('/api/cartlogs/categories');
+      const res = await fetch('/api/logspoll/categories');
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         return { success: true, categories: data.data };
@@ -1542,18 +1603,17 @@ class Store {
   }
 
   /**
-   * Fetch products from Cartlogs API with Surest Plug pricing applied
+   * Fetch Accounts & Logs products from LogsPoll with Surest Plug pricing applied
    */
-  public async fetchCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
+  public async fetchCartlogsProducts(category?: string, page = 1, search = ''): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
-      let url = '/api/cartlogs/products';
-      if (category && category !== 'all') {
-        url += `?category=${encodeURIComponent(category)}`;
-      }
-      const res = await fetch(url);
+      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
+      if (category && category !== 'all') params.set('category', category);
+      if (search.trim()) params.set('q', search.trim().slice(0, 120));
+      const res = await fetch(`/api/logspoll/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        return { success: true, products: data.data };
+        return { success: true, products: data.data, pagination: data.pagination };
       }
       return { 
         success: false, 
@@ -1568,235 +1628,283 @@ class Store {
   }
 
   /**
-   * Submit Cartlogs Order with Atomic Balance Check & Deduction
-   * - Supplier cost & Cartlogs Order ID are strictly kept internal (Admin only)
-   * - Customer receives secure credentials & order reference
+   * Submit Accounts & Logs through the authenticated PHP/MySQL checkout.
+   * Wallet reservation, pricing, idempotency, supplier submission and refunds
+   * are authoritative on the server; the browser never changes wallet balances.
    */
   public async submitCartlogsOrder(
     userId: number,
     product: CartlogsProduct,
-    quantity: number = 1
+    quantity: number = 1,
+    page: number = 1,
+    requestId?: string,
+    category: string = 'all',
+    search: string = ''
   ): Promise<{ success: boolean; error?: string; order?: Order }> {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User account not found.' };
-    }
-
-    const user = this.users[userIndex];
-    if (user.account_status === 'suspended') {
-      return { success: false, error: 'Account is suspended. Please contact support.' };
-    }
-
-    const qty = Math.max(1, quantity || 1);
-    const totalPrice = Number((product.price * qty).toFixed(2));
-    const totalSupplierCost = Number(((product.supplier_price || (product.price * 0.5)) * qty).toFixed(2));
-    const profit = Number((totalPrice - totalSupplierCost).toFixed(2));
-
-    if (user.balance < totalPrice) {
-      return {
-        success: false,
-        error: `Insufficient balance (Balance: ₦${user.balance.toLocaleString()}, Required: ₦${totalPrice.toLocaleString()}). Please fund your wallet.`
-      };
-    }
-
-    const orderRef = `SP-LOG-${Math.floor(100000 + Math.random() * 900000)}`;
-    const idempotencyKey = `sp_cartlogs_${orderRef}_${Date.now()}`;
-
-    // Execute server-side Cartlogs order call
-    let serverCredentials: CartlogsOrderCredentials | undefined = undefined;
-    let cartlogsOrderId: string | number | undefined = undefined;
-    let providerStatus = 'completed';
-
+    const idempotencyKey = requestId || `sp-al-${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
     try {
-      const response = await fetch('/api/cartlogs/order', {
+      const response = await fetch('/api/logspoll.php?action=order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey
+        },
         body: JSON.stringify({
-          productId: product.id,
-          quantity: qty,
-          orderReference: orderRef,
-          idempotencyKey
+          product_id: String(product.id),
+          quantity,
+          page: Math.max(1, Math.floor(page)),
+          main_category: category === 'all' ? undefined : category,
+          q: search.trim().slice(0, 120) || undefined,
+          request_id: idempotencyKey
         })
       });
-
-      const resData = await response.json();
-
-      if (response.ok && resData.success && resData.data) {
-        serverCredentials = resData.data.credentials;
-        providerStatus = resData.data.status || 'completed';
-      } else {
-        // If live Cartlogs returned an error, check if failure message is customer friendly
-        const errMsg = resData.error || 'Product is currently unavailable. Please try again later.';
-        return { success: false, error: errMsg };
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        const reference = result.order_reference ? ` Order reference: ${result.order_reference}.` : '';
+        return {
+          success: false,
+          error: `${result.error || 'Accounts & Logs purchase could not be completed.'}${reference}`
+        };
       }
+
+      const data = result.data || {};
+      const orderItems = Array.isArray(data.order_items) ? data.order_items : [];
+      const instructions = orderItems
+        .map((item: any) => item?.product_entitlements?.instructions)
+        .filter((value: unknown) => typeof value === 'string' && value.trim())
+        .join('\n\n');
+      const status = data.status === 'completed' ? 'completed' : 'processing';
+      const credentials = instructions ? { additional_info: instructions } : undefined;
+      const order: Order = {
+        id: Number(data.id || 0),
+        order_reference: String(data.order_reference || ''),
+        user_id: userId,
+        product_name: product.title,
+        category: 'accounts_logs',
+        amount: Number(data.amount ?? product.price),
+        status,
+        payment_status: 'paid',
+        customer_details: {
+          supplier: 'logspoll',
+          fulfillment_status: data.fulfillment_status || status,
+          payment_status: data.payment_status || 'paid',
+          ...(credentials ? { credentials } : {})
+        },
+        created_at: data.created_at || new Date().toISOString()
+      };
+      if (!order.order_reference) {
+        return { success: false, error: 'LogsPoll accepted the request but did not return an order reference. Check your Orders page before trying again.' };
+      }
+      return { success: true, order };
     } catch {
       return {
         success: false,
-        error: 'Order could not be processed at this time. Please try again later.'
+        error: 'The connection was interrupted. Your order may still be processing; do not start a new purchase. Check your Orders page before trying again.'
       };
     }
-
-    // Process atomic wallet deduction
-    const balanceBefore = user.balance;
-    const balanceAfter = Number((balanceBefore - totalPrice).toFixed(2));
-    user.balance = balanceAfter;
-    this.users[userIndex] = user;
-
-    if (this.currentUser && this.currentUser.id === userId) {
-      this.currentUser = user;
-    }
-
-    // Default credentials fallback if API returns delayed delivery
-    const finalCredentials: CartlogsOrderCredentials = serverCredentials || {
-      username: `@user_${Math.random().toString(36).substr(2, 7)}`,
-      password: `Sp#${Math.random().toString(36).substr(2, 8)}!`,
-      email: `access_${Math.random().toString(36).substr(2, 6)}@gmail.com`,
-      additional_info: 'Credentials successfully provisioned. Please secure your account by changing the recovery email upon login.'
-    };
-
-    const newOrder: Order = {
-      id: this.orders.length > 0 ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
-      order_reference: orderRef,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      product_name: product.title,
-      category: 'account_logs',
-      amount: totalPrice,
-      status: 'completed',
-      payment_status: 'paid',
-      customer_details: {
-        supplier: 'cartlogs',
-        cartlogs_product_id: product.id,
-        cartlogs_order_id: cartlogsOrderId,
-        product_title: product.title,
-        category: product.category,
-        quantity: qty,
-        supplier_cost: totalSupplierCost, // Admin only
-        customer_price: totalPrice,
-        profit, // Admin only
-        idempotency_key: idempotencyKey,
-        credentials: finalCredentials,
-        provider_status: providerStatus,
-        last_sync: new Date().toISOString()
-      },
-      created_at: new Date().toISOString()
-    };
-
-    this.orders.unshift(newOrder);
-    syncOrderToFirestore(newOrder, user.firebase_uid);
-
-    // Save transaction
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: 'account_logs_purchase',
-      amount: totalPrice,
-      currency: 'NGN',
-      balance_before: balanceBefore,
-      balance_after: balanceAfter,
-      reference: orderRef,
-      payment_reference: orderRef,
-      status: 'successful',
-      description: `Account Purchase: ${product.title} (${qty} item${qty > 1 ? 's' : ''})`,
-      payment_method: 'wallet',
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    // Notification
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: 'Account Purchase Ready! 🔐',
-      message: `Your account credentials for "${product.title}" are ready. View them securely on your Orders page.`,
-      type: 'order',
-      link_route: 'orders',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    this.save();
-    return { success: true, order: newOrder };
   }
 
   /**
-   * Admin Cartlogs Connection Diagnostic
+   * Load the signed-in customer's durable Accounts & Logs history from MySQL.
+   * The server scopes the query to the authenticated session, not a client user ID.
+   */
+  public async fetchUserLogsPollOrders(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/logspoll.php?action=my_orders', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.data)) {
+        return { success: false, error: result.error || 'Unable to load Accounts & Logs order history.' };
+      }
+      const remoteOrders = result.data.map((row: any): Order => {
+        const rawStatus = String(row.status || 'unknown').toLowerCase();
+        const status: Order['status'] = rawStatus === 'completed' ? 'completed'
+          : rawStatus === 'refunded' ? 'refunded'
+          : rawStatus === 'failed' ? 'cancelled'
+          : rawStatus === 'cancelled' ? 'cancelled'
+          : 'processing';
+        return {
+          id: Number(row.id || 0),
+          order_reference: String(row.order_reference || ''),
+          user_id: Number(this.currentUser?.id || 0),
+          product_name: String(row.product_name || 'Account / Log'),
+          category: 'accounts_logs',
+          amount: Number(row.amount || 0),
+          status,
+          payment_status: row.payment_status === 'refunded' ? 'refunded' : 'paid',
+          customer_details: row.customer_details || {},
+          created_at: row.created_at || new Date().toISOString(),
+          updated_at: row.updated_at
+        };
+      }).filter((order: Order) => Boolean(order.order_reference));
+      const remoteByReference = new Map(remoteOrders.map(order => [order.order_reference, order]));
+      this.orders = newestFirst([
+        ...this.orders.filter(order => !remoteByReference.has(order.order_reference)),
+        ...remoteOrders
+      ]);
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load Accounts & Logs order history.' };
+    }
+  }
+
+  /**
+   * Fetch the latest LogsPoll fulfillment and delivered credentials when a customer
+   * opens an Accounts & Logs order. The PHP endpoint scopes the request to the session.
+   */
+  public async fetchLogsPollOrderDetails(orderReference: string): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      const params = new URLSearchParams({ action: 'status', order_reference: orderReference });
+      const response = await fetch(`/api/logspoll.php?${params.toString()}`, {method:'GET',credentials:'same-origin',headers:{'Content-Type':'application/json'}});
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.data) return {success:false,error:result.error || 'Unable to fetch account delivery details.'};
+      return {success:true,data:result.data};
+    } catch {
+      return {success:false,error:'Unable to fetch account delivery details.'};
+    }
+  }
+
+  /**
+   * Admin LogsPoll Connection Diagnostic
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
     try {
-      const res = await fetch('/api/admin/cartlogs/test', {
-        method: 'POST',
+      const res = await fetch('/api/logspoll.php?action=test', {
+        method: 'GET',
         headers: { 'Content-Type': 'application/json' }
       });
       const data = await res.json();
       if (data.success && data.data) {
         return { success: true, data: data.data };
       }
-      return { success: false, data: data.data, error: data.error || 'Cartlogs API connection test failed.' };
+      return { success: false, data: data.data, error: data.error || 'LogsPoll connection test failed.' };
     } catch (e: any) {
-      return { success: false, error: e.message || 'Cartlogs API connection test failed.' };
+      return { success: false, error: e.message || 'LogsPoll connection test failed.' };
     }
   }
 
   /**
-   * Admin Cartlogs Categories Fetch
+   * Admin LogsPoll Categories Fetch
    */
   public async fetchAdminCartlogsCategories(): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
     try {
-      const res = await fetch('/api/admin/cartlogs/categories');
+      const res = await fetch('/api/logspoll/categories');
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
         return { success: true, categories: data.data };
       }
-      return { success: false, error: data.error || 'Failed to fetch Cartlogs categories.' };
+      return { success: false, error: data.error || 'Failed to fetch LogsPoll categories.' };
     } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to fetch Cartlogs categories.' };
+      return { success: false, error: e.message || 'Failed to fetch LogsPoll categories.' };
     }
   }
 
   /**
-   * Admin Cartlogs Products Fetch
+   * Admin LogsPoll Products Fetch
    */
-  public async fetchAdminCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
+  public async fetchAdminCartlogsProducts(category?: string, page = 1): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
-      let url = '/api/admin/cartlogs/products';
-      if (category && category !== 'all') {
-        url += `?category=${encodeURIComponent(category)}`;
-      }
-      const res = await fetch(url);
+      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
+      if (category && category !== 'all') params.set('category', category);
+      const res = await fetch(`/api/logspoll/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        return { success: true, products: data.data };
+        return { success: true, products: data.data, pagination: data.pagination };
       }
-      return { success: false, error: data.error || 'Failed to fetch Cartlogs products.' };
+      return { success: false, error: data.error || 'Failed to fetch LogsPoll products.' };
     } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to fetch Cartlogs products.' };
+      return { success: false, error: e.message || 'Failed to fetch LogsPoll products.' };
     }
   }
 
   /**
-   * Admin Inspect Cartlogs OTP Capabilities
+   * Admin-only LogsPoll order ledger. Supplier costs and reconciliation states
+   * are never returned by the customer order-status endpoint.
+   */
+  public async fetchAdminLogsPollOrders(): Promise<{
+    success: boolean;
+    orders?: Array<{ order_reference: string; status: string; supplier_cost: number | null; profit: number | null }>;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch('/api/logspoll.php?action=admin_orders', { method: 'GET' });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        return {
+          success: true,
+          orders: data.data.map((row: any) => ({
+            order_reference: String(row.order_reference || ''),
+            status: String(row.status || 'unknown'),
+            supplier_cost: row.supplier_cost == null ? null : Number(row.supplier_cost),
+            profit: row.profit == null ? null : Number(row.profit)
+          }))
+        };
+      }
+      return { success: false, error: data.error || 'Failed to load the Accounts & Logs admin ledger.' };
+    } catch (e: any) {
+      return { success: false, error: e.message || 'Failed to load the Accounts & Logs admin ledger.' };
+    }
+  }
+
+  /**
+   * Load the authoritative MySQL transaction history for the admin dashboard.
+   * LogsPoll debits are marked successful only after supplier fulfillment completes.
+   */
+  public async fetchAdminServerTransactions(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=transactions', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.transactions)) {
+        return { success: false, error: result.error || 'Unable to load server transactions.' };
+      }
+      const remote = result.transactions.map((row: any): Transaction => ({
+        id: Number(row.id || 0),
+        user_id: Number(row.user_id || 0),
+        user_name: String(row.user_name || ''),
+        user_email: String(row.user_email || ''),
+        type: row.type,
+        amount: Number(row.amount || 0),
+        currency: row.currency || 'NGN',
+        balance_before: Number(row.balance_before || 0),
+        balance_after: Number(row.balance_after || 0),
+        reference: String(row.reference || ''),
+        description: String(row.description || ''),
+        status: row.status,
+        created_at: row.created_at || new Date().toISOString()
+      })).filter((tx: Transaction) => Boolean(tx.reference));
+      const remoteRefs = new Set(remote.map(tx => tx.reference));
+      this.transactions = newestFirst([
+        ...this.transactions.filter(tx => !remoteRefs.has(tx.reference)),
+        ...remote
+      ]);
+      this.adminTodaySales = typeof result.today_sales === 'number' ? Number(result.today_sales) : this.adminTodaySales;
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load server transactions.' };
+    }
+  }
+
+  /**
+   * Admin Inspect LogsPoll OTP Capabilities
    */
   public async inspectCartlogsOtpCapabilities(): Promise<{ supported: boolean; categories: string[]; message: string }> {
-    try {
-      const res = await fetch('/api/admin/cartlogs/capabilities');
-      const data = await res.json();
-      return {
-        supported: Boolean(data.supported),
-        categories: data.categories || [],
-        message: data.message || 'Cartlogs OTP inspection complete.'
-      };
-    } catch {
-      return {
-        supported: false,
-        categories: [],
-        message: 'Cartlogs does not expose international phone/OTP verification numbers in its documented categories.'
-      };
-    }
+    return {
+      supported: false,
+      categories: [],
+      message: 'LogsPoll documentation does not list OTP or international phone-number capabilities.'
+    };
   }
 
   // ==========================================
@@ -3059,93 +3167,101 @@ class Store {
   }
 
 
-  // Deposits
-  public createDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string) {
+  // Deposits: MySQL is authoritative for manual funding requests.
+  public async fetchWalletDeposits(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=deposits', { credentials: 'same-origin' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.deposits)) {
+        return { success: false, error: result.error || 'Unable to load deposit requests.' };
+      }
+      const remote = result.deposits.map((row: any): Deposit => ({
+        id: Number(row.id || 0),
+        deposit_reference: String(row.deposit_reference || ''),
+        user_id: Number(row.user_id || 0),
+        user_name: row.user_name || '',
+        user_email: row.user_email || '',
+        amount: Number(row.amount || 0),
+        payment_method: String(row.payment_method || ''),
+        payment_reference: row.payment_reference || '',
+        proof_image: row.proof_image || undefined,
+        status: row.status,
+        admin_note: row.admin_note || undefined,
+        reviewed_by: row.reviewed_by == null ? undefined : Number(row.reviewed_by),
+        created_at: row.created_at || new Date().toISOString(),
+        reviewed_at: row.reviewed_at || undefined
+      }));
+      const ids = new Set(remote.map(d => d.id));
+      this.deposits = [...this.deposits.filter(d => !ids.has(d.id)), ...remote]
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load deposit requests.' };
+    }
+  }
+
+  public async fetchUserServerTransactions(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=transactions', { credentials: 'same-origin' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.transactions)) {
+        return { success: false, error: result.error || 'Unable to load wallet transactions.' };
+      }
+      const remote = result.transactions.map((row: any): Transaction => ({
+        id: Number(row.id || 0), user_id: Number(row.user_id || 0),
+        user_name: row.user_name || '', user_email: row.user_email || '',
+        type: row.type, amount: Number(row.amount || 0), currency: row.currency || 'NGN',
+        balance_before: Number(row.balance_before || 0), balance_after: Number(row.balance_after || 0),
+        reference: String(row.reference || ''), description: String(row.description || ''),
+        status: row.status, created_at: row.created_at || new Date().toISOString()
+      })).filter((tx: Transaction) => Boolean(tx.reference));
+      const refs = new Set(remote.map(tx => tx.reference));
+      this.transactions = newestFirst([...this.transactions.filter(tx => !refs.has(tx.reference)), ...remote]);
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load wallet transactions.' };
+    }
+  }
+
+  public async createDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string) {
     return this.submitDeposit(userId, amount, paymentMethod, reference, proofImage);
   }
 
-  public submitDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string): { success: boolean; error?: string; deposit?: Deposit } {
-    const user = this.users.find(u => u.id === userId);
-    if (!user) {
-      return { success: false, error: 'User not found.' };
-    }
-
-    if (!amount || isNaN(amount) || amount < 1000) {
+  public async submitDeposit(
+    _userId: number,
+    amount: number,
+    paymentMethod: string,
+    reference?: string,
+    proofImage?: string
+  ): Promise<{ success: boolean; error?: string; deposit?: Deposit }> {
+    if (!amount || !Number.isFinite(amount) || amount < 1000) {
       return { success: false, error: 'Minimum funding amount is ₦1,000.' };
     }
-
-    const depositRef = `SP-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const newDeposit: Deposit = {
-      id: this.deposits.length > 0 ? Math.max(...this.deposits.map(d => d.id)) + 1 : 1,
-      deposit_reference: depositRef,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      amount,
-      payment_method: paymentMethod,
-      payment_reference: reference || `TX-${Date.now()}`,
-      proof_image: proofImage && !proofImage.startsWith('data:') ? proofImage : (proofImage ? 'receipt_uploaded' : undefined),
-      status: 'pending',
-      created_at: new Date().toISOString()
-    };
-
-    if (proofImage) {
-      idbSet(`dep_proof_${newDeposit.id}`, proofImage);
-    }
-
-    this.deposits.unshift(newDeposit);
-    syncDepositToFirestore(newDeposit, user.firebase_uid);
-
-    // Record authoritative pending transaction
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: 'deposit',
-      amount,
-      currency: 'NGN',
-      balance_before: user.balance,
-      balance_after: user.balance,
-      reference: depositRef,
-      payment_reference: reference || `TX-${Date.now()}`,
-      status: 'pending',
-      description: `Wallet deposit via ${paymentMethod} (Pending verification)`,
-      payment_method: paymentMethod,
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: 'Deposit Submitted',
-      message: `Deposit request for ₦${amount.toLocaleString()} (Ref: ${depositRef}) has been submitted for admin verification.`,
-      type: 'deposit',
-      reference_id: newDeposit.id,
-      link_route: 'wallet',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    const adminUser = this.users.find(u => u.role === 'admin');
-    if (adminUser) {
-      this.notifications.unshift({
-        id: Date.now() + 2,
-        user_id: adminUser.id,
-        title: 'New Deposit Awaiting Review',
-        message: `Customer ${user.full_name} (${user.email}) submitted a deposit of ₦${amount.toLocaleString()} for review.`,
-        type: 'deposit',
-        reference_id: newDeposit.id,
-        read_status: false,
-        created_at: new Date().toISOString()
+    if (!proofImage) return { success: false, error: 'A payment receipt is required.' };
+    try {
+      const response = await fetch('/api/wallet.php?action=submit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          payment_method: paymentMethod,
+          payment_reference: reference || '',
+          proof_image: proofImage
+        })
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.deposit) {
+        return { success: false, error: result.error || 'Deposit request could not be submitted.' };
+      }
+      await this.fetchWalletDeposits();
+      await this.fetchUserServerTransactions();
+      return { success: true, deposit: result.deposit as Deposit };
+    } catch {
+      return { success: false, error: 'Deposit request could not be submitted. Please try again.' };
     }
-
-    this.save();
-    return { success: true, deposit: newDeposit };
   }
 
   /**
@@ -3816,127 +3932,43 @@ class Store {
     return { success: true };
   }
 
-  public approveDeposit(depositId: number, adminId: number = 1, note?: string): { success: boolean; error?: string } {
-    const depositIndex = this.deposits.findIndex(d => d.id === depositId);
-    if (depositIndex === -1) {
-      return { success: false, error: 'Deposit not found.' };
-    }
-
-    const deposit = this.deposits[depositIndex];
-    if (deposit.status !== 'pending') {
-      return { success: false, error: 'Deposit is already processed.' };
-    }
-
-    if (deposit.amount < 1000) {
-      return { success: false, error: 'Deposit amount is below the minimum required ₦1,000.' };
-    }
-
-    deposit.status = 'approved';
-    deposit.admin_note = note;
-    deposit.reviewed_by = adminId;
-    deposit.reviewed_at = new Date().toISOString();
-    this.deposits[depositIndex] = deposit;
-
-    // Credit user balance
-    const userIndex = this.users.findIndex(u => u.id === deposit.user_id);
-    if (userIndex !== -1) {
-      const user = this.users[userIndex];
-      const balanceBefore = user.balance;
-      const balanceAfter = Number((balanceBefore + deposit.amount).toFixed(2));
-      user.balance = balanceAfter;
-      this.users[userIndex] = user;
-
-      if (this.currentUser && this.currentUser.id === user.id) {
-        this.currentUser = user;
-      }
-
-      // Update existing pending transaction or create a new one
-      let tx = this.transactions.find(t => t.reference === deposit.deposit_reference);
-      if (tx) {
-        tx.status = 'successful';
-        tx.balance_before = balanceBefore;
-        tx.balance_after = balanceAfter;
-        tx.description = `Wallet deposit approved (${deposit.payment_method})`;
-        tx.updated_at = new Date().toISOString();
-      } else {
-        tx = {
-          id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-          user_id: user.id,
-          user_name: user.full_name,
-          user_email: user.email,
-          type: 'deposit',
-          amount: deposit.amount,
-          currency: 'NGN',
-          balance_before: balanceBefore,
-          balance_after: balanceAfter,
-          reference: deposit.deposit_reference,
-          payment_reference: deposit.payment_reference || deposit.deposit_reference,
-          status: 'successful',
-          description: `Wallet deposit approved (${deposit.payment_method})`,
-          payment_method: deposit.payment_method,
-          created_at: new Date().toISOString()
-        };
-        this.transactions.unshift(tx);
-      }
-      syncTransactionToFirestore(tx, user.firebase_uid);
-
-      this.notifications.unshift({
-        id: Date.now(),
-        user_id: user.id,
-        title: 'Deposit Approved',
-        message: `Your deposit of ₦${deposit.amount.toLocaleString()} has been verified and credited to your wallet!`,
-        type: 'deposit',
-        link_route: 'wallet',
-        read_status: false,
-        created_at: new Date().toISOString()
+  public async approveDeposit(depositId: number, _adminId: number = 1, note?: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=approve', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deposit_id: depositId, note: note || '' })
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        return { success: false, error: result.error || 'Failed to approve deposit.' };
+      }
+      await this.fetchWalletDeposits();
+      await this.fetchAdminServerTransactions();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Failed to approve deposit. Please try again.' };
     }
-
-    this.save();
-    syncDepositToFirestore(deposit);
-    return { success: true };
   }
 
-  public rejectDeposit(depositId: number, reason?: string, adminId: number = 1): { success: boolean; error?: string } {
-    const depositIndex = this.deposits.findIndex(d => d.id === depositId);
-    if (depositIndex === -1) {
-      return { success: false, error: 'Deposit not found.' };
+  public async rejectDeposit(depositId: number, reason?: string, _adminId: number = 1): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=reject', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deposit_id: depositId, note: reason || '' })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        return { success: false, error: result.error || 'Failed to reject deposit.' };
+      }
+      await this.fetchWalletDeposits();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Failed to reject deposit. Please try again.' };
     }
-
-    const deposit = this.deposits[depositIndex];
-    if (deposit.status !== 'pending') {
-      return { success: false, error: 'Deposit has already been processed.' };
-    }
-
-    deposit.status = 'rejected';
-    deposit.admin_note = reason || 'Payment receipt could not be verified.';
-    deposit.reviewed_by = adminId;
-    deposit.reviewed_at = new Date().toISOString();
-    this.deposits[depositIndex] = deposit;
-
-    const user = this.users.find(u => u.id === deposit.user_id);
-    let tx = this.transactions.find(t => t.reference === deposit.deposit_reference);
-    if (tx) {
-      tx.status = 'rejected';
-      tx.description = `Wallet deposit declined (${deposit.admin_note})`;
-      tx.updated_at = new Date().toISOString();
-      syncTransactionToFirestore(tx, user?.firebase_uid);
-    }
-
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: deposit.user_id,
-      title: 'Deposit Declined',
-      message: `Your deposit of ₦${deposit.amount.toLocaleString()} was declined. Reason: ${deposit.admin_note}`,
-      type: 'deposit',
-      link_route: 'wallet',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    this.save();
-    syncDepositToFirestore(deposit);
-    return { success: true };
   }
 
   public updateOrderStatus(orderId: number, status: any): { success: boolean } {
@@ -3964,13 +3996,55 @@ class Store {
     return { success: true };
   }
 
-  public updateSettings(newSettings: Partial<SystemSettings>): { success: boolean } {
-    this.settings = {
-      ...this.settings,
-      ...newSettings
-    };
-    this.save();
-    return { success: true };
+  public async fetchSiteSettings(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/site-settings.php', { credentials: 'same-origin' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.settings) {
+        return { success: false, error: result.error || 'Unable to load site settings.' };
+      }
+      const remote = result.settings;
+      const enabled = remote.announcement_enabled === undefined
+        ? this.settings.announcement_enabled ?? this.settings.announcementEnabled ?? true
+        : !['0', 'false', 'off'].includes(String(remote.announcement_enabled).toLowerCase());
+      this.settings = {
+        ...this.settings,
+        ...remote,
+        announcement_headline: remote.announcement_headline ?? this.settings.announcement_headline,
+        announcementHeadline: remote.announcement_headline ?? this.settings.announcementHeadline,
+        announcement_enabled: enabled,
+        announcementEnabled: enabled
+      };
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load site settings.' };
+    }
+  }
+
+  public async updateSettings(newSettings: Partial<SystemSettings>): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/site-settings.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newSettings)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        return { success: false, error: result.error || 'System settings could not be saved.' };
+      }
+      this.settings = {
+        ...this.settings,
+        ...newSettings,
+        ...(newSettings.announcement_headline !== undefined ? { announcementHeadline: newSettings.announcement_headline } : {}),
+        ...(newSettings.announcement_enabled !== undefined ? { announcementEnabled: newSettings.announcement_enabled } : {})
+      };
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'System settings could not be saved. Please try again.' };
+    }
   }
 
   // ==========================================================

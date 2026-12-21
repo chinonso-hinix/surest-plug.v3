@@ -73,3 +73,12 @@ export function logoutPHP() {
     method: 'POST'
   });
 }
+
+
+/** Verify a Firebase Google sign-in and establish the matching MySQL/PHP session. */
+export function syncFirebaseWithPHP(idToken: string) {
+  return request('/api/auth/firebase', {
+    method: 'POST',
+    body: JSON.stringify({ id_token: idToken })
+  });
+}

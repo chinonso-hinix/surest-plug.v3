@@ -127,6 +127,9 @@ async function callCartlogsApi(
   customHeaders: Record<string, string> = {},
   isAdminQuery = false
 ): Promise<CartlogsApiResponse> {
+  // Retired supplier: keep legacy imports fail-closed and never call CartLogs.
+  return { success: false, error: 'The CartLogs supplier has been retired. Accounts & Logs now use LogsPoll.' };
+
   const apiKey = process.env.CARTLOGS_API_KEY;
 
   if (!apiKey || !apiKey.trim()) {

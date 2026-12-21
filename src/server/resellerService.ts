@@ -26,11 +26,7 @@ import {
   createFollowSPanelOrder, 
   getFollowSPanelOrderStatus 
 } from './smmService.ts';
-import { 
-  getCartlogsProducts, 
-  createCartlogsOrder, 
-  getCartlogsOrderStatus 
-} from './cartlogsService.ts';
+import { getLogsPollProducts } from './logspollService.ts';
 import { 
   getServices as getIntlServices, 
   purchaseNumber as purchaseIntlNumber, 
@@ -541,7 +537,7 @@ export function logResellerApiCall(log: {
   return entry;
 }
 
-let catalogCache: { timestamp: number; items: ResellerProductItem[] } | null = null;
+let catalogCache: { timestamp: number; items: ResellerProductItem[]; accountsPagination?: { page: number; pages: number | null; total: number | null } } | null = null;
 const CATALOG_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
 /**
@@ -549,10 +545,13 @@ const CATALOG_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
  */
 export async function getResellerProductsCatalog(
   category?: string,
-  search?: string
-): Promise<{ success: boolean; products: ResellerProductItem[]; count: number }> {
+  search?: string,
+  page = 1
+): Promise<{ success: boolean; products: ResellerProductItem[]; count: number; error?: string; warnings?: string[]; pagination?: { page: number; pages: number | null; total: number | null }; accounts_pagination?: { page: number; pages: number | null; total: number | null } }> {
+  const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+  const isAccountsCategory = category === 'accounts' || category === 'logs';
   // Use cached full catalog if available and within TTL
-  if (catalogCache && (Date.now() - catalogCache.timestamp < CATALOG_CACHE_TTL_MS)) {
+  if (!category && safePage === 1 && !search?.trim() && catalogCache && (Date.now() - catalogCache.timestamp < CATALOG_CACHE_TTL_MS)) {
     let filtered = catalogCache.items;
     if (category) {
       filtered = filtered.filter(i => i.category === category);
@@ -568,7 +567,8 @@ export async function getResellerProductsCatalog(
     return {
       success: true,
       products: filtered,
-      count: filtered.length
+      count: filtered.length,
+      ...(catalogCache.accountsPagination ? { accounts_pagination: catalogCache.accountsPagination } : {})
     };
   }
 
@@ -577,20 +577,37 @@ export async function getResellerProductsCatalog(
   const disabledProducts = new Set((pricingConfig.disabled_product_ids || []).map(String));
 
   // Concurrently fetch SMM, Accounts, and Virtual Numbers
-  const [smmSettled, cartlogsSettled, numbersSettled] = await Promise.allSettled([
+  const [smmSettled, accountsSettled, numbersSettled] = await Promise.allSettled([
     // 1. SMM Boosting Services
     (enabledCats.smm && (!category || category === 'smm' || category === 'boosting'))
       ? getFollowSPanelServices()
       : Promise.resolve(null),
-    // 2. Social Accounts / Cartlogs
+    // 2. Accounts & Logs / LogsPoll
     (enabledCats.accounts && (!category || category === 'accounts' || category === 'logs'))
-      ? getCartlogsProducts()
+      ? getLogsPollProducts(undefined, false, safePage, search || '')
       : Promise.resolve(null),
     // 3. International Virtual Numbers
     (enabledCats.numbers && (!category || category === 'numbers' || category === 'sms'))
       ? getIntlServices()
       : Promise.resolve(null)
   ]);
+
+  const accountsRequested = enabledCats.accounts && (!category || category === 'accounts' || category === 'logs');
+  const accountsUnavailable = accountsRequested && !(
+    accountsSettled.status === 'fulfilled' &&
+    accountsSettled.value?.success &&
+    Array.isArray(accountsSettled.value.data)
+  );
+
+  // An Accounts-only request must not disguise a supplier outage as an empty catalogue.
+  if (isAccountsCategory && accountsUnavailable) {
+    return {
+      success: false,
+      products: [],
+      count: 0,
+      error: 'Accounts & Logs catalogue is temporarily unavailable.'
+    };
+  }
 
   // Process SMM
   if (smmSettled.status === 'fulfilled' && smmSettled.value && smmSettled.value.success && Array.isArray(smmSettled.value.data)) {
@@ -628,8 +645,8 @@ export async function getResellerProductsCatalog(
   }
 
   // Process Accounts
-  if (cartlogsSettled.status === 'fulfilled' && cartlogsSettled.value && cartlogsSettled.value.success && Array.isArray(cartlogsSettled.value.data)) {
-    for (const p of cartlogsSettled.value.data) {
+  if (accountsSettled.status === 'fulfilled' && accountsSettled.value && accountsSettled.value.success && Array.isArray(accountsSettled.value.data)) {
+    for (const p of accountsSettled.value.data) {
       if (disabledProducts.has(String(p.id)) || disabledProducts.has(`acc_${p.id}`) || disabledProducts.has(`accounts_${p.id}`)) {
         continue;
       }
@@ -640,7 +657,7 @@ export async function getResellerProductsCatalog(
         id: `acc_${p.id}`,
         name: p.title,
         category: 'accounts',
-        category_label: 'Aged Social Accounts',
+        category_label: 'Accounts & Logs',
         description: `${p.category} | Stock: ${p.stock}`,
         price: resellerPrice,
         original_price: p.price,
@@ -693,11 +710,17 @@ export async function getResellerProductsCatalog(
     }
   }
 
-  // Cache catalog when unfiltered
-  if (!category && items.length > 0) {
+  // Cache the full catalog only when the Accounts & Logs supplier was also loaded.
+  // Otherwise a temporary LogsPoll outage could cache a catalogue that silently omits accounts.
+  const accountsCatalogLoaded = !enabledCats.accounts ||
+    (accountsSettled.status === 'fulfilled' && !!accountsSettled.value?.success && Array.isArray(accountsSettled.value.data));
+  if (!category && items.length > 0 && accountsCatalogLoaded) {
     catalogCache = {
       timestamp: Date.now(),
-      items: [...items]
+      items: [...items],
+      ...(accountsSettled.status === 'fulfilled' && accountsSettled.value?.success && accountsSettled.value.pagination
+        ? { accountsPagination: accountsSettled.value.pagination }
+        : {})
     };
   }
 
@@ -712,10 +735,17 @@ export async function getResellerProductsCatalog(
     );
   }
 
+  const supplierPagination = accountsSettled.status === 'fulfilled' && accountsSettled.value?.success
+    ? accountsSettled.value.pagination
+    : undefined;
+
   return {
     success: true,
     products: filtered,
-    count: filtered.length
+    count: filtered.length,
+    ...(accountsUnavailable ? { warnings: ['Accounts & Logs catalogue is temporarily unavailable.'] } : {}),
+    ...(supplierPagination ? { accounts_pagination: supplierPagination } : {}),
+    ...(isAccountsCategory && supplierPagination ? { pagination: supplierPagination } : {})
   };
 }
 
@@ -938,75 +968,14 @@ export async function processResellerOrder(
     status = 'processing';
   }
 
-  // ACCOUNTS / CARTLOGS ORDER
+  // ACCOUNTS & LOGS ORDER
   else if (category === 'accounts') {
-    const productId = payload.product_id;
-    const quantity = Number(payload.quantity) || 1;
-
-    if (!productId) {
-      return {
-        success: false,
-        statusCode: 400,
-        code: 'MISSING_PARAMETERS',
-        error: 'Accounts orders require product_id.'
-      };
-    }
-
-    const productsRes = await getCartlogsProducts();
-    let unitPrice = 3000;
-    if (productsRes.success && Array.isArray(productsRes.data)) {
-      const match = productsRes.data.find(p => String(p.id) === String(productId));
-      if (match) {
-        unitPrice = match.price;
-        productName = match.title;
-        if (!match.in_stock || match.stock < quantity) {
-          return {
-            success: false,
-            statusCode: 400,
-            code: 'OUT_OF_STOCK',
-            error: `Selected account is currently out of stock (Available: ${match.stock}).`
-          };
-        }
-      }
-    }
-
-    const discountMultiplier = 1 - (pricingConfig.accounts_discount_percent / 100);
-    orderAmount = Math.max(1, Math.round(unitPrice * quantity * discountMultiplier));
-    productName = productName || `Account Product #${productId}`;
-    provider = 'cartlogs';
-
-    if (reseller.balance < orderAmount) {
-      return {
-        success: false,
-        statusCode: 400,
-        code: 'INSUFFICIENT_BALANCE',
-        error: `Insufficient wallet balance. Required: ₦${orderAmount.toLocaleString()}, Available: ₦${reseller.balance.toLocaleString()}.`
-      };
-    }
-
-    const providerResult = await createCartlogsOrder(
-      productId,
-      quantity,
-      orderReference,
-      idempotencyKey || orderReference,
-      false
-    );
-
-    if (!providerResult.success) {
-      return {
-        success: false,
-        statusCode: 502,
-        code: 'PROVIDER_ERROR',
-        error: providerResult.error || 'Failed to procure accounts from upstream provider.'
-      };
-    }
-
-    providerOrderId = providerResult.data?.cartlogs_order_id;
-    deliveryDetails = {
-      credentials: providerResult.data?.credentials || {},
-      status: providerResult.data?.status || 'completed'
+    return {
+      success: false,
+      statusCode: 503,
+      code: 'ACCOUNTS_CHECKOUT_TEMPORARILY_DISABLED',
+      error: 'Accounts & Logs reseller orders are temporarily unavailable while secure wallet reservation, refund, and delivery records are being completed.'
     };
-    status = 'completed';
   }
 
   // INTERNATIONAL NUMBERS (SMS)

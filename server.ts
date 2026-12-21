@@ -23,14 +23,10 @@ import {
   getFollowSPanelConfigStatus
 } from './src/server/smmService.ts';
 import {
-  getCartlogsCategories,
-  getCartlogsProducts,
-  createCartlogsOrder,
-  getCartlogsOrderStatus,
-  testCartlogsConnection,
-  inspectCartlogsOtpCapabilities,
-  verifyCartlogsWebhookSignature
-} from './src/server/cartlogsService.ts';
+  getLogsPollCategories,
+  getLogsPollProducts,
+  createLogsPollOrder
+} from './src/server/logspollService.ts';
 import {
   initializePaystackTransaction,
   verifyPaystackTransaction,
@@ -289,165 +285,46 @@ app.post('/api/admin/followspanel/multi-status', async (req, res) => {
   }
 });
 
-// ==========================================
-// Cartlogs API Integration Routes
-// ==========================================
-
-// 1. Retrieve Available Categories (Filtered - Boosting excluded)
-app.get('/api/cartlogs/categories', async (req, res) => {
-  try {
-    const result = await getCartlogsCategories(false);
-    res.status(result.success ? 200 : 503).json(result);
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: 'Categories are temporarily unavailable. Please try again later.'
-    });
-  }
+// LogsPoll API Integration - Accounts & Logs ONLY.
+// Legacy Cartlogs paths remain compatibility aliases. SMM is untouched.
+app.get(['/api/cartlogs/categories', '/api/logspoll/categories'], async (_req, res) => {
+  const result = await getLogsPollCategories();
+  res.status(result.success ? 200 : 503).json(result);
 });
-
-// 2. Retrieve Available Products (Surest Plug pricing applied, boosting excluded)
-app.get('/api/cartlogs/products', async (req, res) => {
-  try {
-    const category = req.query.category as string | undefined;
-    const result = await getCartlogsProducts(category, false);
-    res.status(result.success ? 200 : 503).json(result);
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: 'Account products are temporarily unavailable. Please try again later.'
-    });
-  }
+app.get(['/api/cartlogs/products', '/api/logspoll/products'], async (req, res) => {
+  const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+  const pageValue = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+  const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const search = typeof req.query.q === 'string' ? req.query.q : '';
+  const result = await getLogsPollProducts(category, false, page, search);
+  res.status(result.success ? 200 : 503).json(result);
 });
-
-// 3. Create Cartlogs Order (Secure purchase execution)
-app.post('/api/cartlogs/order', async (req, res) => {
-  try {
-    const { productId, quantity, orderReference, idempotencyKey } = req.body || {};
-    if (!productId || !orderReference) {
-      return res.status(400).json({
-        success: false,
-        error: 'Product ID and Order Reference are required.'
-      });
-    }
-
-    const result = await createCartlogsOrder(
-      productId,
-      Number(quantity) || 1,
-      orderReference,
-      idempotencyKey,
-      false
-    );
-
-    // Customer safe sanitized response
-    if (result.success && result.data) {
-      return res.status(200).json({
-        success: true,
-        data: {
-          status: result.data.status,
-          credentials: result.data.credentials
-        }
-      });
-    }
-
-    res.status(result.code ? Number(result.code) : 400).json(result);
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: 'Order could not be processed at this time. Please try again.'
-    });
-  }
+app.post(['/api/cartlogs/order', '/api/logspoll/order'], async (_req, res) => {
+  const result = await createLogsPollOrder();
+  res.status(503).json(result);
 });
-
-// 4. Cartlogs Order Status Query
-app.get('/api/cartlogs/status', async (req, res) => {
-  try {
-    const orderId = req.query.orderId as string;
-    const result = await getCartlogsOrderStatus(orderId, false);
-    res.status(result.success ? 200 : 400).json(result);
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: 'Unable to query order status.'
-    });
-  }
+app.get(['/api/cartlogs/status', '/api/logspoll/status'], (_req, res) => {
+  res.status(503).json({ success: false, error: 'LogsPoll order status is unavailable until secure order records are enabled.' });
 });
-
-// 5. Cartlogs Webhook (Optional verification if CARTLOGS_WEBHOOK_SECRET is set)
-app.post('/api/cartlogs/webhook', (req, res) => {
-  try {
-    const signature = req.headers['x-cartlogs-signature'] as string | undefined;
-    const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-
-    if (process.env.CARTLOGS_WEBHOOK_SECRET) {
-      const isValid = verifyCartlogsWebhookSignature(rawBody, signature);
-      if (!isValid) {
-        return res.status(401).json({ success: false, error: 'Invalid webhook signature.' });
-      }
-    }
-
-    const payload = req.body || {};
-    const event = payload.event || payload.type;
-    const data = payload.data || payload;
-
-    console.log(`[Cartlogs Webhook] Event: ${event}, Order ID: ${data?.id || data?.order_id}`);
-
-    // Acknowledge webhook delivery
-    res.status(200).json({ received: true, event });
-  } catch (err) {
-    res.status(500).json({ success: false, error: 'Webhook processing error.' });
-  }
+// The Express runtime has no verified MySQL admin-session middleware.
+// Never expose the credential-checking supplier diagnostic through a public route.
+// The PHP compatibility endpoint performs the authoritative isAdmin() session check.
+app.get(['/api/admin/cartlogs/test', '/api/logspoll/test'], (_req, res) => {
+  res.status(403).json({ success: false, error: 'Administrator session verification is required for LogsPoll diagnostics.' });
 });
-
-// Admin Cartlogs Endpoints
-app.post('/api/admin/cartlogs/test', async (req, res) => {
-  try {
-    const result = await testCartlogsConnection();
-    res.status(result.success ? 200 : 400).json(result);
-  } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to execute Cartlogs connection test.'
-    });
-  }
+app.get('/api/admin/cartlogs/categories', async (_req, res) => {
+  const result = await getLogsPollCategories(true);
+  res.status(result.success ? 200 : 503).json(result);
 });
-
-app.get('/api/admin/cartlogs/categories', async (req, res) => {
-  try {
-    const result = await getCartlogsCategories(true);
-    res.status(result.success ? 200 : 503).json(result);
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch categories catalog from Cartlogs.'
-    });
-  }
-});
-
 app.get('/api/admin/cartlogs/products', async (req, res) => {
-  try {
-    const category = req.query.category as string | undefined;
-    const result = await getCartlogsProducts(category, true);
-    res.status(result.success ? 200 : 503).json(result);
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch products from Cartlogs.'
-    });
-  }
+  const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+  const pageValue = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+  const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const result = await getLogsPollProducts(category, true, page);
+  res.status(result.success ? 200 : 503).json(result);
 });
-
-app.get('/api/admin/cartlogs/capabilities', async (req, res) => {
-  try {
-    const result = await inspectCartlogsOtpCapabilities();
-    res.status(200).json(result);
-  } catch (err) {
-    res.status(500).json({
-      supported: false,
-      categories: [],
-      message: 'Failed to inspect capabilities.'
-    });
-  }
+app.get('/api/admin/cartlogs/capabilities', (_req, res) => {
+  res.json({ supported: false, categories: [], message: 'OTP capabilities are not provided by the LogsPoll catalog contract.' });
 });
 
 // ==========================================
@@ -921,7 +798,9 @@ app.get('/api/v1/balance', handleV1Auth, (req, res) => {
 app.get(['/api/v1/products', '/api/v1/services'], handleV1Auth, async (req, res) => {
   const reseller = (req as any).reseller;
   const { category, search } = req.query;
-  const result = await getResellerProductsCatalog(category as string, search as string);
+  const requestedPage = Number(req.query.page);
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const result = await getResellerProductsCatalog(category as string, search as string, page);
 
   const latency = Date.now() - ((req as any).apiStartTime || Date.now());
   logResellerApiCall({
@@ -929,22 +808,40 @@ app.get(['/api/v1/products', '/api/v1/services'], handleV1Auth, async (req, res)
     reseller_email: reseller.email,
     method: req.method,
     path: req.path,
-    status_code: 200,
+    status_code: result.success ? 200 : 503,
     latency_ms: latency,
-    ip: req.ip || '127.0.0.1'
+    ip: req.ip || '127.0.0.1',
+    ...(result.success ? {} : { error_message: result.error || 'Catalogue temporarily unavailable' })
   });
 
-  res.json(result);
+  res.status(result.success ? 200 : 503).json(result);
 });
 
 // 4. GET /api/v1/products/:id
 app.get('/api/v1/products/:id', handleV1Auth, async (req, res) => {
   const reseller = (req as any).reseller;
   const productId = req.params.id;
-  const catalog = await getResellerProductsCatalog();
-  const product = catalog.products.find(p => String(p.id) === String(productId));
+  const requestedPage = Number(req.query.page);
+  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const isAccountsProduct = productId.startsWith('acc_');
+  const catalog = await getResellerProductsCatalog(isAccountsProduct ? 'accounts' : undefined, undefined, page);
 
   const latency = Date.now() - ((req as any).apiStartTime || Date.now());
+  if (!catalog.success) {
+    logResellerApiCall({
+      reseller_id: reseller.user_id,
+      reseller_email: reseller.email,
+      method: req.method,
+      path: req.path,
+      status_code: 503,
+      latency_ms: latency,
+      ip: req.ip || '127.0.0.1',
+      error_message: catalog.error || 'Catalogue temporarily unavailable'
+    });
+    return res.status(503).json(catalog);
+  }
+
+  const product = catalog.products.find(p => String(p.id) === String(productId));
   if (!product) {
     logResellerApiCall({
       reseller_id: reseller.user_id,

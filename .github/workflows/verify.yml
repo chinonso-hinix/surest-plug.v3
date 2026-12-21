@@ -1,0 +1,67 @@
+name: Verify Surest Plug
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - fix/logspoll-accounts-logs
+jobs:
+  build-and-lint:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: surestplug_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql
+      - run: npm ci
+      - name: TypeScript type check
+        run: npm run lint
+      - name: Verify Accounts & Logs checkout wiring
+        run: |
+          grep -Fq 'const ACCOUNTS_LOGS_PURCHASES_ENABLED = true;' src/pages/SocialMediaLogsPage.tsx
+          grep -Fq "fetch('/api/logspoll.php?action=order'" src/lib/store.ts
+          grep -Fq 'ACCOUNTS_LOGS_MIGRATION_REQUIRED' api/logspoll.php
+      - name: Production build
+        run: npm run build
+      - name: PHP syntax checks
+        run: find api config includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: LogsPoll MySQL ledger integration tests
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_DATABASE: surestplug_test
+          MYSQL_USER: root
+          MYSQL_PASSWORD: root
+        run: php tests/logspoll-ledger.integration.php
+      - name: Package InfinityFree deployment ZIP
+        run: |
+          cp install.php database.sql dist/
+          test -f dist/index.html
+          test -f dist/install.php
+          test -f dist/database.sql
+          cd dist
+          zip -qr ../surest-plug-infinityfree-final.zip .
+      - name: Upload deployment ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: surest-plug-infinityfree-${{ github.sha }}
+          path: surest-plug-infinityfree-final.zip
+          if-no-files-found: error
+          retention-days: 14

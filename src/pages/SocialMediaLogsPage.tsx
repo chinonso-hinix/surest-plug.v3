@@ -1,19 +1,18 @@
 /**
  * Surest Plug - Social Media Logs & Accounts Marketplace
- * Powered securely by the Cartlogs API connector
+ * Powered securely by the LogsPoll API connector
  * 
  * Features:
  * - Dynamic category navigation
  * - Real live account inventory
- * - Surest Plug pricing applied
- * - Instant delivery of credentials upon purchase
+ * - Live LogsPoll NGN pricing
+ * - Supplier fulfillment and order-status tracking
  * - Safety guidance for newly acquired accounts
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, CartlogsProduct, CartlogsCategory, Order } from '../types';
 import { store } from '../lib/store';
-import { calculateSellingPrice } from '../lib/pricing';
 import { useBodyScrollLock } from '../lib/scrollLock';
 
 interface SocialMediaLogsPageProps {
@@ -22,93 +21,7 @@ interface SocialMediaLogsPageProps {
   onRequireAuth?: () => void;
 }
 
-// Fallback high-quality catalog for offline/preview when API key is pending
-const FALLBACK_LOGS_PRODUCTS: CartlogsProduct[] = [
-  {
-    id: 'sp-log-ig-1',
-    title: 'Instagram Aged Creator Account (2019) • 12.5k Followers',
-    category: 'Instagram',
-    description: 'High-trust 2019 aged Instagram account with 12,500 organic followers, clean status, and full original email access.',
-    supplier_price: 18000,
-    price: calculateSellingPrice(18000), // ₦23,000
-    stock: 4,
-    in_stock: true,
-    followers_count: '12,500',
-    following_count: '240',
-    account_age: '2019 (5+ Years)',
-    verification_status: 'verified',
-    features: ['12.5k Organic Followers', 'Aged 2019 (High Trust Score)', 'Original Gmail Included', 'Instant Login Access', 'Clean Security History']
-  },
-  {
-    id: 'sp-log-fb-1',
-    title: 'Facebook Aged Marketplace Account (2018) • 2FA Active',
-    category: 'Facebook',
-    description: 'Aged 2018 Facebook profile with active Marketplace access, 2-Factor Authentication enabled, and clean identity history.',
-    supplier_price: 12000,
-    price: calculateSellingPrice(12000), // ₦17,000
-    stock: 6,
-    in_stock: true,
-    followers_count: '850 Friends',
-    account_age: '2018 (6 Years)',
-    verification_status: 'verified',
-    features: ['Active FB Marketplace Enabled', 'Aged 2018 Account', '2FA Backup Codes Included', 'Full Email Access Included']
-  },
-  {
-    id: 'sp-log-tt-1',
-    title: 'TikTok Creator Rewards Monetized Account • 25k Followers',
-    category: 'TikTok',
-    description: 'Live-enabled and Creator Rewards beta eligible TikTok account with 25,000 organic tier-1 viewers and zero strikes.',
-    supplier_price: 35000,
-    price: calculateSellingPrice(35000), // ₦40,000
-    stock: 2,
-    in_stock: true,
-    followers_count: '25,400',
-    account_age: '2021',
-    verification_status: 'unverified',
-    features: ['Creator Rewards Eligible', 'Live Streaming Enabled', '25.4k Organic Followers', 'Zero Copyright Strikes']
-  },
-  {
-    id: 'sp-log-tw-1',
-    title: 'Twitter / X Aged Business Profile (2017) • 5k Followers',
-    category: 'Twitter (X)',
-    description: 'Established 2017 Twitter/X profile with 5,000 real tech/crypto followers and clean algorithmic standing.',
-    supplier_price: 15000,
-    price: calculateSellingPrice(15000), // ₦20,000
-    stock: 5,
-    in_stock: true,
-    followers_count: '5,100',
-    account_age: '2017 (7 Years)',
-    verification_status: 'verified',
-    features: ['2017 Aged Account', '5.1k Active Followers', 'API & Developer Enabled', 'Clean Spam Score']
-  },
-  {
-    id: 'sp-log-tg-1',
-    title: 'Telegram Aged Account with Crypto / Trading Channel Admin',
-    category: 'Telegram',
-    description: 'Aged Telegram session + phone ownership with 3,200 member organic crypto discussion channel included.',
-    supplier_price: 20000,
-    price: calculateSellingPrice(20000), // ₦25,000
-    stock: 3,
-    in_stock: true,
-    followers_count: '3,200 Channel Members',
-    account_age: '2020',
-    verification_status: 'unverified',
-    features: ['Aged 2020 Telegram Account', '3.2k Member Channel Admin', 'Session + TData Files', 'Clean Standing']
-  },
-  {
-    id: 'sp-log-gm-1',
-    title: 'Google / Gmail Aged PVA Master Bundle (Pack of 5)',
-    category: 'Google / Gmail',
-    description: 'Pack of 5 high-reputation aged Google accounts (2019-2021) with YouTube channels created and recovery emails set.',
-    supplier_price: 8000,
-    price: calculateSellingPrice(8000), // ₦16,000
-    stock: 12,
-    in_stock: true,
-    account_age: '2019-2021',
-    verification_status: 'verified',
-    features: ['5 Individual Aged Accounts', 'Phone Verified (PVA)', 'YouTube Channel Activated', 'POP3 / IMAP Enabled']
-  }
-];
+const ACCOUNTS_LOGS_PURCHASES_ENABLED = true;
 
 export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   currentUser,
@@ -126,67 +39,57 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   const [detailsModalProduct, setDetailsModalProduct] = useState<CartlogsProduct | null>(null);
   const [purchasing, setPurchasing] = useState<boolean>(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [purchaseRequestId, setPurchaseRequestId] = useState<string | null>(null);
   const [purchaseSuccessOrder, setPurchaseSuccessOrder] = useState<Order | null>(null);
 
   // Lock body scroll when any modal is open on mobile/tablet
   useBodyScrollLock(Boolean(selectedProduct || detailsModalProduct || purchaseSuccessOrder));
 
-  // Load Categories & Products from Cartlogs
+  const [catalogPage, setCatalogPage] = useState<number>(1);
+  const [catalogSearch, setCatalogSearch] = useState<string>('');
+  const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null } | null>(null);
+
+  // Categories are loaded once; product requests retrieve only the selected supplier page.
   useEffect(() => {
-    let isMounted = true;
-
-    async function loadData() {
-      setLoading(true);
-      try {
-        const [catRes, prodRes] = await Promise.all([
-          store.fetchCartlogsCategories(),
-          store.fetchCartlogsProducts()
-        ]);
-
-        if (!isMounted) return;
-
-        if (catRes.success && catRes.categories && catRes.categories.length > 0) {
-          setCategories(catRes.categories);
-        } else {
-          // Dynamic category extraction from fallback list
-          const uniqueCats = Array.from(new Set(FALLBACK_LOGS_PRODUCTS.map(p => p.category)));
-          setCategories(uniqueCats.map((name, idx) => ({ id: idx + 1, name, slug: name.toLowerCase() })));
-        }
-
-        if (prodRes.success && prodRes.products && prodRes.products.length > 0) {
-          setProducts(prodRes.products);
-        } else {
-          setProducts(FALLBACK_LOGS_PRODUCTS);
-        }
-      } catch {
-        if (isMounted) {
-          setProducts(FALLBACK_LOGS_PRODUCTS);
-          const uniqueCats = Array.from(new Set(FALLBACK_LOGS_PRODUCTS.map(p => p.category)));
-          setCategories(uniqueCats.map((name, idx) => ({ id: idx + 1, name, slug: name.toLowerCase() })));
-        }
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-
-    loadData();
-
-    return () => {
-      isMounted = false;
-    };
+    let active = true;
+    store.fetchCartlogsCategories().then(result => {
+      if (active) setCategories(result.success && result.categories ? result.categories : []);
+    }).catch(() => { if (active) setCategories([]); });
+    return () => { active = false; };
   }, []);
 
-  // Filter products by category and search
-  const filteredProducts = useMemo(() => {
-    return products.filter(prod => {
-      const matchesCat = selectedCategory === 'all' || prod.category.toLowerCase() === selectedCategory.toLowerCase();
-      const matchesQuery = 
-        prod.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        prod.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        prod.category.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCat && matchesQuery;
-    });
-  }, [products, selectedCategory, searchQuery]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCatalogPage(1);
+      setCatalogSearch(searchQuery.trim());
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPage() {
+      setLoading(true);
+      try {
+        const result = await store.fetchCartlogsProducts(selectedCategory, catalogPage, catalogSearch);
+        if (!active) return;
+        setProducts(result.success && result.products ? result.products : []);
+        setCatalogPagination(result.success ? (result.pagination || null) : null);
+      } catch {
+        if (active) {
+          setProducts([]);
+          setCatalogPagination(null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadPage();
+    return () => { active = false; };
+  }, [selectedCategory, catalogPage, catalogSearch]);
+
+  // LogsPoll performs catalogue search server-side; render the returned page as-is.
+  const filteredProducts = products;
 
   // Handle Quick Buy
   const handleInitiateBuy = (product: CartlogsProduct) => {
@@ -198,22 +101,27 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       }
       return;
     }
+    const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setPurchaseRequestId(`sp-al-${requestId}`);
     setPurchaseError(null);
     setSelectedProduct(product);
   };
 
   // Handle Confirm Purchase
   const handleConfirmPurchase = async () => {
-    if (!selectedProduct || !currentUser) return;
+    if (!selectedProduct || !currentUser || !purchaseRequestId) return;
     
     setPurchasing(true);
     setPurchaseError(null);
 
     try {
-      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1);
+      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1, catalogPage, purchaseRequestId, selectedCategory, catalogSearch);
       if (res.success && res.order) {
         setPurchaseSuccessOrder(res.order);
         setSelectedProduct(null);
+        setPurchaseRequestId(null);
       } else {
         setPurchaseError(res.error || 'Failed to complete order. Please try again.');
       }
@@ -232,14 +140,13 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         <div className="relative z-10 max-w-3xl space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-bold tracking-wide uppercase">
             <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-            Verified Account Inventory
+            Live Supplier Inventory
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
             Social Media Account Logs & Profiles
           </h1>
           <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-            Acquire verified, high-trust, and aged social media accounts with instant credential delivery. 
-            All credentials are encrypted and accessible immediately after purchase.
+            Browse live account and logs inventory from our supplier. Delivery timing and credential format depend on the selected product; track each order from your dashboard.
           </p>
         </div>
 
@@ -253,21 +160,21 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         {/* Dynamic Category Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 scrollbar-none">
           <button
-            onClick={() => setSelectedCategory('all')}
+            onClick={() => { setSelectedCategory('all'); setCatalogPage(1); }}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
               selectedCategory === 'all'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
             }`}
           >
-            All Accounts ({products.length})
+            All Accounts ({catalogPagination?.total ?? products.length})
           </button>
           {categories.map(cat => (
             <button
               key={`cat-tab-${cat.id}`}
-              onClick={() => setSelectedCategory(cat.name)}
+              onClick={() => { setSelectedCategory(String(cat.id ?? cat.slug ?? cat.name)); setCatalogPage(1); }}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                selectedCategory.toLowerCase() === cat.name.toLowerCase()
+                selectedCategory.toLowerCase() === String(cat.id ?? cat.slug ?? cat.name).toLowerCase()
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -281,7 +188,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         <div className="relative w-full md:w-72 shrink-0">
           <input
             type="text"
-            placeholder="Search accounts, platforms..."
+            placeholder="Search all accounts..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs"
@@ -425,6 +332,30 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         </div>
       )}
 
+      {!loading && (catalogPagination?.pages ? catalogPagination.pages > 1 : products.length >= 20) && (
+        <div className="flex items-center justify-center gap-4 pt-2">
+          <button
+            type="button"
+            onClick={() => setCatalogPage(page => Math.max(1, page - 1))}
+            disabled={catalogPage <= 1}
+            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Previous
+          </button>
+          <span className="text-xs font-semibold text-slate-500">
+            Page {catalogPage}{catalogPagination?.pages ? ` of ${catalogPagination.pages}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCatalogPage(page => page + 1)}
+            disabled={Boolean(catalogPagination?.pages && catalogPage >= catalogPagination.pages)}
+            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Next
+          </button>
+        </div>
+      )}
+
       {/* Product Details Modal */}
       {detailsModalProduct && (
         <div
@@ -467,33 +398,32 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-2xl">
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Account Age</p>
-                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.account_age || 'Established'}</p>
+                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.account_age || 'Not provided by supplier'}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Audience / Followers</p>
-                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.followers_count || 'Standard'}</p>
+                  <p className="text-xs font-bold text-slate-900">{detailsModalProduct.followers_count || 'Not provided by supplier'}</p>
                 </div>
                 <div>
                   <p className="text-[10px] uppercase font-bold text-slate-400">Verification</p>
-                  <p className="text-xs font-bold text-slate-900 capitalize">{detailsModalProduct.verification_status || 'Standard'}</p>
+                  <p className="text-xs font-bold text-slate-900 capitalize">{detailsModalProduct.verification_status || 'Not provided by supplier'}</p>
                 </div>
               </div>
 
               {/* Included Features */}
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Package Inclusions</h4>
-                <ul className="space-y-2">
-                  {(detailsModalProduct.features || ['Full Email Access', 'Instant Credentials', 'Clean Security History']).map((feat, idx) => (
-                    <li key={`detail-feat-${idx}`} className="flex items-center gap-2.5 text-xs text-slate-700">
-                      <div className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                        <svg className="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20">
-                          <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                        </svg>
-                      </div>
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
+                {detailsModalProduct.features?.length ? (
+                  <ul className="space-y-2">
+                    {detailsModalProduct.features.map((feat, idx) => (
+                      <li key={`detail-feat-${idx}`} className="flex items-center gap-2.5 text-xs text-slate-700">
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-500">No additional features provided by the supplier.</p>
+                )}
               </div>
 
               {/* Security Guidance Note */}
@@ -519,9 +449,9 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                   handleInitiateBuy(p);
                 }}
                 disabled={!detailsModalProduct.in_stock}
-                className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
+                className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md cursor-pointer disabled:opacity-50"
               >
-                Proceed to Purchase
+                Buy Now
               </button>
             </div>
           </div>
@@ -532,7 +462,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       {selectedProduct && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
-          onClick={() => !purchasing && setSelectedProduct(null)}
+          onClick={() => { if (!purchasing) { setSelectedProduct(null); setPurchaseRequestId(null); } }}
           onTouchMove={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}
         >
           <div
@@ -593,7 +523,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setSelectedProduct(null)}
+                onClick={() => { setSelectedProduct(null); setPurchaseRequestId(null); }}
                 disabled={purchasing}
                 className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
               >
@@ -633,7 +563,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         </div>
       )}
 
-      {/* Purchase Success & Instant Credentials Modal */}
+      {/* Purchase Success & Credentials Modal */}
       {purchaseSuccessOrder && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
@@ -651,7 +581,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 </svg>
               </div>
               <h3 className="text-2xl font-extrabold text-slate-900">
-                Purchase Successful! 🎉
+                {purchaseSuccessOrder.status === 'completed' ? 'Purchase Successful! 🎉' : 'Order Submitted'}
               </h3>
               <p className="text-slate-500 text-xs">
                 Order Reference: <strong>{purchaseSuccessOrder.order_reference}</strong>
@@ -662,7 +592,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
             <div className="p-5 bg-slate-900 text-white rounded-2xl space-y-3 font-mono text-xs border border-slate-800 shadow-inner">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-slate-400 font-sans">
                 <span className="font-bold text-[11px] uppercase tracking-wider text-emerald-400">Account Credentials</span>
-                <span className="text-[10px]">Encrypted Delivery</span>
+                <span className="text-[10px]">Supplier Delivery Details</span>
               </div>
               
               {purchaseSuccessOrder.customer_details?.credentials?.username && (
@@ -686,10 +616,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 </div>
               )}
 
-              {purchaseSuccessOrder.customer_details?.credentials?.additional_info && (
+              {purchaseSuccessOrder.customer_details?.credentials?.additional_info ? (
                 <div className="pt-2 border-t border-slate-800 text-slate-300 font-sans text-[11px] leading-relaxed">
                   {purchaseSuccessOrder.customer_details.credentials.additional_info}
                 </div>
+              ) : (
+                <p className="pt-2 border-t border-slate-800 text-slate-300 font-sans text-[11px] leading-relaxed">
+                  LogsPoll is processing this order. Your credentials will appear here and in your Orders page once delivery is confirmed.
+                </p>
               )}
             </div>
 

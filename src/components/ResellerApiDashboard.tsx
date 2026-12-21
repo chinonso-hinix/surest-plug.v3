@@ -623,7 +623,7 @@ echo $response;`
           {activeDocTab === 'products' && (
             <div className="space-y-4">
               <div className="text-xs text-gray-600">
-                Fetch all services and accounts with discounted reseller rates across <strong>smm</strong>, <strong>accounts</strong>, and <strong>numbers</strong>.
+                Fetch services and accounts with discounted reseller rates across <strong>smm</strong>, <strong>accounts</strong>, and <strong>numbers</strong>. Accounts &amp; Logs supports supplier-backed pagination: request <code>?category=accounts&amp;page=2</code> (page defaults to 1). Account-only responses include <code>pagination.page</code>, <code>pagination.pages</code>, and <code>pagination.total</code>; combined responses expose the same metadata as <code>accounts_pagination</code> because only the Accounts &amp; Logs catalogue is paginated. When looking up an <code>acc_</code> product by ID, pass the same <code>?page=2</code> value so the product is searched on its catalogue page. SMM and numbers retain their existing catalogue behavior. If LogsPoll is temporarily unavailable, Accounts-only requests return HTTP <code>503</code> with <code>success: false</code>; combined requests preserve available SMM and numbers and include a <code>warnings</code> entry.
               </div>
 
               <div className="relative bg-gray-950 rounded-xl p-4 text-emerald-400 font-mono text-xs overflow-x-auto">

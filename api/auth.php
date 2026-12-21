@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/firebase_auth.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -39,6 +40,19 @@ try {
             jsonResponse($result, 401);
         }
 
+        jsonResponse([
+            'success' => true,
+            'user' => publicUser($result['user'])
+        ]);
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'firebase') {
+        $input = authInput();
+        $idToken = trim((string)($input['id_token'] ?? ''));
+        $result = syncFirebaseUserWithMySQL($idToken);
+        if (!$result['success']) {
+            jsonResponse($result, 401);
+        }
         jsonResponse([
             'success' => true,
             'user' => publicUser($result['user'])

@@ -1,11 +1,11 @@
 /**
- * Surest Plug - Admin Cartlogs Dashboard Component
+ * Surest Plug - Admin LogsPoll Accounts & Logs Dashboard Component
  * 
- * Provider: Cartlogs API (https://api.cartlogs.com/api/v1/)
+ * Provider: LogsPoll API (https://logspoll.com/api/v1)
  * 
  * Features:
  * - Real-time connection testing & latency benchmark
- * - Cartlogs products synchronization & category inspection
+ * - LogsPoll product synchronization & category inspection
  * - International OTP capabilities verification
  * - Supplier cost vs Selling price profit margin analysis
  * - Secure credentials inspector for administrator oversight
@@ -34,6 +34,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   const [syncingProducts, setSyncingProducts] = useState<boolean>(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [cartlogsProducts, setCartlogsProducts] = useState<CartlogsProduct[]>([]);
+  const [catalogTotal, setCatalogTotal] = useState<number | null>(null);
   const [cartlogsCategories, setCartlogsCategories] = useState<CartlogsCategory[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
@@ -45,32 +46,62 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [orderSearch, setOrderSearch] = useState<string>('');
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
+  const [adminLedgerOrders, setAdminLedgerOrders] = useState<Array<{ order_reference: string; status: string; supplier_cost: number | null; profit: number | null }>>([]);
 
   useBodyScrollLock(Boolean(selectedOrderDetails));
 
-  // Filter Cartlogs-only orders
+  // Filter Accounts & Logs orders
   const cartlogsOrders = useMemo(() => {
-    return orders.filter(o => 
-      o.customer_details?.supplier === 'cartlogs' || 
-      o.category === 'account_logs' ||
-      o.order_reference.startsWith('SP-LOG-')
-    );
-  }, [orders]);
+    const ledgerByReference = new Map(adminLedgerOrders.map(row => [row.order_reference, row]));
+    return orders
+      .filter(o =>
+        ['cartlogs', 'logspoll'].includes(String(o.customer_details?.supplier || '').toLowerCase()) ||
+        ['account_logs', 'accounts_logs'].includes(String(o.category || '').toLowerCase()) ||
+        o.order_reference.startsWith('SP-LOG-') ||
+        ledgerByReference.has(o.order_reference)
+      )
+      .map(o => {
+        const ledger = ledgerByReference.get(o.order_reference);
+        if (!ledger) return o;
+        return {
+          ...o,
+          customer_details: {
+            ...o.customer_details,
+            supplier_cost: ledger.supplier_cost,
+            profit: ledger.profit,
+            ledger_status: ledger.status
+          }
+        };
+      });
+  }, [orders, adminLedgerOrders]);
 
-  // Compute Cartlogs financial metrics
+  // Financial totals include only completed, paid LogsPoll orders.
+  // Pending, failed, cancelled, and refunded orders remain visible in history but
+  // must never inflate customer revenue or profit.
   const financialMetrics = useMemo(() => {
     let totalRevenue = 0;
     let totalSupplierCost = 0;
     let totalProfit = 0;
+    let revenueWithVerifiedProfit = 0;
+    const successfulOrders = cartlogsOrders.filter(o =>
+      String(o.customer_details?.ledger_status || o.status) === 'completed' && o.payment_status === 'paid'
+    );
 
-    cartlogsOrders.forEach(o => {
-      const revenue = o.amount || 0;
-      const cost = o.customer_details?.supplier_cost || (revenue * 0.6);
-      const profit = o.customer_details?.profit || (revenue - cost);
+    successfulOrders.forEach(o => {
+      const revenue = Number(o.amount) || 0;
+      const costValue = o.customer_details?.supplier_cost;
+      const profitValue = o.customer_details?.profit;
+      const cost = costValue != null && Number.isFinite(Number(costValue)) ? Number(costValue) : null;
+      const profit = profitValue != null && Number.isFinite(Number(profitValue))
+        ? Number(profitValue)
+        : cost !== null ? revenue - cost : null;
 
       totalRevenue += revenue;
-      totalSupplierCost += cost;
-      totalProfit += profit;
+      if (cost !== null) totalSupplierCost += cost;
+      if (profit !== null) {
+        totalProfit += profit;
+        revenueWithVerifiedProfit += revenue;
+      }
     });
 
     return {
@@ -78,12 +109,15 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       totalSupplierCost,
       totalProfit,
       totalOrders: cartlogsOrders.length,
-      marginPercent: totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(1) : '0'
+      successfulOrders: successfulOrders.length,
+      marginPercent: revenueWithVerifiedProfit > 0
+        ? ((totalProfit / revenueWithVerifiedProfit) * 100).toFixed(1)
+        : null
     };
   }, [cartlogsOrders]);
 
-  // Load live products & categories from Cartlogs
-  const loadCartlogsData = useCallback(async (isSilent = false) => {
+  // Load live products & categories from LogsPoll
+  const loadCartlogsData = useCallback(async (isSilent = false): Promise<boolean> => {
     if (!isSilent) setSyncingProducts(true);
     try {
       const [catRes, prodRes] = await Promise.all([
@@ -91,26 +125,38 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         store.fetchAdminCartlogsProducts()
       ]);
 
-      if (catRes.success && catRes.categories) {
-        setCartlogsCategories(catRes.categories);
+      if (!catRes.success || !prodRes.success || !catRes.categories || !prodRes.products) {
+        if (!isSilent) {
+          setSyncMessage(catRes.error || prodRes.error || 'LogsPoll catalogue could not be fully loaded.');
+        }
+        return false;
       }
-      if (prodRes.success && prodRes.products) {
-        setCartlogsProducts(prodRes.products);
-      }
+
+      setCartlogsCategories(catRes.categories);
+      setCartlogsProducts(prodRes.products);
+      setCatalogTotal(prodRes.pagination?.total ?? null);
       setLastSyncedAt(new Date().toLocaleTimeString());
+      return true;
     } catch {
-      // Handled silently
+      if (!isSilent) setSyncMessage('Failed to load the LogsPoll catalogue.');
+      return false;
     } finally {
       if (!isSilent) setSyncingProducts(false);
     }
   }, []);
 
-  // Initial mount: test connection and load live products
+  const loadAdminOrderLedger = useCallback(async () => {
+    const result = await store.fetchAdminLogsPollOrders();
+    if (result.success && result.orders) setAdminLedgerOrders(result.orders);
+  }, []);
+
+  // Initial mount: test connection and load live products and authoritative admin ledger
   useEffect(() => {
     handleTestConnection();
     loadCartlogsData(true);
     handleInspectOtp();
-  }, []);
+    loadAdminOrderLedger();
+  }, [loadAdminOrderLedger]);
 
   // Test Connection
   const handleTestConnection = async () => {
@@ -122,15 +168,15 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       } else {
         setConnectionResult({
           connected: false,
-          provider: 'Cartlogs',
+          provider: 'LogsPoll',
           error: res.error || 'Connection failed'
         });
       }
     } catch (err: any) {
       setConnectionResult({
         connected: false,
-        provider: 'Cartlogs',
-        error: err.message || 'Unable to connect to Cartlogs API'
+        provider: 'LogsPoll',
+        error: err.message || 'Unable to connect to LogsPoll API'
       });
     } finally {
       setTestingConnection(false);
@@ -147,7 +193,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
       setOtpCapability({
         supported: false,
         categories: [],
-        message: 'Cartlogs does not currently expose international phone/OTP verification numbers.'
+        message: 'LogsPoll documentation does not list international phone/OTP capabilities.'
       });
     } finally {
       setInspectingOtp(false);
@@ -159,11 +205,12 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
     setSyncingProducts(true);
     setSyncMessage(null);
     try {
-      await loadCartlogsData(false);
-      setSyncMessage('Successfully synchronized catalog with Cartlogs API.');
-      setTimeout(() => setSyncMessage(null), 4000);
+      const synced = await loadCartlogsData(false);
+      if (synced) setSyncMessage('Successfully synchronized catalog with LogsPoll.');
+      else setSyncMessage('Failed to synchronize catalog with LogsPoll.');
+      setTimeout(() => setSyncMessage(null), 5000);
     } catch {
-      setSyncMessage('Failed to synchronize catalog with Cartlogs.');
+      setSyncMessage('Failed to synchronize catalog with LogsPoll.');
       setTimeout(() => setSyncMessage(null), 4000);
     } finally {
       setSyncingProducts(false);
@@ -173,13 +220,14 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   // Filtered orders
   const filteredOrders = useMemo(() => {
     return cartlogsOrders.filter(ord => {
-      const matchesStatus = orderStatusFilter === 'all' || ord.status === orderStatusFilter;
+      const effectiveStatus = String(ord.customer_details?.ledger_status || ord.status);
+      const matchesStatus = orderStatusFilter === 'all' || effectiveStatus === orderStatusFilter;
       const matchesSearch = 
         ord.order_reference.toLowerCase().includes(orderSearch.toLowerCase()) ||
         ord.user_name.toLowerCase().includes(orderSearch.toLowerCase()) ||
         ord.user_email.toLowerCase().includes(orderSearch.toLowerCase()) ||
         ord.product_name.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        String(ord.customer_details?.cartlogs_order_id || '').toLowerCase().includes(orderSearch.toLowerCase());
+        String(ord.customer_details?.logspoll_order_id || ord.customer_details?.cartlogs_order_id || '').toLowerCase().includes(orderSearch.toLowerCase());
 
       return matchesStatus && matchesSearch;
     });
@@ -195,13 +243,13 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <span className="px-3 py-1 bg-blue-500/20 text-blue-300 border border-blue-400/30 rounded-full text-xs font-bold uppercase tracking-wider">
               Supplier Integration
             </span>
-            <span className="text-xs text-slate-400 font-mono">api.cartlogs.com/api/v1/</span>
+            <span className="text-xs text-slate-400 font-mono">logspoll.com/api/v1</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Cartlogs Account Logs Engine
+            LogsPoll Accounts & Logs
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
-            Direct connector for social media logs, aged profiles, and account credentials with automated pricing formula calculations and customer credential delivery.
+            Live LogsPoll catalogue and stock for Accounts & Logs. Supplier costs are kept separate; customer prices use Surest Plug’s existing pricing formula.
           </p>
         </div>
 
@@ -241,7 +289,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-                <span>Sync Products</span>
+                <span>Refresh Catalogue Page</span>
               </>
             )}
           </button>
@@ -250,9 +298,17 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
 
       {/* Sync Message Alert */}
       {syncMessage && (
-        <div className="p-4 bg-emerald-950/60 border border-emerald-800 text-emerald-300 rounded-2xl text-xs font-semibold flex items-center gap-3">
-          <svg className="w-5 h-5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+        <div className={`p-4 rounded-2xl text-xs font-semibold flex items-center gap-3 ${
+          syncMessage.startsWith('Successfully')
+            ? 'bg-emerald-950/60 border border-emerald-800 text-emerald-300'
+            : 'bg-red-50 border border-red-200 text-red-700'
+        }`}>
+          <svg className={`w-5 h-5 shrink-0 ${
+            syncMessage.startsWith('Successfully') ? 'text-emerald-400' : 'text-red-500'
+          }`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            {syncMessage.startsWith('Successfully')
+              ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+              : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />}
           </svg>
           <span>{syncMessage}</span>
         </div>
@@ -263,7 +319,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         
         {/* Connection Status Card */}
         <div className="p-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Cartlogs API Status</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">LogsPoll API Status</p>
           <div className="flex items-center gap-2.5">
             <span className={`w-3 h-3 rounded-full ${connectionResult?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></span>
             <span className="text-base font-extrabold text-slate-900">
@@ -277,23 +333,23 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
 
         {/* Synchronized Inventory */}
         <div className="p-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Synchronized Catalog</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">LogsPoll Catalogue</p>
           <p className="text-2xl font-black text-slate-900">
-            {cartlogsProducts.length} <span className="text-sm font-semibold text-slate-500">products</span>
+            {catalogTotal ?? cartlogsProducts.length} <span className="text-sm font-semibold text-slate-500">products</span>
           </p>
           <p className="text-xs text-slate-500">
-            {cartlogsCategories.length} categories active {lastSyncedAt && `• Synced ${lastSyncedAt}`}
+            {cartlogsCategories.length} categories active • First page loaded {lastSyncedAt && `• Checked ${lastSyncedAt}`}
           </p>
         </div>
 
         {/* Total Logs Revenue */}
         <div className="p-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Customer Revenue</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Completed Customer Revenue</p>
           <p className="text-2xl font-black text-slate-900">
             ₦{financialMetrics.totalRevenue.toLocaleString()}
           </p>
           <p className="text-xs text-slate-500">
-            {financialMetrics.totalOrders} total logs ordered
+            {financialMetrics.successfulOrders} completed · {financialMetrics.totalOrders} total logs ordered
           </p>
         </div>
 
@@ -304,7 +360,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             ₦{financialMetrics.totalProfit.toLocaleString()}
           </p>
           <p className="text-xs text-slate-500">
-            {financialMetrics.marginPercent}% effective margin
+            {financialMetrics.marginPercent === null ? 'Verified profit data unavailable' : financialMetrics.marginPercent + '% on orders with recorded cost/profit data'}
           </p>
         </div>
       </div>
@@ -322,7 +378,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               International Phone / OTP Service Inspection
             </h4>
             <p className="text-xs text-slate-600 mt-0.5">
-              {otpCapability?.message || 'Inspecting Cartlogs API for virtual verification numbers...'}
+              {otpCapability?.message || 'Checking documented LogsPoll capabilities...'}
             </p>
           </div>
         </div>
@@ -351,7 +407,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="text-lg font-bold text-slate-900">
-              Cartlogs Order History & Credentials
+              LogsPoll Order History & Credentials
             </h3>
             <p className="text-slate-500 text-xs mt-0.5">
               Review fulfilled account orders, compare supplier cost vs customer price, and inspect decrypted credentials.
@@ -368,6 +424,10 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               <option value="completed">Completed</option>
               <option value="processing">Processing</option>
               <option value="pending">Pending</option>
+              <option value="unknown">Needs Reconciliation</option>
+              <option value="failed">Failed</option>
+              <option value="refund_pending">Refund Pending</option>
+              <option value="refunded">Refunded</option>
               <option value="cancelled">Cancelled</option>
             </select>
 
@@ -386,7 +446,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <svg className="w-12 h-12 mx-auto text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            <p className="text-sm font-semibold text-slate-600">No Cartlogs orders recorded yet</p>
+            <p className="text-sm font-semibold text-slate-600">No Accounts & Logs orders recorded yet</p>
             <p className="text-xs text-slate-400">When customers purchase social media logs, orders will appear here.</p>
           </div>
         ) : (
@@ -406,9 +466,14 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                 {filteredOrders.map((ord, idx) => {
-                  const revenue = ord.amount || 0;
-                  const supplierCost = ord.customer_details?.supplier_cost || (revenue * 0.6);
-                  const profit = ord.customer_details?.profit || (revenue - supplierCost);
+                  const effectiveStatus = String(ord.customer_details?.ledger_status || ord.status);
+                  const revenue = Number(ord.amount) || 0;
+                  const costValue = ord.customer_details?.supplier_cost;
+                  const profitValue = ord.customer_details?.profit;
+                  const supplierCost = costValue != null && Number.isFinite(Number(costValue)) ? Number(costValue) : null;
+                  const profit = profitValue != null && Number.isFinite(Number(profitValue))
+                    ? Number(profitValue)
+                    : supplierCost !== null ? revenue - supplierCost : null;
 
                   return (
                     <tr key={`cartlogs-ord-${ord.id}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
@@ -426,23 +491,23 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono font-semibold text-slate-600 whitespace-nowrap">
-                        ₦{supplierCost.toLocaleString()}
+                        {supplierCost === null ? 'Not recorded' : '₦' + supplierCost.toLocaleString()}
                       </td>
                       <td className="px-4 py-3 font-mono font-bold text-slate-900 whitespace-nowrap">
                         ₦{revenue.toLocaleString()}
                       </td>
                       <td className="px-4 py-3 font-mono font-bold text-emerald-600 whitespace-nowrap">
-                        +₦{profit.toLocaleString()}
+                        {profit === null ? 'Not recorded' : '+₦' + profit.toLocaleString()}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-                          ord.status === 'completed' 
+                          effectiveStatus === 'completed' 
                             ? 'bg-emerald-100 text-emerald-800' 
-                            : ord.status === 'processing'
+                            : effectiveStatus === 'processing'
                             ? 'bg-blue-100 text-blue-800'
                             : 'bg-amber-100 text-amber-800'
                         }`}>
-                          {ord.status}
+                          {effectiveStatus}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -499,7 +564,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
             <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-2xl text-center text-xs">
               <div>
                 <p className="text-[10px] uppercase font-bold text-slate-400">Supplier Cost</p>
-                <p className="font-bold text-slate-700">₦{(selectedOrderDetails.customer_details?.supplier_cost || 0).toLocaleString()}</p>
+                <p className="font-bold text-slate-700">{selectedOrderDetails.customer_details?.supplier_cost == null ? 'Not recorded' : '₦' + Number(selectedOrderDetails.customer_details.supplier_cost).toLocaleString()}</p>
               </div>
               <div>
                 <p className="text-[10px] uppercase font-bold text-slate-400">Customer Paid</p>
@@ -507,7 +572,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
               </div>
               <div>
                 <p className="text-[10px] uppercase font-bold text-slate-400">Net Profit</p>
-                <p className="font-bold text-emerald-600">+₦{(selectedOrderDetails.customer_details?.profit || 0).toLocaleString()}</p>
+                <p className="font-bold text-emerald-600">{selectedOrderDetails.customer_details?.profit == null ? 'Not recorded' : '+₦' + Number(selectedOrderDetails.customer_details.profit).toLocaleString()}</p>
               </div>
             </div>
 

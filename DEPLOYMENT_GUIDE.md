@@ -112,3 +112,25 @@ define('DB_PASS', 'YOUR_VPANEL_PASSWORD');    // Your Database Password
 4. Set **Authorized redirect URI** to:
    `https://yourdomain.infinityfreeapp.com/api/auth/google-callback.php`
 5. Copy the Client ID & Secret into `/admin/settings.php`.
+
+## 8. LogsPoll API Setup (Accounts & Logs Only)
+
+1. Obtain the API key from your LogsPoll account/API settings.
+2. In the deployed `htdocs/config/` directory, create `server_config.php` using `server_config.example.php` as the template. Do not upload the example file as the live configuration and do not commit the real configuration to GitHub.
+3. Set the LogsPoll entries in `config/server_config.php`:
+
+   ```php
+   'LOGSPOLL_API_KEY' => 'YOUR_REAL_LOGSPOLL_API_KEY',
+   'LOGSPOLL_API_BASE_URL' => 'https://logspoll.com/api/v1',
+   ```
+
+   Keep these entries inside the existing PHP `return [ ... ];` configuration array. Preserve the other payment, SMM, database, and authentication settings already present in that file.
+4. The API key must remain server-side. Never put it in a `VITE_*` variable, frontend source, browser storage, or a public file.
+5. The root `.htaccess` blocks direct web access to the `config/` directory. Keep that protection in place.
+6. After uploading the LogsPoll integration files and configuring the key, sign in as an administrator and use the Accounts & Logs connection diagnostic to verify the server can reach LogsPoll and read the catalogue.
+
+**Important:** The server-side Accounts & Logs wallet reservation, idempotency, order-record, refund, and reconciliation workflow has been implemented on the draft branch, but checkout remains paused until database-backed tests and production-host verification pass. A successful catalogue connection does not mean purchases are enabled. This setup does not change the FollowSPanel SMM integration.
+
+### Existing-database migration for Accounts & Logs
+
+Before any future Accounts & Logs checkout activation, import `migrations/20261221_accounts_logs_orders.sql` into the existing production database using phpMyAdmin. This creates only the dedicated Accounts & Logs order/idempotency ledger; it does not alter existing wallet, SMM, Paystack, or international-number tables. Confirm the table and its unique indexes exist before proceeding. Checkout remains paused until the implemented reserve/submit/complete/refund workflow passes database-backed concurrency, duplicate-request, refund, reconciliation, and production-host tests.

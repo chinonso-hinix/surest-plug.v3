@@ -8,14 +8,11 @@
 import React, { useState, useEffect } from 'react';
 import { store } from './lib/store';
 import { 
-  loginWithFirebase, 
-  registerWithFirebase, 
-  loginWithGoogle, 
-  logoutFirebase, 
-  onFirebaseAuthStateChanged 
+  loginWithGoogle,
+  logoutFirebase
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, syncFirebaseWithPHP } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -84,6 +81,7 @@ export const App: React.FC = () => {
   const [products, setProducts] = useState<Product[]>(store.getProducts());
   const [orders, setOrders] = useState<Order[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [adminTodaySales, setAdminTodaySales] = useState<number | null>(null);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [customOrders, setCustomOrders] = useState<CustomOrder[]>([]);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
@@ -101,6 +99,7 @@ export const App: React.FC = () => {
       if (user.role === 'admin') {
         setOrders(store.getOrders());
         setTransactions(store.getTransactions());
+        setAdminTodaySales(store.getAdminTodaySales());
         setDeposits(store.getDeposits());
         setCustomOrders(store.getCustomOrders());
         setSupportTickets(store.getSupportTickets());
@@ -108,6 +107,7 @@ export const App: React.FC = () => {
       } else {
         setOrders(store.getUserOrders(user.id));
         setTransactions(store.getUserTransactions(user.id));
+        setAdminTodaySales(null);
         setDeposits(store.getUserDeposits(user.id));
         setCustomOrders(store.getUserCustomOrders(user.id));
         setSupportTickets(store.getUserSupportTickets(user.id));
@@ -116,6 +116,7 @@ export const App: React.FC = () => {
     } else {
       setOrders([]);
       setTransactions([]);
+      setAdminTodaySales(null);
       setDeposits([]);
       setCustomOrders([]);
       setSupportTickets([]);
@@ -129,33 +130,26 @@ export const App: React.FC = () => {
       refreshData();
     });
 
-    getPHPCurrentUser().then((res) => {
+    getPHPCurrentUser().then(async (res) => {
     if (res.success && res.user) {
       const syncedUser = store.syncServerUser(res.user);
+      if (res.user.firebase_uid) {
+        await store.hydrateAuthenticatedUserFromFirestore(
+          String(res.user.firebase_uid),
+          Number(res.user.id)
+        );
+      }
       setCurrentUser(syncedUser);
       refreshData();
     }
   }).catch(() => {});
 
-  const unsubscribeFirebase = onFirebaseAuthStateChanged((fbUser) => {
-      if (fbUser && fbUser.email) {
-        const syncedUser = store.syncFirebaseUser(
-          fbUser.uid,
-          fbUser.email,
-          fbUser.displayName || 'Surest Plug User',
-          fbUser.photoURL || undefined
-        );
-        setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(fbUser.uid).then(() => refreshData());
-      }
-      refreshData();
-    });
-
+    // PHP/MySQL session is the sole source of truth for the signed-in account.
+    // Firebase auth-state events must never create a separate local customer record.
     refreshData();
 
     return () => {
       unsubscribeStore();
-      unsubscribeFirebase();
     };
   }, []);
 
@@ -196,6 +190,42 @@ export const App: React.FC = () => {
   useEffect(() => {
     refreshData();
   }, [currentRoute, dashboardTab, adminTab]);
+
+  useEffect(() => {
+    void store.fetchSiteSettings();
+  }, [currentUser?.id, currentUser?.role]);
+
+  // Refresh durable Accounts & Logs history whenever an authenticated customer
+  // enters or changes dashboard sections; the server scopes records to the session.
+  useEffect(() => {
+    if (!currentUser) return;
+    const syncDashboardLedger = async () => {
+      if (currentUser.role === 'admin') await Promise.all([store.fetchAdminServerTransactions(), store.fetchWalletDeposits()]);
+      else await Promise.all([store.fetchUserLogsPollOrders(), store.fetchUserServerTransactions(), store.fetchWalletDeposits()]);
+      refreshData();
+    };
+    void syncDashboardLedger();
+  }, [currentUser?.id, currentUser?.role, currentRoute, dashboardTab]);
+
+  // Keep the admin sales ledger current while the dashboard is open.
+  // The server ledger is re-read every 15 seconds; this also refreshes the
+  // displayed Lagos-day total shortly after midnight.
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'admin') return;
+    let active = true;
+    const syncAdminLedger = async () => {
+      await Promise.all([
+        store.fetchAdminServerTransactions(),
+        store.fetchWalletDeposits()
+      ]);
+      if (active) refreshData();
+    };
+    const timer = window.setInterval(() => { void syncAdminLedger(); }, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [currentUser?.id, currentUser?.role]);
 
   // Handle route transitions with SP spinning loader & sync browser history for Android Back Button
   const handleNavigate = (route: string, params?: any) => {
@@ -291,6 +321,12 @@ export const App: React.FC = () => {
 
       if (res.success && res.user) {
         const syncedUser = store.syncServerUser(res.user);
+        if (res.user.firebase_uid) {
+          await store.hydrateAuthenticatedUserFromFirestore(
+            String(res.user.firebase_uid),
+            Number(res.user.id)
+          );
+        }
         setCurrentUser(syncedUser);
         refreshData();
         setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
@@ -331,15 +367,18 @@ export const App: React.FC = () => {
     triggerLoading('Connecting to Google....', async () => {
       try {
         const res = await loginWithGoogle();
-        if (res.success && res.user && res.user.email) {
-          const syncedUser = store.syncFirebaseUser(
-            res.user.uid,
-            res.user.email,
-            res.user.displayName || 'Surest Plug User',
-            res.user.photoURL || undefined
+        if (res.success && res.user && res.idToken) {
+          const sync = await syncFirebaseWithPHP(res.idToken);
+          if (!sync.success || !sync.user) {
+            alert(sync.error || 'Unable to link this Google account to your Surest Plug account.');
+            return;
+          }
+          const syncedUser = store.syncServerUser(sync.user);
+          await store.hydrateAuthenticatedUserFromFirestore(
+            String(res.user.uid),
+            Number(syncedUser.id)
           );
           setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(res.user.uid).then(() => refreshData());
           refreshData();
           setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
         } else if (res.error) {
@@ -425,10 +464,10 @@ export const App: React.FC = () => {
       alert('Minimum funding amount is ₦1,000.');
       return;
     }
-    triggerLoading('Submitting deposit for review....', () => {
-      const res = store.createDeposit(currentUser.id, amount, method, reference, proof);
-      if (res && res.error) {
-        alert(res.error);
+    triggerLoading('Submitting deposit for review....', async () => {
+      const res = await store.createDeposit(currentUser.id, amount, method, reference, proof);
+      if (!res.success) {
+        alert(res.error || 'Deposit request could not be submitted.');
         return;
       }
       refreshData();
@@ -515,8 +554,8 @@ export const App: React.FC = () => {
   };
 
   const handleApproveDeposit = (depositId: number) => {
-    triggerLoading('Approving deposit and crediting user....', () => {
-      const res = store.approveDeposit(depositId);
+    triggerLoading('Approving deposit and crediting user....', async () => {
+      const res = await store.approveDeposit(depositId);
       refreshData();
       if (res.success) {
         alert('Deposit approved and user wallet balance credited!');
@@ -527,9 +566,10 @@ export const App: React.FC = () => {
   };
 
   const handleRejectDeposit = (depositId: number) => {
-    triggerLoading('Rejecting deposit....', () => {
-      store.rejectDeposit(depositId);
+    triggerLoading('Rejecting deposit....', async () => {
+      const res = await store.rejectDeposit(depositId);
       refreshData();
+      if (!res.success) alert(res.error || 'Failed to reject deposit.');
     });
   };
 
@@ -561,11 +601,16 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleUpdateSettings = (newSettings: Partial<SystemSettings>) => {
-    triggerLoading('Updating system settings....', () => {
-      store.updateSettings(newSettings);
+  const handleUpdateSettings = async (newSettings: Partial<SystemSettings>): Promise<void> => {
+    setLoadingMessage('Updating system settings....');
+    setIsLoading(true);
+    try {
+      const result = await store.updateSettings(newSettings);
+      if (!result.success) throw new Error(result.error || 'System settings could not be saved.');
       refreshData();
-    });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -690,6 +735,7 @@ export const App: React.FC = () => {
                 products={products}
                 orders={orders}
                 transactions={transactions}
+                adminTodaySales={adminTodaySales}
                 deposits={deposits}
                 customOrders={customOrders}
                 supportTickets={supportTickets}

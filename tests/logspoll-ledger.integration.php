@@ -10,6 +10,9 @@ $pass = getenv('MYSQL_PASSWORD') ?: 'root';
 $dsn = "mysql:host={$host};dbname={$db};charset=utf8mb4";
 $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
 $pdo = new PDO($dsn, $user, $pass, $options);
+// Match the production migration's explicit utf8mb4 collation for all fixture tables.
+$pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci");
+$pdo->exec("ALTER DATABASE `{$db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
 function assertSameValue($expected, $actual, string $message): void {
     if ($expected !== $actual) {
@@ -17,6 +20,18 @@ function assertSameValue($expected, $actual, string $message): void {
         exit(1);
     }
 }
+
+$parsedEmailLogin = lpCredentialsFromItems([['product_entitlements' => ['instructions' => 'login@example.test:secret:2fa-token']]]);
+assertSameValue('login@example.test', $parsedEmailLogin['email'] ?? null, 'LogsPoll colon-delimited email credentials must be extracted.');
+assertSameValue('secret', $parsedEmailLogin['password'] ?? null, 'LogsPoll colon-delimited passwords must be extracted.');
+assertSameValue('2fa-token', $parsedEmailLogin['two_factor'] ?? null, 'LogsPoll 2FA credentials must be extracted.');
+assertSameValue('login@example.test:secret:2fa-token', $parsedEmailLogin['additional_info'] ?? null, 'Original LogsPoll delivery instructions must remain available.');
+
+$parsedUsernameLogin = lpCredentialsFromItems([['product_entitlements' => ['instructions' => 'facebook-user:secret:account@example.test:backup-2fa']]]);
+assertSameValue('facebook-user', $parsedUsernameLogin['username'] ?? null, 'LogsPoll username credentials must be extracted when provided.');
+assertSameValue('account@example.test', $parsedUsernameLogin['email'] ?? null, 'LogsPoll email credentials must be extracted when username is also provided.');
+assertSameValue('backup-2fa', $parsedUsernameLogin['two_factor'] ?? null, 'LogsPoll 2FA credentials must be extracted from username-first instructions.');
+
 
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 $pdo->exec('DROP TABLE IF EXISTS accounts_logs_orders');
@@ -64,6 +79,22 @@ $pdo->exec($migration);
 
 $pdo->prepare("INSERT INTO users (balance, account_status) VALUES (1000.00, 'active')")->execute();
 $userId = (int)$pdo->lastInsertId();
+
+// A timeout retry must use the exact persisted request and its original idempotency key.
+$retryPayload = ['product_id' => 'product-reconcile-1', 'quantity' => 1, 'request_id' => 'retry-key-000001'];
+$retryLedger = ['product_id' => 'product-reconcile-1', 'request_payload' => json_encode($retryPayload)];
+$retryRequest = lpReconciliationRequest($retryLedger);
+assertSameValue($retryPayload, $retryRequest['payload'] ?? null, 'Reconciliation must replay the exact saved supplier payload.');
+assertSameValue('retry-key-000001', $retryRequest['idempotency_key'] ?? null, 'Reconciliation must preserve the original idempotency key.');
+$mismatchedRetry = $retryLedger;
+$mismatchedRetry['product_id'] = 'different-product';
+assertSameValue(null, lpReconciliationRequest($mismatchedRetry), 'Reconciliation must reject a payload for a different product.');
+$multiQuantityRetry = $retryLedger;
+$multiQuantityRetry['request_payload'] = json_encode(['product_id' => 'product-reconcile-1', 'quantity' => 2, 'request_id' => 'retry-key-000001']);
+assertSameValue(null, lpReconciliationRequest($multiQuantityRetry), 'Reconciliation must reject a quantity other than one.');
+$missingKeyRetry = $retryLedger;
+$missingKeyRetry['request_payload'] = json_encode(['product_id' => 'product-reconcile-1', 'quantity' => 1]);
+assertSameValue(null, lpReconciliationRequest($missingKeyRetry), 'Reconciliation must reject a missing idempotency key.');
 
 // Do not fork while the parent has an open PDO socket: child teardown can close
 // the inherited descriptor and invalidate the parent's MySQL connection.
@@ -158,6 +189,12 @@ assertSameValue('completed', $result['status'], 'A stale supplier response must 
 assertSameValue('completed', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), 'A stale supplier response must not downgrade order history.');
 $storedDetails = json_decode((string)$pdo->query("SELECT customer_details FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), true);
 assertSameValue('login@example.test:secret', $storedDetails['credentials']['additional_info'] ?? null, 'Previously delivered credentials must remain intact.');
+
+$minimalCompletedRefresh = ['order_id' => 'lp-order-completed', 'fulfillment_status' => 'completed', 'payment_status' => 'paid'];
+$refreshedCompleted = lpPersistProviderResult($pdo, ['id' => $completedLedgerId, 'product_id' => 'product-2', 'order_reference' => 'SP-AL-COMPLETE-TEST'], $minimalCompletedRefresh);
+assertSameValue('login@example.test:secret', $refreshedCompleted['order_items'][0]['product_entitlements']['instructions'] ?? null, 'A completed status refresh without new entitlements must preserve the earlier LogsPoll credentials.');
+assertSameValue(false, array_key_exists('logspoll_order_id', $storedDetails), 'Supplier order IDs must remain private from customer order details.');
+assertSameValue(false, array_key_exists('product_id', $storedDetails), 'Supplier product IDs must remain private from customer order details.');
 assertSameValue(false, lpRefundReservation($pdo, $completedLedgerId, 'Must not refund a supplier-accepted order'), 'A supplier-accepted order must never be refunded by the reservation refund helper.');
 assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'A provider-accepted order must not trigger a wallet refund.');
 
@@ -177,4 +214,4 @@ $pendingDetails = json_decode((string)$pdo->query("SELECT customer_details FROM 
 assertSameValue(false, array_key_exists('credentials', $pendingDetails), 'Pending credentials must not appear in customer order details.');
 assertSameValue(false, array_key_exists('order_items', $pendingDetails), 'Pending order items must not appear in customer order details.');
 
-echo "LogsPoll ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, monotonic completion, and pending credential privacy.\n";
+echo "LogsPoll ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, exact timeout-retry payload validation, monotonic completion, and pending credential privacy.\n";

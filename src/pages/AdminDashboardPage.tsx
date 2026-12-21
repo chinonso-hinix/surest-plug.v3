@@ -35,7 +35,7 @@ import { InternationalNumbersDashboard } from '../components/InternationalNumber
 import { AdminResellerManagement } from '../components/AdminResellerManagement';
 import { store } from '../lib/store';
 import { useBodyScrollLock } from '../lib/scrollLock';
-import { isTodayInLagos, formatNaira } from '../lib/dateUtils';
+import { isTodayInLagos, getLagosDateString, formatNaira, formatLagosDate, formatLagosDateTime, formatLagosTime } from '../lib/dateUtils';
 
 interface AdminDashboardPageProps {
   currentUser: User;
@@ -43,6 +43,7 @@ interface AdminDashboardPageProps {
   products: Product[];
   orders: Order[];
   transactions: Transaction[];
+  adminTodaySales?: number | null;
   deposits: Deposit[];
   customOrders: CustomOrder[];
   supportTickets: SupportTicket[];
@@ -59,7 +60,7 @@ interface AdminDashboardPageProps {
   onUpdateOrderStatus: (orderId: number, status: string) => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
-  onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
+  onUpdateSettings: (newSettings: Partial<SystemSettings>) => Promise<void>;
 }
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
@@ -68,6 +69,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   products,
   orders,
   transactions,
+  adminTodaySales,
   deposits,
   customOrders,
   supportTickets,
@@ -125,13 +127,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   // Mobile & Tablet Menu state
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Recompute the daily KPI at Nigerian midnight even if no new orders arrive.
+  const [lagosCalendarDay, setLagosCalendarDay] = useState(() => getLagosDateString());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextDay = getLagosDateString();
+      setLagosCalendarDay(currentDay => currentDay === nextDay ? currentDay : nextDay);
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const ADMIN_TAB_TITLES: Record<string, string> = {
     'overview': 'Admin Overview',
     'users': 'Users & Balances',
     'products': 'Products Catalog',
     'orders': 'Orders Management',
     'followspanel': 'FollowSPanel SMM',
-    'cartlogs': 'Cartlogs Logs',
+    'cartlogs': 'LogsPoll Accounts & Logs',
     'numbers': 'International Numbers',
     'reseller': 'Reseller API & Margins',
     'deposits': 'Deposit Approvals',
@@ -534,18 +546,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   };
 
   // Primary calculation from transactions ledger (deduplicated by order_id or reference), or fallback to orders
-  const todayTotalSales = React.useMemo(() => {
-    // 1. Calculate from transactions
+  const computedTodayTotalSales = React.useMemo(() => {
     const todaySalesTx = transactions.filter(t => isSaleTransaction(t) && isTodayInLagos(t.created_at));
     const txTotal = todaySalesTx.reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
-
-    // 2. Also check orders created today
     const todaySalesOrders = orders.filter(o => isSaleOrder(o) && isTodayInLagos(o.created_at));
     const ordersTotal = todaySalesOrders.reduce((acc, o) => acc + (Number(o.amount) || 0), 0);
-
-    // Return the maximum of txTotal or ordersTotal to ensure all completed orders today are accounted for
     return Math.max(txTotal, ordersTotal);
-  }, [transactions, orders]);
+  }, [transactions, orders, lagosCalendarDay]);
+
+  const todayTotalSales = adminTodaySales !== null && adminTodaySales !== undefined ? Number(adminTodaySales) : computedTodayTotalSales;
 
   const totalRevenue = React.useMemo(() => {
     const allSalesTx = transactions.filter(isSaleTransaction);
@@ -595,19 +604,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
-  const handleSettingsSave = (e: React.FormEvent) => {
+  const handleSettingsSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateSettings({
-      bank_name: bankName,
-      bank_account_number: bankAccNum,
-      bank_account_name: bankAccName,
-      contact_whatsapp: whatsapp,
-      announcement_headline: announcementHeadline,
-      announcementHeadline: announcementHeadline,
-      announcement_enabled: announcementEnabled,
-      announcementEnabled: announcementEnabled,
-    });
-    alert('System & routing settings updated successfully!');
+    try {
+      await onUpdateSettings({
+        bank_name: bankName,
+        bank_account_number: bankAccNum,
+        bank_account_name: bankAccName,
+        contact_whatsapp: whatsapp,
+        announcement_headline: announcementHeadline,
+        announcementHeadline: announcementHeadline,
+        announcement_enabled: announcementEnabled,
+        announcementEnabled: announcementEnabled,
+      });
+      alert('System & routing settings updated successfully!');
+    } catch (error: any) {
+      alert(error?.message || 'System settings could not be saved.');
+    }
   };
 
   return (
@@ -823,7 +836,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   className="p-4 rounded-2xl bg-slate-800 hover:bg-slate-750 text-left border border-slate-700/60 transition-all cursor-pointer"
                 >
                   <span className="text-2xl block mb-2">🔐</span>
-                  <div className="font-bold text-sm text-white">Cartlogs Logs</div>
+                  <div className="font-bold text-sm text-white">LogsPoll Accounts & Logs</div>
                   <div className="text-xs text-cyan-400">Accounts & Inventory</div>
                 </button>
 
@@ -862,7 +875,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <div>
                       <span className="font-mono font-bold text-blue-400">{o.order_reference}</span>
                       <h4 className="font-bold text-white text-sm mt-0.5">{o.product_name}</h4>
-                      <p className="text-slate-400 text-[11px]">User ID: {o.user_id} • {new Date(o.created_at).toLocaleDateString()}</p>
+                      <p className="text-slate-400 text-[11px]">User ID: {o.user_id} • {formatLagosDate(o.created_at)}</p>
                     </div>
                     <div className="text-right">
                       <div className="font-black text-white text-base">₦{o.amount.toLocaleString()}</div>
@@ -1223,7 +1236,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           </div>
                           <div className="text-lg font-black text-white mt-1">₦{dep.amount.toLocaleString()}</div>
                           <p className="text-xs text-slate-400 mt-1">
-                            Customer: <span className="text-slate-200 font-medium">{dep.user_name || `User #${dep.user_id}`}</span> ({dep.user_email || `ID: ${dep.user_id}`}) • Method: <span className="text-slate-300 font-semibold">{dep.payment_method}</span> • Date: {new Date(dep.created_at).toLocaleString()}
+                            Customer: <span className="text-slate-200 font-medium">{dep.user_name || `User #${dep.user_id}`}</span> ({dep.user_email || `ID: ${dep.user_id}`}) • Method: <span className="text-slate-300 font-semibold">{dep.payment_method}</span> • Date: {formatLagosDateTime(dep.created_at)}
                           </p>
                           {proofUrl && (
                             <div className="mt-3 flex items-center gap-3">
@@ -1338,7 +1351,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           <h4 className="text-base font-bold text-white">{o.product_name}</h4>
                           
                           <p className="text-slate-400 text-xs">
-                            Customer: <span className="text-slate-200 font-medium">{o.user_name}</span> ({o.user_email || `User #${o.user_id}`}) • Date: {new Date(o.created_at).toLocaleString()}
+                            Customer: <span className="text-slate-200 font-medium">{o.user_name}</span> ({o.user_email || `User #${o.user_id}`}) • Date: {formatLagosDateTime(o.created_at)}
                           </p>
 
                           {isSmm && (
@@ -1533,7 +1546,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </span>
                             <span className="text-slate-400 text-xs flex items-center gap-1">
                               <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                              {new Date(req.created_at).toLocaleString()}
+                              {formatLagosDateTime(req.created_at)}
                             </span>
                           </div>
 
@@ -1770,7 +1783,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </div>
 
                         <div className="text-[10px] text-slate-500 text-right">
-                          {new Date(tx.created_at).toLocaleString()}
+                          {formatLagosDateTime(tx.created_at)}
                         </div>
                       </div>
                     ))}
@@ -1812,7 +1825,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                 {tx.status || 'successful'}
                               </span>
                             </td>
-                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{new Date(tx.created_at).toLocaleString()}</td>
+                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{formatLagosDateTime(tx.created_at)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1869,7 +1882,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
                       <h4 className="text-base font-bold text-white">{t.subject}</h4>
                       <p className="text-xs text-slate-400">
-                        From User: <span className="text-slate-200 font-semibold">{t.user_name || `User #${t.user_id}`}</span> (ID: {t.user_id}) • Created: {new Date(t.created_at).toLocaleString()}
+                        From User: <span className="text-slate-200 font-semibold">{t.user_name || `User #${t.user_id}`}</span> (ID: {t.user_id}) • Created: {formatLagosDateTime(t.created_at)}
                       </p>
 
                       <div className="space-y-3 pt-2">
@@ -1884,7 +1897,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           >
                             <div className="flex items-center justify-between font-bold text-[11px]">
                               <span>{m.sender_role === 'admin' ? '🛡️ Admin Support Team' : (m.sender_name || 'Customer')}</span>
-                              <span className="text-[10px] text-slate-400 font-normal">{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span className="text-[10px] text-slate-400 font-normal">{formatLagosTime(m.created_at)}</span>
                             </div>
 
                             {/* Text message content */}
@@ -2025,7 +2038,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             {upd.status}
                           </span>
                           <span className="text-xs text-slate-400 font-mono">
-                            {new Date(upd.created_at).toLocaleDateString()} {new Date(upd.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatLagosDate(upd.created_at)} {formatLagosTime(upd.created_at)}
                           </span>
                         </div>
 
@@ -2196,7 +2209,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           </div>
                           {intlBalanceLastUpdated && (
                             <div className="text-[11px] text-slate-400">
-                              Live sync: {intlBalanceLastUpdated.toLocaleTimeString()}
+                              Live sync: {formatLagosTime(intlBalanceLastUpdated)}
                             </div>
                           )}
                         </div>
