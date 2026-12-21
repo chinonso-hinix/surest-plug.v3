@@ -156,7 +156,11 @@ try {
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
-        if (!$allRows && $pageData && !isset($pageData[0])) {
+        $hasProductRows = $pageData === []
+            || (isset($pageData['records']) && is_array($pageData['records']))
+            || (isset($pageData['products']) && is_array($pageData['products']))
+            || (isset($pageData[0]) && is_array($pageData[0]));
+        if (!$hasProductRows) {
             lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
         }
         $out = [];
