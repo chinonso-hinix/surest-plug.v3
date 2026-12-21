@@ -296,7 +296,8 @@ app.get(['/api/cartlogs/products', '/api/logspoll/products'], async (req, res) =
   const category = typeof req.query.category === 'string' ? req.query.category : undefined;
   const pageValue = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
   const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
-  const result = await getLogsPollProducts(category, false, page);
+  const search = typeof req.query.q === 'string' ? req.query.q : '';
+  const result = await getLogsPollProducts(category, false, page, search);
   res.status(result.success ? 200 : 503).json(result);
 });
 app.post(['/api/cartlogs/order', '/api/logspoll/order'], async (_req, res) => {
