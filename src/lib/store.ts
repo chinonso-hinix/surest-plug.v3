@@ -1576,7 +1576,9 @@ class Store {
     product: CartlogsProduct,
     quantity: number = 1,
     page: number = 1,
-    requestId?: string
+    requestId?: string,
+    category: string = 'all',
+    search: string = ''
   ): Promise<{ success: boolean; error?: string; order?: Order }> {
     const idempotencyKey = requestId || `sp-al-${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -1593,6 +1595,8 @@ class Store {
           product_id: String(product.id),
           quantity,
           page: Math.max(1, Math.floor(page)),
+          main_category: category === 'all' ? undefined : category,
+          q: search.trim().slice(0, 120) || undefined,
           request_id: idempotencyKey
         })
       });
