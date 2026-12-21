@@ -125,6 +125,20 @@ function lpLedgerStatus(string $fulfillment): string {
     if (in_array($status, ['pending', 'processing', 'queued', 'in_progress'], true)) return 'processing';
     return 'unknown';
 }
+
+function lpCredentialsFromItems($orderItems): array {
+    if (!is_array($orderItems)) return [];
+    $instructions = [];
+    foreach ($orderItems as $item) {
+        if (!is_array($item)) continue;
+        $entitlements = $item['product_entitlements'] ?? null;
+        if (is_array($entitlements) && isset($entitlements['instructions']) && is_scalar($entitlements['instructions'])) {
+            $instruction = trim((string)$entitlements['instructions']);
+            if ($instruction !== '') $instructions[] = $instruction;
+        }
+    }
+    return $instructions ? ['additional_info' => implode("\n\n", $instructions)] : [];
+}
 function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
     // Lock wallet first, then ledger, matching the reservation transaction's lock order.
     $ownerStmt = $pdo->prepare("SELECT user_id FROM accounts_logs_orders WHERE id = ? LIMIT 1");
@@ -189,13 +203,20 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
     if ($payment === 'failed' || $payment === 'unpaid' || $payment === 'rejected') $mapped = 'unknown';
     if ($providerId === '') $mapped = 'unknown';
 
+    $orderItems = is_array($data['order_items'] ?? null) ? $data['order_items'] : [];
     $details = [
         'supplier' => 'LogsPoll',
         'product_id' => $ledger['product_id'],
         'fulfillment_status' => $fulfillment,
         'payment_status' => $payment,
-        'order_items' => $data['order_items'] ?? []
+        'order_items' => $orderItems
     ];
+    // LogsPoll documents delivered credentials as product_entitlements.instructions.
+    // Surface that supplier-provided text through the existing customer/admin credential view.
+    if ($mapped === 'completed') {
+        $credentials = lpCredentialsFromItems($orderItems);
+        if ($credentials) $details['credentials'] = $credentials;
+    }
     $pdo->beginTransaction();
     try {
         $pdo->prepare(
@@ -567,6 +588,7 @@ try {
             if (is_array($stored)) {
                 $providerData = lpOrderData($stored);
                 $response['order_items'] = $providerData['order_items'] ?? [];
+                $response['credentials'] = lpCredentialsFromItems($response['order_items']);
             }
         }
         lpJson(['success' => true, 'data' => $response]);
