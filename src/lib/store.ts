@@ -1567,21 +1567,81 @@ class Store {
   }
 
   /**
-   * Submit Accounts & Logs order (currently fail-closed)
-   * - Supplier cost & Cartlogs Order ID are strictly kept internal (Admin only)
-   * - Customer receives secure credentials & order reference
+   * Submit Accounts & Logs through the authenticated PHP/MySQL checkout.
+   * Wallet reservation, pricing, idempotency, supplier submission and refunds
+   * are authoritative on the server; the browser never changes wallet balances.
    */
   public async submitCartlogsOrder(
-    _userId: number,
-    _product: CartlogsProduct,
-    _quantity: number = 1
+    userId: number,
+    product: CartlogsProduct,
+    quantity: number = 1,
+    page: number = 1,
+    requestId?: string
   ): Promise<{ success: boolean; error?: string; order?: Order }> {
-    // Fail closed: never deduct from the browser/local wallet or create a paid order.
-    // Re-enable only after an authoritative atomic wallet reservation/refund ledger exists.
-    return {
-      success: false,
-      error: 'Accounts & Logs purchases are temporarily paused while secure wallet and refund protections are completed. No money has been deducted.'
-    };
+    const idempotencyKey = requestId || `sp-al-${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    try {
+      const response = await fetch('/api/logspoll.php?action=order', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey
+        },
+        body: JSON.stringify({
+          product_id: String(product.id),
+          quantity,
+          page: Math.max(1, Math.floor(page)),
+          request_id: idempotencyKey
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        const reference = result.order_reference ? ` Order reference: ${result.order_reference}.` : '';
+        return {
+          success: false,
+          error: `${result.error || 'Accounts & Logs purchase could not be completed.'}${reference}`
+        };
+      }
+
+      const data = result.data || {};
+      const orderItems = Array.isArray(data.order_items) ? data.order_items : [];
+      const instructions = orderItems
+        .map((item: any) => item?.product_entitlements?.instructions)
+        .filter((value: unknown) => typeof value === 'string' && value.trim())
+        .join('\\n\\n');
+      const status = data.status === 'completed' ? 'completed' : 'processing';
+      const credentials = instructions ? { additional_info: instructions } : undefined;
+      const order: Order = {
+        id: Number(data.id || 0),
+        order_reference: String(data.order_reference || ''),
+        user_id: userId,
+        product_name: product.title,
+        category: 'accounts_logs',
+        amount: Number(data.amount ?? product.price),
+        status,
+        payment_status: 'paid',
+        customer_details: {
+          supplier: 'logspoll',
+          product_id: String(product.id),
+          logspoll_order_id: data.provider_order_id || undefined,
+          fulfillment_status: data.fulfillment_status || status,
+          payment_status: data.payment_status || 'paid',
+          ...(credentials ? { credentials } : {})
+        },
+        created_at: data.created_at || new Date().toISOString()
+      };
+      if (!order.order_reference) {
+        return { success: false, error: 'LogsPoll accepted the request but did not return an order reference. Check your Orders page before trying again.' };
+      }
+      return { success: true, order };
+    } catch {
+      return {
+        success: false,
+        error: 'The connection was interrupted. Your order may still be processing; do not start a new purchase. Check your Orders page before trying again.'
+      };
+    }
   }
 
   /**
