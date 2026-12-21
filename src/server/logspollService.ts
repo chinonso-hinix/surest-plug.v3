@@ -62,6 +62,13 @@ function records<T>(value: any): T[] {
   return [];
 }
 
+function hasProductRecords(value: any): boolean {
+  if (Array.isArray(value)) return true;
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value.records) || Array.isArray(value.products)) return true;
+  return value.data && typeof value.data === 'object' ? hasProductRecords(value.data) : false;
+}
+
 export async function getLogsPollCategories(isAdmin = false) {
   const result = await request<any>('/categories');
   if (!result.success) return { success: false, error: result.error };
@@ -84,6 +91,9 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
   const result = await request<any>(`/products?${params.toString()}`);
   if (!result.success) return { success: false, error: result.error };
   const pageData = (result.data as any)?.data || result.data;
+  if (!hasProductRecords(pageData)) {
+    return { success: false, error: 'LogsPoll returned an invalid catalogue page.' };
+  }
   const rows = records<any>(pageData);
   const data = rows
     .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || p.category || ''}`))
