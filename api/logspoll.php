@@ -411,6 +411,34 @@ try {
             lpJson(['success' => false, 'error' => 'A valid product_id, quantity of 1, page, and request_id are required.'], 400);
         }
 
+        // Resolve an existing idempotency key before depending on the live catalogue.
+        // A retry must still find its saved order if the product disappears or LogsPoll is offline.
+        $pdo = getDBConnection();
+        $userId = (int)$user['id'];
+        $preflightStmt = $pdo->prepare(
+            "SELECT order_reference, status, provider_order_id
+             FROM accounts_logs_orders WHERE user_id = ? AND idempotency_key = ? LIMIT 1"
+        );
+        $preflightStmt->execute([$userId, $idempotencyKey]);
+        $preflight = $preflightStmt->fetch(PDO::FETCH_ASSOC);
+        if ($preflight) {
+            if (!empty($preflight['provider_order_id'])) {
+                lpJson(['success' => true, 'duplicate' => true, 'data' => [
+                    'order_reference' => $preflight['order_reference'],
+                    'status' => $preflight['status'],
+                    'provider_order_id' => $preflight['provider_order_id']
+                ]]);
+            }
+            lpJson([
+                'success' => false,
+                'duplicate' => true,
+                'code' => 'ORDER_RECONCILIATION_REQUIRED',
+                'order_reference' => $preflight['order_reference'],
+                'status' => $preflight['status'],
+                'error' => 'This request already has a saved reservation. Check its order status; do not submit it again.'
+            ], 202);
+        }
+
         // Re-read the supplier catalogue server-side. Never trust a client-supplied price.
         $catalogue = lpRequest('/products?availability=in-stock&page=' . $page);
         if (!$catalogue['ok']) lpJson(['success' => false, 'error' => $catalogue['error']], 503);
@@ -431,9 +459,6 @@ try {
             lpJson(['success' => false, 'error' => 'This product is out of stock or has an invalid price.'], 409);
         }
         $productName = trim((string)($supplierProduct['name'] ?? $supplierProduct['title'] ?? 'Account'));
-        $pdo = getDBConnection();
-        $userId = (int)$user['id'];
-
         // Lock the wallet and check idempotency in the same transaction.
         $pdo->beginTransaction();
         try {
@@ -452,20 +477,15 @@ try {
                     $pdo->commit();
                     lpJson(['success' => true, 'duplicate' => true, 'data' => ['order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'provider_order_id' => $existing['provider_order_id']]]);
                 }
-                if (!in_array($existing['status'], ['reserved', 'submitted', 'unknown', 'processing'], true)) {
-                    $pdo->commit();
-                    lpJson(['success' => false, 'duplicate' => true, 'order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'error' => 'This request has already been processed.']);
-                }
-                // Reuse the persisted supplier payload and same idempotency key after an
-                // interrupted/uncertain request. LogsPoll guarantees this cannot double-order.
-                $ledgerId = (int)$existing['id'];
-                $orderReference = (string)$existing['order_reference'];
-                $payload = json_decode((string)$existing['request_payload'], true);
-                if (!is_array($payload) || (string)($payload['request_id'] ?? '') !== $idempotencyKey) {
-                    $pdo->rollBack();
-                    lpJson(['success' => false, 'code' => 'ORDER_RECONCILIATION_REQUIRED', 'order_reference' => $orderReference, 'error' => 'The saved supplier request needs administrator reconciliation.'], 202);
-                }
                 $pdo->commit();
+                lpJson([
+                    'success' => false,
+                    'duplicate' => true,
+                    'code' => 'ORDER_RECONCILIATION_REQUIRED',
+                    'order_reference' => $existing['order_reference'],
+                    'status' => $existing['status'],
+                    'error' => 'This request already has a saved reservation. Check its order status; do not submit it again.'
+                ], 202);
             } else {
                 $before = (float)$wallet['balance'];
                 if ($before < $sellingPrice) {
