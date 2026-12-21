@@ -251,9 +251,6 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
             Live LogsPoll catalogue and stock for Accounts & Logs. Supplier costs are kept separate; customer prices use Surest Plug’s existing pricing formula.
           </p>
-          <p className="mt-3 rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">
-            Customer Accounts & Logs checkout uses the MySQL wallet, order, transaction, and refund ledger. Reseller Accounts & Logs checkout remains unavailable until its separate reseller-safe flow is implemented.
-          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
