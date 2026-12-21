@@ -95,7 +95,7 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
       const sellingPrice = supplierPrice > 0 ? calculateSellingPrice(supplierPrice) : 0;
       const stock = Number(p.available_quantity ?? p.stock ?? 0);
       const rawCategory = String(p.category_name || p.category || '').trim();
-      const productCategory = /^server\\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
+      const productCategory = /^server\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
