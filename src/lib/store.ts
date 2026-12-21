@@ -3089,93 +3089,76 @@ class Store {
   }
 
 
-  // Deposits
-  public createDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string) {
+  // Deposits: MySQL is authoritative for manual funding requests.
+  public async fetchWalletDeposits(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=deposits', { credentials: 'same-origin' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.deposits)) {
+        return { success: false, error: result.error || 'Unable to load deposit requests.' };
+      }
+      const remote = result.deposits.map((row: any): Deposit => ({
+        id: Number(row.id || 0),
+        deposit_reference: String(row.deposit_reference || ''),
+        user_id: Number(row.user_id || 0),
+        user_name: row.user_name || '',
+        user_email: row.user_email || '',
+        amount: Number(row.amount || 0),
+        payment_method: String(row.payment_method || ''),
+        payment_reference: row.payment_reference || '',
+        proof_image: row.proof_image || undefined,
+        status: row.status,
+        admin_note: row.admin_note || undefined,
+        reviewed_by: row.reviewed_by == null ? undefined : Number(row.reviewed_by),
+        created_at: row.created_at || new Date().toISOString(),
+        reviewed_at: row.reviewed_at || undefined
+      }));
+      const ids = new Set(remote.map(d => d.id));
+      this.deposits = [...this.deposits.filter(d => !ids.has(d.id)), ...remote]
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load deposit requests.' };
+    }
+  }
+
+  public async createDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string) {
     return this.submitDeposit(userId, amount, paymentMethod, reference, proofImage);
   }
 
-  public submitDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string): { success: boolean; error?: string; deposit?: Deposit } {
-    const user = this.users.find(u => u.id === userId);
-    if (!user) {
-      return { success: false, error: 'User not found.' };
-    }
-
-    if (!amount || isNaN(amount) || amount < 1000) {
+  public async submitDeposit(
+    _userId: number,
+    amount: number,
+    paymentMethod: string,
+    reference?: string,
+    proofImage?: string
+  ): Promise<{ success: boolean; error?: string; deposit?: Deposit }> {
+    if (!amount || !Number.isFinite(amount) || amount < 1000) {
       return { success: false, error: 'Minimum funding amount is ₦1,000.' };
     }
-
-    const depositRef = `SP-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const newDeposit: Deposit = {
-      id: this.deposits.length > 0 ? Math.max(...this.deposits.map(d => d.id)) + 1 : 1,
-      deposit_reference: depositRef,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      amount,
-      payment_method: paymentMethod,
-      payment_reference: reference || `TX-${Date.now()}`,
-      proof_image: proofImage && !proofImage.startsWith('data:') ? proofImage : (proofImage ? 'receipt_uploaded' : undefined),
-      status: 'pending',
-      created_at: new Date().toISOString()
-    };
-
-    if (proofImage) {
-      idbSet(`dep_proof_${newDeposit.id}`, proofImage);
-    }
-
-    this.deposits.unshift(newDeposit);
-    syncDepositToFirestore(newDeposit, user.firebase_uid);
-
-    // Record authoritative pending transaction
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: 'deposit',
-      amount,
-      currency: 'NGN',
-      balance_before: user.balance,
-      balance_after: user.balance,
-      reference: depositRef,
-      payment_reference: reference || `TX-${Date.now()}`,
-      status: 'pending',
-      description: `Wallet deposit via ${paymentMethod} (Pending verification)`,
-      payment_method: paymentMethod,
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: 'Deposit Submitted',
-      message: `Deposit request for ₦${amount.toLocaleString()} (Ref: ${depositRef}) has been submitted for admin verification.`,
-      type: 'deposit',
-      reference_id: newDeposit.id,
-      link_route: 'wallet',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    const adminUser = this.users.find(u => u.role === 'admin');
-    if (adminUser) {
-      this.notifications.unshift({
-        id: Date.now() + 2,
-        user_id: adminUser.id,
-        title: 'New Deposit Awaiting Review',
-        message: `Customer ${user.full_name} (${user.email}) submitted a deposit of ₦${amount.toLocaleString()} for review.`,
-        type: 'deposit',
-        reference_id: newDeposit.id,
-        read_status: false,
-        created_at: new Date().toISOString()
+    if (!proofImage) return { success: false, error: 'A payment receipt is required.' };
+    try {
+      const response = await fetch('/api/wallet.php?action=submit', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          payment_method: paymentMethod,
+          payment_reference: reference || '',
+          proof_image: proofImage
+        })
       });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.deposit) {
+        return { success: false, error: result.error || 'Deposit request could not be submitted.' };
+      }
+      await this.fetchWalletDeposits();
+      return { success: true, deposit: result.deposit as Deposit };
+    } catch {
+      return { success: false, error: 'Deposit request could not be submitted. Please try again.' };
     }
-
-    this.save();
-    return { success: true, deposit: newDeposit };
   }
 
   /**
