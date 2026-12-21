@@ -547,6 +547,28 @@ class Store {
     return this.getUsers();
   }
 
+  /** Replace the admin user cache with the authenticated MySQL user directory. */
+  public syncServerUsers(users: User[]): void {
+    if (!Array.isArray(users)) return;
+    this.users = users.map((user) => ({
+      ...user,
+      id: Number(user.id),
+      balance: Number(user.balance || 0),
+      referral_unlocked: Boolean(user.referral_unlocked),
+      welcome_seen: Boolean(user.welcome_seen),
+      admin_welcome_seen: Boolean(user.admin_welcome_seen)
+    }));
+
+    if (this.currentUser) {
+      const fresh = this.users.find((user) => user.id === this.currentUser?.id);
+      if (fresh) {
+        this.currentUser = fresh;
+        saveToStorage(STORAGE_KEYS.AUTH, fresh);
+      }
+    }
+    this.save();
+  }
+
   public getOrders(userId?: number): Order[] {
     if (userId) return newestFirst(this.orders.filter(o => o.user_id === userId));
     return newestFirst(this.orders);
@@ -600,6 +622,39 @@ class Store {
 
   public getUserSupportTickets(userId: number): SupportTicket[] {
     return this.getSupportTickets(userId);
+  }
+
+  /** Merge MySQL support tickets into the cache without discarding older local/Firestore history. */
+  public syncServerSupportTickets(tickets: SupportTicket[]): void {
+    if (!Array.isArray(tickets)) return;
+    const merged = new Map<string, SupportTicket>();
+    for (const ticket of this.supportTickets) {
+      const key = String(ticket.ticket_code || ticket.id);
+      merged.set(key, ticket);
+    }
+    for (const ticket of tickets) {
+      const normalized: SupportTicket = {
+        ...ticket,
+        id: Number(ticket.id),
+        user_id: Number(ticket.user_id),
+        messages: Array.isArray(ticket.messages)
+          ? ticket.messages.map((message) => ({
+              ...message,
+              id: Number(message.id),
+              ticket_id: Number(message.ticket_id),
+              sender_id: Number(message.sender_id),
+              audio_duration: Number(message.audio_duration || 0)
+            }))
+          : []
+      };
+      const key = String(normalized.ticket_code || normalized.id);
+      merged.set(key, { ...merged.get(key), ...normalized });
+    }
+    this.supportTickets = Array.from(merged.values()).sort(
+      (a, b) => new Date(b.updated_at || b.created_at).getTime() -
+                new Date(a.updated_at || a.created_at).getTime()
+    );
+    this.save();
   }
 
   public getNotifications(userId: number): Notification[] {
