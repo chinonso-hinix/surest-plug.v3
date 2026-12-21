@@ -149,7 +149,7 @@ export async function testLogsPollConnection() {
   const [balance, categories, products] = await Promise.all([
     request<any>('/balance', true),
     request<any>('/categories'),
-    request<any>('/products?limit=1')
+    request<any>('/products?page=1')
   ]);
   if (!balance.success || !categories.success || !products.success) {
     const error = !balance.success ? balance.error : !categories.success ? categories.error : products.error;
