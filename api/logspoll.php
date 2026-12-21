@@ -516,8 +516,8 @@ try {
                 } else {
                     $pdo->prepare("UPDATE accounts_logs_orders SET status = 'failed', failure_reason = ?, updated_at = NOW() WHERE id = ?")
                         ->execute([substr((string)$retry['error'], 0, 2000), (int)$ledger['id']]);
-                    lpRefundReservation($pdo, (int)$ledger['id'], (string)$retry['error']);
-                    $ledger['status'] = 'refunded';
+                    $refundSucceeded = lpRefundReservation($pdo, (int)$ledger['id'], (string)$retry['error']);
+                    $ledger['status'] = $refundSucceeded ? 'refunded' : 'refund_pending';
                 }
             }
         }
