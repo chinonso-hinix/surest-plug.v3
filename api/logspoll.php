@@ -212,10 +212,18 @@ try {
         }
         $catData = lpData($cats['body']);
         $productData = lpData($prods['body']);
-        $categoryRows = $catData['records'] ?? $catData['categories'] ?? (isset($catData[0]) ? $catData : []);
+        $categoryRows = $catData['records'] ?? $catData['categories'] ?? (isset($catData[0]) ? $catData : null);
         $productRows = lpRecords($productData, ['records', 'products']);
-        // Confirm credentials without exposing the supplier's private wallet balance in admin diagnostics.
-        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => is_array($categoryRows) ? count($categoryRows) : 0, 'products_count' => (int)($productData['total'] ?? (is_array($productRows) ? count($productRows) : 0))]]);
+        $hasCategories = $catData === [] || is_array($categoryRows);
+        $hasProducts = $productData === []
+            || isset($productData['records']) && is_array($productData['records'])
+            || isset($productData['products']) && is_array($productData['products'])
+            || isset($productData[0]) && is_array($productData[0]);
+        if (!$hasCategories || !$hasProducts) {
+            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue response during connection testing.'], 503);
+        }
+        // Confirm credentials and catalogue shape without exposing the supplier's private wallet balance.
+        lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => count($categoryRows), 'products_count' => (int)($productData['total'] ?? count($productRows))]]);
     }
 
     if ($action === 'order' && $method === 'POST') {
