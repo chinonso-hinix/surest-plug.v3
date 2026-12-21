@@ -9,7 +9,7 @@ header('Cache-Control: no-store');
 header('Access-Control-Allow-Origin: ' . (isset($_SERVER['HTTP_ORIGIN']) && parse_url($_SERVER['HTTP_ORIGIN'], PHP_URL_HOST) === ($_SERVER['HTTP_HOST'] ?? '') ? $_SERVER['HTTP_ORIGIN'] : 'https://' . ($_SERVER['HTTP_HOST'] ?? 'localhost')));
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Requested-With');
+header('Access-Control-Allow-Headers: Content-Type, X-Requested-With, Idempotency-Key');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 
@@ -453,7 +453,7 @@ try {
         // LogsPoll confirms supplier-side idempotency. A retry with the same key cannot double-submit.
         $provider = lpRequest('/orders', true, $payload, $idempotencyKey);
         if (!$provider['ok']) {
-            if (!empty($provider['ambiguous']) || (int)$provider['status'] >= 500 || (int)$provider['status'] === 0) {
+            if (!empty($provider['ambiguous']) || in_array((int)$provider['status'], [0, 408, 409, 425, 429], true) || (int)$provider['status'] >= 500) {
                 $pdo->prepare("UPDATE accounts_logs_orders SET status = 'unknown', failure_reason = ?, updated_at = NOW() WHERE id = ?")
                     ->execute([substr((string)$provider['error'], 0, 2000), $ledgerId]);
                 lpJson(['success' => false, 'code' => 'ORDER_STATUS_UNKNOWN', 'order_reference' => $orderReference, 'error' => 'The supplier response is uncertain. Your wallet debit is safely recorded; do not submit another order. Check this order status.'], 202);
