@@ -279,7 +279,7 @@ export const App: React.FC = () => {
         return;
       }
       store.syncServerSupportTickets(data.tickets as SupportTicket[]);
-      setSupportTickets(store.getAllSupportTickets());
+      setSupportTickets(store.getSupportTickets());
     } catch (error) {
       console.error('Support tickets request failed:', error);
     }
