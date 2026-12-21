@@ -182,7 +182,8 @@ class Store {
   private referralRewards: ReferralReward[] = [];
   private siteUpdates: SiteUpdate[] = [];
   private settings: SystemSettings = DEFAULT_SETTINGS;
-  private currentUser: User | null = null;\n  private serverAuthenticatedUser: User | null = null;
+  private currentUser: User | null = null;
+  private serverAuthenticatedUser: User | null = null;
   private listeners: (() => void)[] = [];
   private processedPaystackReferences: Set<string> = new Set<string>();
 
