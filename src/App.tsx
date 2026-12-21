@@ -56,7 +56,7 @@ const PUBLIC_PATH_ROUTES: Record<string, string> = Object.fromEntries(
 );
 
 const routeFromPathname = (pathname: string): string => {
-  const normalized = pathname.length > 1 ? pathname.replace(/\\/+$/, '') : pathname;
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   return PUBLIC_PATH_ROUTES[normalized] || (['/dashboard', '/admin', '/login', '/register'].includes(normalized) ? normalized.slice(1) : 'home');
 };
 
