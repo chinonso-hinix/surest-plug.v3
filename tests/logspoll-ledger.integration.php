@@ -112,9 +112,13 @@ foreach ($children as $pid) {
 assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent refunds must credit the wallet exactly once.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='refund'")->fetchColumn(), 'Exactly one refund transaction must exist.');
 assertSameValue('refunded', (string)$pdo->query("SELECT status FROM accounts_logs_orders WHERE id={$refundLedgerId}")->fetchColumn(), 'Ledger must finish refunded.');
-assertSameValue('refunded', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-REFUND-TEST'")->fetchColumn(), 'Customer order history must show refunded.');
+$refundOrderStmt = $pdo->prepare("SELECT o.status FROM orders o JOIN accounts_logs_orders a ON a.order_reference = o.order_reference WHERE a.id = ?");
+$refundOrderStmt->execute([$refundLedgerId]);
+assertSameValue('refunded', (string)$refundOrderStmt->fetchColumn(), 'Customer order history must show refunded.');
 assertSameValue(true, lpRefundReservation($pdo, $refundLedgerId, 'Repeated refund check'), 'A repeated refund must be idempotently successful.');
-assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Repeated refund must not credit the wallet again.');
+$duplicateAfterRefund = lpReserveOrder($pdo, $userId, 'reserve-test-key-0001', 'product-1', 'Test account', 200.00, 100.00);
+assertSameValue(true, $duplicateAfterRefund['duplicate'] ?? false, 'Reusing a refunded order idempotency key must not create a fresh debit.');
+assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Repeated refund or duplicate retry must not change the wallet again.');
 
 // A delayed processing response must not downgrade a completed order or erase its credentials.
 $completedBody = [
@@ -136,6 +140,8 @@ assertSameValue('completed', $result['status'], 'A stale supplier response must 
 assertSameValue('completed', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), 'A stale supplier response must not downgrade order history.');
 $storedDetails = json_decode((string)$pdo->query("SELECT customer_details FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), true);
 assertSameValue('login@example.test:secret', $storedDetails['credentials']['additional_info'] ?? null, 'Previously delivered credentials must remain intact.');
+assertSameValue(false, lpRefundReservation($pdo, $completedLedgerId, 'Must not refund a supplier-accepted order'), 'A supplier-accepted order must never be refunded by the reservation refund helper.');
+assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'A provider-accepted order must not trigger a wallet refund.');
 
 // Pending supplier responses must not expose entitlements through customer order details.
 $pendingBody = ['order_id' => 'lp-order-pending', 'fulfillment_status' => 'processing', 'payment_status' => 'paid',
