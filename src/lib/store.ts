@@ -3123,6 +3123,30 @@ class Store {
     }
   }
 
+  public async fetchUserServerTransactions(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/wallet.php?action=transactions', { credentials: 'same-origin' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.transactions)) {
+        return { success: false, error: result.error || 'Unable to load wallet transactions.' };
+      }
+      const remote = result.transactions.map((row: any): Transaction => ({
+        id: Number(row.id || 0), user_id: Number(row.user_id || 0),
+        user_name: row.user_name || '', user_email: row.user_email || '',
+        type: row.type, amount: Number(row.amount || 0), currency: row.currency || 'NGN',
+        balance_before: Number(row.balance_before || 0), balance_after: Number(row.balance_after || 0),
+        reference: String(row.reference || ''), description: String(row.description || ''),
+        status: row.status, created_at: row.created_at || new Date().toISOString()
+      })).filter((tx: Transaction) => Boolean(tx.reference));
+      const refs = new Set(remote.map(tx => tx.reference));
+      this.transactions = [...this.transactions.filter(tx => !refs.has(tx.reference)), ...remote];
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load wallet transactions.' };
+    }
+  }
+
   public async createDeposit(userId: number, amount: number, paymentMethod: string, reference?: string, proofImage?: string) {
     return this.submitDeposit(userId, amount, paymentMethod, reference, proofImage);
   }
