@@ -1589,7 +1589,7 @@ class Store {
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
     try {
-      const res = await fetch('/api/logspoll/test', {
+      const res = await fetch('/api/logspoll.php?action=test', {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' }
       });
