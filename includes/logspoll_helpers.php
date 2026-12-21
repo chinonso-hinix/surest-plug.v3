@@ -90,8 +90,6 @@ function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
 
 function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): array {
     $data = lpOrderData($providerBody);
-    // Only use documented order identifiers for GET /orders/:id; a payment/reference token
-    // is not assumed to be a valid provider order ID.
     $providerId = trim((string)($data['order_id'] ?? $data['id'] ?? ''));
     $fulfillment = strtolower(trim((string)($data['fulfillment_status'] ?? '')));
     $payment = strtolower(trim((string)($data['payment_status'] ?? '')));
@@ -99,29 +97,51 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
     if ($payment === 'failed' || $payment === 'unpaid' || $payment === 'rejected') $mapped = 'unknown';
     if ($providerId === '') $mapped = 'unknown';
 
-    $orderItems = is_array($data['order_items'] ?? null) ? $data['order_items'] : [];
-    $details = [
-        'supplier' => 'logspoll',
-        'product_id' => $ledger['product_id'],
-        'logspoll_order_id' => $providerId,
-        'fulfillment_status' => $fulfillment,
-        'payment_status' => $payment
-    ];
-    // LogsPoll documents delivered credentials as product_entitlements.instructions.
-    // Do not expose order_items or entitlement instructions until fulfillment is completed.
-    if ($mapped === 'completed') {
-        $details['order_items'] = $orderItems;
-        $credentials = lpCredentialsFromItems($orderItems);
-        if ($credentials) $details['credentials'] = $credentials;
-    }
     $pdo->beginTransaction();
     try {
+        // Serialize status updates and never let a delayed supplier response downgrade
+        // a completed order or overwrite the credentials already persisted for it.
+        $currentStmt = $pdo->prepare(
+            "SELECT status, provider_order_id, provider_response FROM accounts_logs_orders WHERE id = ? FOR UPDATE"
+        );
+        $currentStmt->execute([(int)$ledger['id']]);
+        $current = $currentStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$current) throw new RuntimeException('LogsPoll order ledger record was not found.');
+        if ($current['status'] === 'completed' && $mapped !== 'completed') {
+            $providerId = trim((string)($current['provider_order_id'] ?? $providerId));
+            $savedBody = json_decode((string)($current['provider_response'] ?? ''), true);
+            if (is_array($savedBody)) {
+                $providerBody = $savedBody;
+                $data = lpOrderData($savedBody);
+                $fulfillment = strtolower(trim((string)($data['fulfillment_status'] ?? 'completed')));
+                $payment = strtolower(trim((string)($data['payment_status'] ?? '')));
+            } else {
+                $fulfillment = 'completed';
+            }
+            $mapped = 'completed';
+        }
+        if ($providerId === '') $providerId = trim((string)($current['provider_order_id'] ?? ''));
+        $orderItems = is_array($data['order_items'] ?? null) ? $data['order_items'] : [];
+        $details = [
+            'supplier' => 'logspoll',
+            'product_id' => $ledger['product_id'],
+            'logspoll_order_id' => $providerId,
+            'fulfillment_status' => $fulfillment,
+            'payment_status' => $payment
+        ];
+        // Entitlements are returned only after completed fulfillment.
+        if ($mapped === 'completed') {
+            $details['order_items'] = $orderItems;
+            $credentials = lpCredentialsFromItems($orderItems);
+            if ($credentials) $details['credentials'] = $credentials;
+        }
+        $storedResponse = json_encode($providerBody, JSON_UNESCAPED_SLASHES);
         $pdo->prepare(
             "UPDATE accounts_logs_orders SET provider_order_id = COALESCE(NULLIF(?, ''), provider_order_id),
              status = ?, provider_response = ?, submitted_at = COALESCE(submitted_at, NOW()),
              completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
              updated_at = NOW() WHERE id = ?"
-        )->execute([$providerId, $mapped, json_encode($providerBody, JSON_UNESCAPED_SLASHES), $mapped, (int)$ledger['id']]);
+        )->execute([$providerId, $mapped, $storedResponse, $mapped, (int)$ledger['id']]);
         $orderStatus = $mapped === 'completed' ? 'completed' : 'processing';
         $customerDetails = json_encode($details, JSON_UNESCAPED_SLASHES);
         $pdo->prepare(
@@ -137,4 +157,3 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
     if ($mapped === 'completed') $result['order_items'] = $orderItems;
     return $result;
 }
-
