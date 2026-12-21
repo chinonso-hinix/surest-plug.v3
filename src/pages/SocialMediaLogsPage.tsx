@@ -172,9 +172,9 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           {categories.map(cat => (
             <button
               key={`cat-tab-${cat.id}`}
-              onClick={() => { setSelectedCategory(cat.slug || cat.name); setCatalogPage(1); }}
+              onClick={() => { setSelectedCategory(cat.id || cat.slug || cat.name); setCatalogPage(1); }}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                selectedCategory.toLowerCase() === (cat.slug || cat.name).toLowerCase()
+                selectedCategory.toLowerCase() === (cat.id || cat.slug || cat.name).toLowerCase()
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
