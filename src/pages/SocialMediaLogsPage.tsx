@@ -10,7 +10,7 @@
  * - Safety guidance for newly acquired accounts
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, CartlogsProduct, CartlogsCategory, Order } from '../types';
 import { store } from '../lib/store';
 import { useBodyScrollLock } from '../lib/scrollLock';
