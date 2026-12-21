@@ -65,6 +65,10 @@ $pdo->exec($migration);
 $pdo->prepare("INSERT INTO users (balance, account_status) VALUES (1000.00, 'active')")->execute();
 $userId = (int)$pdo->lastInsertId();
 
+// Do not fork while the parent has an open PDO socket: child teardown can close
+// the inherited descriptor and invalidate the parent's MySQL connection.
+$pdo = null;
+$pdo = null;
 // Two independent requests with the same idempotency key must reserve and debit only once.
 if (!function_exists('pcntl_fork')) throw new RuntimeException('pcntl is required for concurrent ledger integration tests.');
 $reserveWorkers = [];
@@ -87,12 +91,15 @@ foreach ($reserveWorkers as $pid) {
     pcntl_waitpid($pid, $status);
     assertSameValue(0, pcntl_wexitstatus($status), 'Concurrent reservation worker failed.');
 }
+$pdo = new PDO($dsn, $user, $pass, $options);
 assertSameValue('800.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent duplicate reservations must debit the wallet once.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM accounts_logs_orders WHERE user_id={$userId} AND idempotency_key='reserve-test-key-0001'")->fetchColumn(), 'A single idempotency key must create one ledger row.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='purchase'")->fetchColumn(), 'A single idempotency key must create one purchase transaction.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM orders WHERE order_reference IN (SELECT order_reference FROM accounts_logs_orders WHERE user_id={$userId})")->fetchColumn(), 'A single idempotency key must create one order-history row.');
 $refundLedgerId = (int)$pdo->query("SELECT id FROM accounts_logs_orders WHERE user_id={$userId} AND idempotency_key='reserve-test-key-0001'")->fetchColumn();
 
+// Again close the parent connection before forking concurrent refund workers.
+$pdo = null;
 // Run two independent refund attempts concurrently against the same reservation.
 if (!function_exists('pcntl_fork')) throw new RuntimeException('pcntl is required for the concurrent refund integration test.');
 $children = [];
@@ -115,6 +122,7 @@ foreach ($children as $pid) {
     pcntl_waitpid($pid, $status);
     assertSameValue(0, pcntl_wexitstatus($status), 'Concurrent refund worker failed.');
 }
+$pdo = new PDO($dsn, $user, $pass, $options);
 assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent refunds must credit the wallet exactly once.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='refund'")->fetchColumn(), 'Exactly one refund transaction must exist.');
 assertSameValue('refunded', (string)$pdo->query("SELECT status FROM accounts_logs_orders WHERE id={$refundLedgerId}")->fetchColumn(), 'Ledger must finish refunded.');
