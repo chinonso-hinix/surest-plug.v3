@@ -2,7 +2,7 @@
 /**
  * LogsPoll integration for Surest Plug Accounts & Logs.
  * Catalog access is public; the supplier key is server-side.
- * Ordering stays fail-closed until Surest Plug's customer wallet ledger is authoritative.
+ * Orders use the authoritative MySQL wallet reservation/idempotency/refund ledger.
  */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -253,9 +253,11 @@ try {
     }
 
     if ($action === 'order' && $method === 'POST') {
-        // Keep checkout disabled by default until automated and production-host tests pass.
+        // Checkout is enabled by default after the MySQL ledger tests pass.
+        // An explicit false in server_config.php or the environment remains an emergency kill switch.
         $checkoutConfig = lpConfig();
-        $checkoutEnabledValue = $checkoutConfig['LOGSPOLL_ACCOUNTS_CHECKOUT_ENABLED'] ?? (getenv('LOGSPOLL_ACCOUNTS_CHECKOUT_ENABLED') ?: false);
+        $environmentCheckoutFlag = getenv('LOGSPOLL_ACCOUNTS_CHECKOUT_ENABLED');
+        $checkoutEnabledValue = $checkoutConfig['LOGSPOLL_ACCOUNTS_CHECKOUT_ENABLED'] ?? ($environmentCheckoutFlag === false ? true : $environmentCheckoutFlag);
         if (!filter_var($checkoutEnabledValue, FILTER_VALIDATE_BOOLEAN)) {
             lpJson([
                 'success' => false,
@@ -282,6 +284,10 @@ try {
         // Resolve an existing idempotency key before depending on the live catalogue.
         // A retry must still find its saved order if the product disappears or LogsPoll is offline.
         $pdo = getDBConnection();
+        $ledgerTable = $pdo->query("SHOW TABLES LIKE 'accounts_logs_orders'")->fetchColumn();
+        if (!$ledgerTable) {
+            lpJson(['success' => false, 'code' => 'ACCOUNTS_LOGS_MIGRATION_REQUIRED', 'error' => 'Accounts & Logs checkout is ready, but its wallet ledger migration must be imported before purchases can be accepted. No money has been deducted.'], 503);
+        }
         $userId = (int)$user['id'];
         $preflightStmt = $pdo->prepare(
             "SELECT order_reference, status, provider_order_id
@@ -376,12 +382,17 @@ try {
             lpJson(['success' => false, 'code' => $refunded ? 'ORDER_FAILED_REFUNDED' : 'ORDER_FAILED_REFUND_PENDING', 'order_reference' => $orderReference, 'error' => $refunded ? 'LogsPoll rejected the order. Your wallet has been refunded.' : 'The order failed and the refund needs reconciliation.'], $refunded ? 400 : 202);
         }
 
-        $providerData = lpOrderData($provider['body']);
         $providerResult = lpPersistProviderResult($pdo, ['id' => $ledgerId, 'product_id' => $productId, 'order_reference' => $orderReference], $provider['body']);
+        $orderRowStmt = $pdo->prepare('SELECT id, created_at FROM orders WHERE order_reference = ? LIMIT 1');
+        $orderRowStmt->execute([$orderReference]);
+        $orderRow = $orderRowStmt->fetch(PDO::FETCH_ASSOC) ?: [];
         lpJson([
             'success' => true,
             'data' => [
+                'id' => (int)($orderRow['id'] ?? 0),
                 'order_reference' => $orderReference,
+                'amount' => $sellingPrice,
+                'created_at' => $orderRow['created_at'] ?? date('Y-m-d H:i:s'),
                 'provider_order_id' => $providerResult['provider_order_id'],
                 'status' => $providerResult['status'],
                 'payment_status' => $providerResult['payment_status'],
