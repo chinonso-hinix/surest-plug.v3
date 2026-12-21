@@ -394,6 +394,49 @@ try {
         ], 201);
     }
 
+    if ($action === 'my_orders' && $method === 'GET') {
+        $user = getCurrentUser();
+        if (!$user) lpJson(['success' => false, 'error' => 'Please sign in to view your orders.'], 401);
+        $pdo = getDBConnection();
+        $stmt = $pdo->prepare(
+            "SELECT l.order_reference, l.product_name, l.amount, l.currency, l.status AS ledger_status,
+                    l.created_at, l.submitted_at, l.completed_at, l.refunded_at,
+                    o.id AS order_id, o.status AS order_status, o.payment_status, o.customer_details
+             FROM accounts_logs_orders l
+             LEFT JOIN orders o ON o.order_reference = l.order_reference
+             WHERE l.user_id = ?
+             ORDER BY l.created_at DESC
+             LIMIT 200"
+        );
+        $stmt->execute([(int)$user['id']]);
+        $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $details = json_decode((string)($row['customer_details'] ?? ''), true);
+            if (!is_array($details)) $details = [];
+            // Return only customer-facing delivery information; never expose raw provider payloads.
+            $rows[] = [
+                'id' => (int)($row['order_id'] ?? 0),
+                'order_reference' => (string)$row['order_reference'],
+                'product_name' => (string)$row['product_name'],
+                'category' => 'accounts_logs',
+                'amount' => (float)$row['amount'],
+                'currency' => (string)$row['currency'],
+                'status' => (string)$row['ledger_status'],
+                'payment_status' => (string)($row['payment_status'] ?? ($row['ledger_status'] === 'refunded' ? 'refunded' : 'paid')),
+                'customer_details' => [
+                    'supplier' => 'logspoll',
+                    'fulfillment_status' => (string)($details['fulfillment_status'] ?? $row['ledger_status']),
+                    'payment_status' => (string)($details['payment_status'] ?? ($row['payment_status'] ?? 'paid')),
+                    'credentials' => is_array($details['credentials'] ?? null) ? $details['credentials'] : [],
+                    'order_items' => is_array($details['order_items'] ?? null) ? $details['order_items'] : []
+                ],
+                'created_at' => (string)$row['created_at'],
+                'updated_at' => (string)($row['completed_at'] ?? $row['submitted_at'] ?? $row['created_at'])
+            ];
+        }
+        lpJson(['success' => true, 'data' => $rows]);
+    }
+
     if ($action === 'status' && $method === 'GET') {
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'Please sign in to view order status.'], 401);
