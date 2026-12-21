@@ -3917,13 +3917,55 @@ class Store {
     return { success: true };
   }
 
-  public updateSettings(newSettings: Partial<SystemSettings>): { success: boolean } {
-    this.settings = {
-      ...this.settings,
-      ...newSettings
-    };
-    this.save();
-    return { success: true };
+  public async fetchSiteSettings(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/site-settings.php', { credentials: 'same-origin' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.settings) {
+        return { success: false, error: result.error || 'Unable to load site settings.' };
+      }
+      const remote = result.settings;
+      const enabled = remote.announcement_enabled === undefined
+        ? this.settings.announcement_enabled ?? this.settings.announcementEnabled ?? true
+        : !['0', 'false', 'off'].includes(String(remote.announcement_enabled).toLowerCase());
+      this.settings = {
+        ...this.settings,
+        ...remote,
+        announcement_headline: remote.announcement_headline ?? this.settings.announcement_headline,
+        announcementHeadline: remote.announcement_headline ?? this.settings.announcementHeadline,
+        announcement_enabled: enabled,
+        announcementEnabled: enabled
+      };
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to load site settings.' };
+    }
+  }
+
+  public async updateSettings(newSettings: Partial<SystemSettings>): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/site-settings.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newSettings)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        return { success: false, error: result.error || 'System settings could not be saved.' };
+      }
+      this.settings = {
+        ...this.settings,
+        ...newSettings,
+        ...(newSettings.announcement_headline !== undefined ? { announcementHeadline: newSettings.announcement_headline } : {}),
+        ...(newSettings.announcement_enabled !== undefined ? { announcementEnabled: newSettings.announcement_enabled } : {})
+      };
+      this.save();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'System settings could not be saved. Please try again.' };
+    }
   }
 
   // ==========================================================
