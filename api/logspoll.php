@@ -213,12 +213,12 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         'product_id' => $ledger['product_id'],
         'logspoll_order_id' => $providerId,
         'fulfillment_status' => $fulfillment,
-        'payment_status' => $payment,
-        'order_items' => $orderItems
+        'payment_status' => $payment
     ];
     // LogsPoll documents delivered credentials as product_entitlements.instructions.
-    // Surface that supplier-provided text through the existing customer/admin credential view.
+    // Do not expose order_items or entitlement instructions until fulfillment is completed.
     if ($mapped === 'completed') {
+        $details['order_items'] = $orderItems;
         $credentials = lpCredentialsFromItems($orderItems);
         if ($credentials) $details['credentials'] = $credentials;
     }
@@ -240,7 +240,9 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
-    return ['status' => $mapped, 'provider_order_id' => $providerId, 'payment_status' => $payment, 'fulfillment_status' => $fulfillment, 'order_items' => $data['order_items'] ?? []];
+    $result = ['status' => $mapped, 'provider_order_id' => $providerId, 'payment_status' => $payment, 'fulfillment_status' => $fulfillment];
+    if ($mapped === 'completed') $result['order_items'] = $orderItems;
+    return $result;
 }
 
 function lpJson(array $data, int $status = 200): void {
