@@ -177,9 +177,7 @@ export async function loginWithFirebase(email: string, password: string) {
     const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, password);
     const user = userCredential.user;
     
-    // Sync Firestore profile asynchronously
-    syncFirestoreUserProfile(user, user.displayName || 'Surest Plug User').catch(() => {});
-
+    // The PHP/MySQL sync endpoint owns the account mapping and all financial/customer records.
     const idToken = await user.getIdToken();
     return { success: true, user, idToken };
   } catch (error: any) {

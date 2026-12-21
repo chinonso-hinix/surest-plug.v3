@@ -11,11 +11,9 @@ import {
   loginWithFirebase, 
   registerWithFirebase, 
   loginWithGoogle, 
-  logoutFirebase, 
-  onFirebaseAuthStateChanged 
-} from './lib/firebase';
+  logoutFirebase} from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, syncFirebaseWithPHP } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -141,25 +139,12 @@ export const App: React.FC = () => {
     }
   }).catch(() => {});
 
-  const unsubscribeFirebase = onFirebaseAuthStateChanged((fbUser) => {
-      if (fbUser && fbUser.email) {
-        const syncedUser = store.syncFirebaseUser(
-          fbUser.uid,
-          fbUser.email,
-          fbUser.displayName || 'Surest Plug User',
-          fbUser.photoURL || undefined
-        );
-        setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(fbUser.uid).then(() => refreshData());
-      }
-      refreshData();
-    });
-
+    // PHP/MySQL session is the sole source of truth for the signed-in account.
+    // Firebase auth-state events must never create a separate local customer record.
     refreshData();
 
     return () => {
       unsubscribeStore();
-      unsubscribeFirebase();
     };
   }, []);
 
@@ -371,15 +356,14 @@ export const App: React.FC = () => {
     triggerLoading('Connecting to Google....', async () => {
       try {
         const res = await loginWithGoogle();
-        if (res.success && res.user && res.user.email) {
-          const syncedUser = store.syncFirebaseUser(
-            res.user.uid,
-            res.user.email,
-            res.user.displayName || 'Surest Plug User',
-            res.user.photoURL || undefined
-          );
+        if (res.success && res.user && res.idToken) {
+          const sync = await syncFirebaseWithPHP(res.idToken);
+          if (!sync.success || !sync.user) {
+            alert(sync.error || 'Unable to link this Google account to your Surest Plug account.');
+            return;
+          }
+          const syncedUser = store.syncServerUser(sync.user);
           setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(res.user.uid).then(() => refreshData());
           refreshData();
           setCurrentRoute(syncedUser.role === 'admin' ? 'admin' : 'dashboard');
         } else if (res.error) {
