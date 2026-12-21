@@ -361,6 +361,29 @@ try {
         lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => count($categoryRows), 'products_count' => (int)($productData['total'] ?? count($productRows))]]);
     }
 
+    if ($action === 'admin_orders' && $method === 'GET') {
+        if (!isAdmin()) lpJson(['success' => false, 'error' => 'Administrator access required.'], 403);
+        $pdo = getDBConnection();
+        $stmt = $pdo->query(
+            "SELECT order_reference, status, supplier_cost, amount
+             FROM accounts_logs_orders
+             ORDER BY created_at DESC
+             LIMIT 500"
+        );
+        $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $cost = $row['supplier_cost'] !== null ? (float)$row['supplier_cost'] : null;
+            $amount = (float)$row['amount'];
+            $rows[] = [
+                'order_reference' => (string)$row['order_reference'],
+                'status' => (string)$row['status'],
+                'supplier_cost' => $cost,
+                'profit' => $cost !== null ? round($amount - $cost, 2) : null
+            ];
+        }
+        lpJson(['success' => true, 'data' => $rows]);
+    }
+
     if ($action === 'order' && $method === 'POST') {
         // Keep checkout disabled by default until automated and production-host tests pass.
         $checkoutConfig = lpConfig();
