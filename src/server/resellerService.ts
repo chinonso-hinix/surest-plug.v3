@@ -547,7 +547,7 @@ export async function getResellerProductsCatalog(
   category?: string,
   search?: string,
   page = 1
-): Promise<{ success: boolean; products: ResellerProductItem[]; count: number; pagination?: { page: number; pages: number | null; total: number | null } }> {
+): Promise<{ success: boolean; products: ResellerProductItem[]; count: number; error?: string; warnings?: string[]; pagination?: { page: number; pages: number | null; total: number | null } }> {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const isAccountsCategory = category === 'accounts' || category === 'logs';
   // Use cached full catalog if available and within TTL
@@ -590,6 +590,23 @@ export async function getResellerProductsCatalog(
       ? getIntlServices()
       : Promise.resolve(null)
   ]);
+
+  const accountsRequested = enabledCats.accounts && (!category || category === 'accounts' || category === 'logs');
+  const accountsUnavailable = accountsRequested && !(
+    cartlogsSettled.status === 'fulfilled' &&
+    cartlogsSettled.value?.success &&
+    Array.isArray(cartlogsSettled.value.data)
+  );
+
+  // An Accounts-only request must not disguise a supplier outage as an empty catalogue.
+  if (isAccountsCategory && accountsUnavailable) {
+    return {
+      success: false,
+      products: [],
+      count: 0,
+      error: 'Accounts & Logs catalogue is temporarily unavailable.'
+    };
+  }
 
   // Process SMM
   if (smmSettled.status === 'fulfilled' && smmSettled.value && smmSettled.value.success && Array.isArray(smmSettled.value.data)) {
@@ -722,6 +739,7 @@ export async function getResellerProductsCatalog(
     success: true,
     products: filtered,
     count: filtered.length,
+    ...(accountsUnavailable ? { warnings: ['Accounts & Logs catalogue is temporarily unavailable.'] } : {}),
     ...(isAccountsCategory && supplierPagination ? { pagination: supplierPagination } : {})
   };
 }
