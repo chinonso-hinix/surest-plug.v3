@@ -144,7 +144,7 @@ try {
         $pageData = lpData($r['body']);
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
-        $allRows = lpRecords($pageData, ['products', 'records']);
+        $allRows = lpRecords($pageData, ['records', 'products']);
         if (!$allRows && $pageData && !isset($pageData[0])) {
             lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
         }
@@ -197,7 +197,7 @@ try {
         $catData = lpData($cats['body']);
         $productData = lpData($prods['body']);
         $categoryRows = $catData['records'] ?? $catData['categories'] ?? (isset($catData[0]) ? $catData : []);
-        $productRows = lpRecords($productData, ['products', 'records']);
+        $productRows = lpRecords($productData, ['records', 'products']);
         // Confirm credentials without exposing the supplier's private wallet balance in admin diagnostics.
         lpJson(['success' => true, 'data' => ['connected' => true, 'provider' => 'LogsPoll', 'categories_count' => is_array($categoryRows) ? count($categoryRows) : 0, 'products_count' => (int)($productData['total'] ?? (is_array($productRows) ? count($productRows) : 0))]]);
     }
