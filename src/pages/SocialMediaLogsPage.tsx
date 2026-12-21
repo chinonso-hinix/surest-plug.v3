@@ -45,6 +45,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   useBodyScrollLock(Boolean(selectedProduct || detailsModalProduct || purchaseSuccessOrder));
 
   const [catalogPage, setCatalogPage] = useState<number>(1);
+  const [catalogSearch, setCatalogSearch] = useState<string>('');
   const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null } | null>(null);
 
   // Categories are loaded once; product requests retrieve only the selected supplier page.
@@ -57,11 +58,16 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   }, []);
 
   useEffect(() => {
+    const timer = setTimeout(() => setCatalogSearch(searchQuery.trim()), 450);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
     let active = true;
     async function loadPage() {
       setLoading(true);
       try {
-        const result = await store.fetchCartlogsProducts(selectedCategory, catalogPage);
+        const result = await store.fetchCartlogsProducts(selectedCategory, catalogPage, catalogSearch);
         if (!active) return;
         setProducts(result.success && result.products ? result.products : []);
         setCatalogPagination(result.success ? (result.pagination || null) : null);
@@ -76,7 +82,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     }
     loadPage();
     return () => { active = false; };
-  }, [selectedCategory, catalogPage]);
+  }, [selectedCategory, catalogPage, catalogSearch]);
 
   // Filter products by category and search
   const filteredProducts = useMemo(() => {
