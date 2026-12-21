@@ -177,7 +177,9 @@ export async function loginWithFirebase(email: string, password: string) {
     const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, password);
     const user = userCredential.user;
     
-    // The PHP/MySQL sync endpoint owns the account mapping and all financial/customer records.
+    // Sync Firestore profile asynchronously for legacy Firebase email accounts.
+    syncFirestoreUserProfile(user, user.displayName || 'Surest Plug User').catch(() => {});
+
     const idToken = await user.getIdToken();
     return { success: true, user, idToken };
   } catch (error: any) {
@@ -197,9 +199,7 @@ export async function loginWithGoogle() {
     const result = await signInWithPopup(auth, googleProvider);
     const user = result.user;
     
-    // Sync Firestore profile asynchronously
-    syncFirestoreUserProfile(user, user.displayName || 'Surest Plug User').catch(() => {});
-
+    // MySQL account mapping is completed by the PHP sync endpoint in App.tsx.
     const idToken = await user.getIdToken();
     return { success: true, user, idToken };
   } catch (error: any) {
