@@ -112,3 +112,21 @@ define('DB_PASS', 'YOUR_VPANEL_PASSWORD');    // Your Database Password
 4. Set **Authorized redirect URI** to:
    `https://yourdomain.infinityfreeapp.com/api/auth/google-callback.php`
 5. Copy the Client ID & Secret into `/admin/settings.php`.
+
+## 8. LogsPoll API Setup (Accounts & Logs Only)
+
+1. Obtain the API key from your LogsPoll account/API settings.
+2. In the deployed `htdocs/config/` directory, create `server_config.php` using `server_config.example.php` as the template. Do not upload the example file as the live configuration and do not commit the real configuration to GitHub.
+3. Set the LogsPoll entries in `config/server_config.php`:
+
+   ```php
+   'LOGSPOLL_API_KEY' => 'YOUR_REAL_LOGSPOLL_API_KEY',
+   'LOGSPOLL_API_BASE_URL' => 'https://logspoll.com/api/v1',
+   ```
+
+   Keep these entries inside the existing PHP `return [ ... ];` configuration array. Preserve the other payment, SMM, database, and authentication settings already present in that file.
+4. The API key must remain server-side. Never put it in a `VITE_*` variable, frontend source, browser storage, or a public file.
+5. The root `.htaccess` blocks direct web access to the `config/` directory. Keep that protection in place.
+6. After uploading the LogsPoll integration files and configuring the key, sign in as an administrator and use the Accounts & Logs connection diagnostic to verify the server can reach LogsPoll and read the catalogue.
+
+**Important:** Accounts & Logs checkout remains paused until the separate authoritative wallet reservation, idempotency, order-record, and refund safeguards are completed and tested. A successful catalogue connection does not mean purchases are enabled. This setup does not change the FollowSPanel SMM integration.
