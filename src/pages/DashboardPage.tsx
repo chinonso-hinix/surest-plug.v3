@@ -131,7 +131,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const totalOrdersCount = orders.length;
   const pendingOrdersCount = orders.filter(o => o.status === 'pending' || o.status === 'processing').length;
   const completedOrdersCount = orders.filter(o => o.status === 'completed').length;
-  const totalSpent = orders.reduce((sum, o) => sum + (o.payment_status === 'paid' ? o.amount : 0), 0);
+  const totalSpent = orders.reduce((sum, o) => sum + (o.status === 'completed' && o.payment_status === 'paid' ? o.amount : 0), 0);
 
   const handleCheckSmmStatus = async (smmOrderId: number | string) => {
     setCheckingSmmId(smmOrderId);
