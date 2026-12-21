@@ -16,7 +16,7 @@ import { store } from '../lib/store';
 import { openPaystackPayment } from '../lib/paystack';
 import { useBodyScrollLock } from '../lib/scrollLock';
 import { ScrollReveal } from '../components/ScrollReveal';
-import { formatLagosDate, formatLagosDateTime, parseLagosDateTime } from '../lib/dateUtils';
+import { formatLagosDate, formatLagosDateTime, formatLagosTime, parseLagosDateTime } from '../lib/dateUtils';
 
 interface DashboardPageProps {
   currentUser: User;
@@ -2596,7 +2596,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           >
                             <div className="flex items-center justify-between font-bold">
                               <span>{msg.sender_role === 'admin' ? '🛡️ Support Agent' : msg.sender_name}</span>
-                              <span className="text-[10px] text-slate-400">{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span className="text-[10px] text-slate-400">{formatLagosTime(msg.created_at)}</span>
                             </div>
 
                             {msg.message && msg.message !== 'Voice Message' && (

@@ -1897,7 +1897,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           >
                             <div className="flex items-center justify-between font-bold text-[11px]">
                               <span>{m.sender_role === 'admin' ? '🛡️ Admin Support Team' : (m.sender_name || 'Customer')}</span>
-                              <span className="text-[10px] text-slate-400 font-normal">{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span className="text-[10px] text-slate-400 font-normal">{formatLagosTime(m.created_at)}</span>
                             </div>
 
                             {/* Text message content */}
@@ -2038,7 +2038,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             {upd.status}
                           </span>
                           <span className="text-xs text-slate-400 font-mono">
-                            {formatLagosDate(upd.created_at)} {new Date(upd.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatLagosDate(upd.created_at)} {formatLagosTime(upd.created_at)}
                           </span>
                         </div>
 
@@ -2209,7 +2209,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           </div>
                           {intlBalanceLastUpdated && (
                             <div className="text-[11px] text-slate-400">
-                              Live sync: {intlBalanceLastUpdated.toLocaleTimeString()}
+                              Live sync: {formatLagosTime(intlBalanceLastUpdated)}
                             </div>
                           )}
                         </div>
