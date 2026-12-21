@@ -446,10 +446,19 @@ try {
         $catalogueRows = lpRecords($catalogueData, ['records', 'products']);
         $supplierProduct = null;
         foreach ($catalogueRows as $candidate) {
-            if (is_array($candidate) && (string)($candidate['id'] ?? $candidate['slug'] ?? '') === $productId) {
-                $supplierProduct = $candidate;
+            if (!is_array($candidate) || (string)($candidate['id'] ?? $candidate['slug'] ?? '') !== $productId) {
+                continue;
+            }
+            // Checkout must enforce the same Accounts & Logs-only filter as the public catalogue.
+            // A caller must not be able to submit an SMM/boosting product through this endpoint.
+            $candidateName = trim((string)($candidate['name'] ?? $candidate['title'] ?? ''));
+            $candidateCategory = trim((string)($candidate['category_name'] ?? $candidate['category'] ?? ''));
+            $candidateLabel = strtolower($candidateName . ' ' . $candidateCategory);
+            if (preg_match('/smm|boost|follower|likes|views|subscriber/i', $candidateLabel)) {
                 break;
             }
+            $supplierProduct = $candidate;
+            break;
         }
         if (!$supplierProduct) lpJson(['success' => false, 'error' => 'This product is no longer available on the selected catalogue page. Refresh the catalogue and try again.'], 409);
         $stock = (int)($supplierProduct['available_quantity'] ?? $supplierProduct['stock'] ?? 0);
