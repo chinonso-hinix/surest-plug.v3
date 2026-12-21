@@ -1628,8 +1628,6 @@ class Store {
         payment_status: 'paid',
         customer_details: {
           supplier: 'logspoll',
-          product_id: String(product.id),
-          logspoll_order_id: data.provider_order_id || undefined,
           fulfillment_status: data.fulfillment_status || status,
           payment_status: data.payment_status || 'paid',
           ...(credentials ? { credentials } : {})
