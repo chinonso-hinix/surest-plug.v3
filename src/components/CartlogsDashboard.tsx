@@ -34,6 +34,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
   const [syncingProducts, setSyncingProducts] = useState<boolean>(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [cartlogsProducts, setCartlogsProducts] = useState<CartlogsProduct[]>([]);
+  const [catalogTotal, setCatalogTotal] = useState<number | null>(null);
   const [cartlogsCategories, setCartlogsCategories] = useState<CartlogsCategory[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
@@ -110,6 +111,7 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
 
       setCartlogsCategories(catRes.categories);
       setCartlogsProducts(prodRes.products);
+      setCatalogTotal(prodRes.pagination?.total ?? null);
       setLastSyncedAt(new Date().toLocaleTimeString());
       return true;
     } catch {
@@ -304,12 +306,12 @@ export const CartlogsDashboard: React.FC<CartlogsDashboardProps> = ({
 
         {/* Synchronized Inventory */}
         <div className="p-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Synchronized Catalog</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">LogsPoll Catalogue</p>
           <p className="text-2xl font-black text-slate-900">
-            {cartlogsProducts.length} <span className="text-sm font-semibold text-slate-500">products</span>
+            {catalogTotal ?? cartlogsProducts.length} <span className="text-sm font-semibold text-slate-500">products</span>
           </p>
           <p className="text-xs text-slate-500">
-            {cartlogsCategories.length} categories active {lastSyncedAt && `• Synced ${lastSyncedAt}`}
+            {cartlogsCategories.length} categories active • First page loaded {lastSyncedAt && `• Checked ${lastSyncedAt}`}
           </p>
         </div>
 
