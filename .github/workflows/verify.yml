@@ -34,6 +34,11 @@ jobs:
       - run: npm ci
       - name: TypeScript type check
         run: npm run lint
+      - name: Verify Accounts & Logs checkout wiring
+        run: |
+          grep -Fq 'const ACCOUNTS_LOGS_PURCHASES_ENABLED = true;' src/pages/SocialMediaLogsPage.tsx
+          grep -Fq "fetch('/api/logspoll.php?action=order'" src/lib/store.ts
+          grep -Fq 'ACCOUNTS_LOGS_MIGRATION_REQUIRED' api/logspoll.php
       - name: Production build
         run: npm run build
       - name: PHP syntax checks
