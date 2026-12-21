@@ -127,41 +127,15 @@ try {
     }
 
     if ($action === 'products' && $method === 'GET') {
-        $allRows = [];
-        // LogsPoll's documented catalogue can exceed 20 pages (the supplied example reports 63).
-        // Keep a hard ceiling, but never return a silently truncated catalogue.
-        $maxPages = 100;
-        for ($page = 1; $page <= $maxPages; $page++) {
-            $query = '/products?availability=in-stock&page=' . $page;
-            if (!empty($_GET['category'])) $query .= '&main_category=' . rawurlencode((string)$_GET['category']);
-            if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
-            $r = lpRequest($query);
-            if (!$r['ok']) {
-                if ($page === 1) lpJson(['success' => false, 'error' => $r['error']], 503);
-                lpJson(['success' => false, 'error' => 'LogsPoll catalogue pagination failed; an incomplete product list was not returned.'], 503);
-            }
-            $pageData = lpData($r['body']);
-            $rows = $pageData['products'] ?? (isset($pageData[0]) ? $pageData : []);
-            $reportedPages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : 0;
-            $reportedTotal = isset($pageData['total']) && is_numeric($pageData['total']) ? (int)$pageData['total'] : 0;
-            if (!is_array($rows)) {
-                lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
-            }
-            if (!$rows) {
-                if (($reportedPages > 0 && $page < $reportedPages) || ($reportedTotal > count($allRows))) {
-                    lpJson(['success' => false, 'error' => 'LogsPoll catalogue ended before its reported total; an incomplete product list was not returned.'], 503);
-                }
-                break;
-            }
-            $allRows = array_merge($allRows, $rows);
-            // Prefer supplier metadata. Otherwise request the next page until an empty
-            // page confirms completion; do not assume a short page means the last page.
-            if ($reportedPages > 0 && $page >= $reportedPages) break;
-            if ($reportedTotal > 0 && count($allRows) >= $reportedTotal) break;
-            if ($page === $maxPages) {
-                lpJson(['success' => false, 'error' => 'LogsPoll catalogue exceeds the supported pagination limit; an incomplete product list was not returned.'], 503);
-            }
-        }
+        $page = isset($_GET['page']) && is_numeric($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+        $query = '/products?availability=in-stock&page=' . $page;
+        if (!empty($_GET['category'])) $query .= '&main_category=' . rawurlencode((string)$_GET['category']);
+        if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
+        $r = lpRequest($query);
+        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
+        $pageData = lpData($r['body']);
+        $allRows = $pageData['products'] ?? (isset($pageData[0]) ? $pageData : []);
+        if (!is_array($allRows)) lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
         $out = [];
         foreach ($allRows as $p) {
             // Match the Node mapper's non-empty name/category fallbacks exactly.
@@ -193,8 +167,9 @@ try {
                 'features' => []
             ];
         }
-        lpJson(['success' => true, 'data' => $out]);
-    }
+        $pages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : null;
+        $total = isset($pageData['total']) && is_numeric($pageData['total']) ? (int)$pageData['total'] : null;
+        lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total]]);
 
     if ($action === 'test' && $method === 'GET') {
         if (!isAdmin()) lpJson(['success' => false, 'error' => 'Administrator access required.'], 403);
