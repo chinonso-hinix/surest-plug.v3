@@ -149,14 +149,51 @@ try {
         $page = is_finite($pageValue) && $pageValue > 0 && floor($pageValue) === $pageValue && $pageValue <= PHP_INT_MAX
             ? (int)$pageValue
             : 1;
-        $query = '/products?availability=in-stock&page=' . $page;
-        $category = trim((string)($_GET['category'] ?? ''));
-        if ($category !== '' && $category !== 'all') $query .= '&main_category=' . rawurlencode($category);
+        $category = trim((string)($_GET['category'] ?? $_GET['main_category'] ?? ''));
         $search = substr(trim((string)($_GET['q'] ?? '')), 0, 120);
-        if ($search !== '') $query .= '&q=' . rawurlencode($search);
-        $r = lpRequest($query);
-        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
-        $pageData = lpData($r['body']);
+        $categoryCandidates = [];
+        if ($category !== '' && strtolower($category) !== 'all') {
+            $categoryCandidates[] = $category;
+            // Resolve category IDs, slugs and names from the supplier's own category list.
+            // Some LogsPoll catalogue deployments accept the slug while others accept the UUID.
+            $categoryResponse = lpRequest('/categories');
+            if ($categoryResponse['ok']) {
+                $categoryData = lpData($categoryResponse['body']);
+                $categoryRows = lpRecords($categoryData, ['records', 'categories']);
+                foreach ($categoryRows as $categoryRow) {
+                    if (!is_array($categoryRow)) continue;
+                    $id = trim((string)($categoryRow['id'] ?? ''));
+                    $slug = trim((string)($categoryRow['slug'] ?? ''));
+                    $name = trim((string)($categoryRow['name'] ?? $categoryRow['short_name'] ?? ''));
+                    $matches = array_map('strtolower', array_filter([$id, $slug, $name]));
+                    if (in_array(strtolower($category), $matches, true)) {
+                        foreach ([$id, $slug, $name] as $alias) {
+                            if ($alias !== '' && !in_array($alias, $categoryCandidates, true)) $categoryCandidates[] = $alias;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (!$categoryCandidates) $categoryCandidates = [''];
+        $r = null;
+        $pageData = [];
+        foreach ($categoryCandidates as $categoryValue) {
+            $query = '/products?availability=in-stock&page=' . $page;
+            if ($categoryValue !== '') $query .= '&main_category=' . rawurlencode($categoryValue);
+            if ($search !== '') $query .= '&q=' . rawurlencode($search);
+            $candidateResponse = lpRequest($query);
+            if (!$candidateResponse['ok']) {
+                $r = $candidateResponse;
+                continue;
+            }
+            $candidateData = lpData($candidateResponse['body']);
+            $candidateRows = lpRecords($candidateData, ['records', 'products']);
+            $r = $candidateResponse;
+            $pageData = $candidateData;
+            if (count($candidateRows) > 0 || $categoryValue === end($categoryCandidates)) break;
+        }
+        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => $r['error'] ?? 'LogsPoll catalogue is temporarily unavailable.'], 503);
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
