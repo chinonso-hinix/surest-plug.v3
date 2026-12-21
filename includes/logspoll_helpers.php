@@ -33,6 +33,22 @@ function lpCredentialsFromItems($orderItems): array {
     }
     return $instructions ? ['additional_info' => implode("\n\n", $instructions)] : [];
 }
+function lpReconciliationRequest(array $ledger): ?array {
+    $savedPayload = json_decode((string)($ledger['request_payload'] ?? ''), true);
+    if (!is_array($savedPayload)) return null;
+    $savedKey = trim((string)($savedPayload['request_id'] ?? ''));
+    $savedProductId = trim((string)($savedPayload['product_id'] ?? ''));
+    $ledgerProductId = trim((string)($ledger['product_id'] ?? ''));
+    if (!preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $savedKey)
+        || $savedProductId === ''
+        || $ledgerProductId === ''
+        || !hash_equals($ledgerProductId, $savedProductId)
+        || (int)($savedPayload['quantity'] ?? 0) !== 1) {
+        return null;
+    }
+    return ['payload' => $savedPayload, 'idempotency_key' => $savedKey];
+}
+
 function lpFindOrderForViewer(PDO $pdo, string $orderReference, int $viewerId, bool $isAdmin): ?array {
     $sql = "SELECT * FROM accounts_logs_orders WHERE order_reference = ?" . ($isAdmin ? "" : " AND user_id = ?") . " LIMIT 1";
     $stmt = $pdo->prepare($sql);
