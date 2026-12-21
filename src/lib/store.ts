@@ -480,11 +480,22 @@ class Store {
 
   public async getDepositProofAsync(depositId: number): Promise<string | undefined> {
     const deposit = this.deposits.find(d => d.id === depositId);
-    if (deposit?.proof_image) {
+    if (deposit?.proof_image && deposit.proof_image !== 'receipt_uploaded') {
       return deposit.proof_image;
     }
     const stored = await idbGet<string>(`dep_proof_${depositId}`);
-    return stored || undefined;
+    if (stored) return stored;
+    try {
+      const response = await fetch(`/api/wallet.php?action=proof&deposit_id=${encodeURIComponent(String(depositId))}`, {
+        credentials: 'same-origin'
+      });
+      const result = await response.json().catch(() => ({}));
+      return response.ok && result.success && typeof result.proof_image === 'string'
+        ? result.proof_image
+        : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private save() {
