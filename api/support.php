@@ -1,210 +1,213 @@
 <?php
 /**
- * Surest Plug - Support Desk API (PHP + MySQL Backend)
- * Handles customer support tickets, replies, text messages, and real voice note storage.
+ * Surest Plug - Authenticated MySQL Support Desk API.
+ * MySQL is authoritative for ticket ownership, messages and status.
  */
-
 header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
+require_once __DIR__ . '/../includes/auth.php';
+
+function supportJson(array $payload, int $status = 200): void {
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES);
     exit;
 }
 
-require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../includes/functions.php';
-
-$pdo = getDBConnection();
-$method = $_SERVER['REQUEST_METHOD'];
-
-if ($method === 'GET') {
-    handleGetTickets($pdo);
-} elseif ($method === 'POST') {
-    $action = isset($_GET['action']) ? $_GET['action'] : '';
-    if ($action === 'reply') {
-        handleReplyTicket($pdo);
-    } else {
-        handleCreateTicket($pdo);
-    }
-} else {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'error' => 'Method not allowed']);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
 }
 
-function handleGetTickets($pdo) {
-    try {
-        $userId = isset($_GET['user_id']) ? intval($_GET['user_id']) : 0;
-        $role = isset($_GET['role']) ? $_GET['role'] : 'user';
+try {
+    $currentUser = getCurrentUser();
+    if (!$currentUser) {
+        supportJson(['success' => false, 'error' => 'Please sign in to access support.'], 401);
+    }
 
-        $query = "SELECT t.*, u.full_name, u.email FROM `support_tickets` t JOIN `users` u ON t.user_id = u.id";
+    $pdo = getDBConnection();
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    $action = strtolower(trim((string)($_GET['action'] ?? '')));
+
+    if ($method === 'GET') {
+        $isAdmin = ($currentUser['role'] ?? '') === 'admin';
+        $sql = "SELECT t.*, u.full_name AS user_name, u.email AS user_email
+                FROM support_tickets t
+                INNER JOIN users u ON u.id = t.user_id";
         $params = [];
-
-        if ($role !== 'admin' && $userId > 0) {
-            $query .= " WHERE t.user_id = ?";
-            $params[] = $userId;
+        if (!$isAdmin) {
+            $sql .= " WHERE t.user_id = ?";
+            $params[] = (int)$currentUser['id'];
         }
-
-        $query .= " ORDER BY t.id DESC";
-
-        $stmt = $pdo->prepare($query);
+        $sql .= " ORDER BY t.updated_at DESC, t.id DESC LIMIT 500";
+        $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        $tickets = $stmt->fetchAll();
+        $tickets = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Fetch messages for each ticket
+        $messageStmt = $pdo->prepare(
+            "SELECT m.id, m.ticket_id, m.sender_id, m.sender_role, m.message_type,
+                    m.message, m.audio_data, m.audio_duration, m.created_at,
+                    u.full_name AS sender_name
+             FROM support_messages m
+             LEFT JOIN users u ON u.id = m.sender_id
+             WHERE m.ticket_id = ?
+             ORDER BY m.id ASC"
+        );
+
         foreach ($tickets as &$ticket) {
-            $msgStmt = $pdo->prepare("
-                SELECT m.*, u.full_name AS sender_name 
-                FROM `support_messages` m 
-                LEFT JOIN `users` u ON m.sender_id = u.id 
-                WHERE m.ticket_id = ? 
-                ORDER BY m.id ASC
-            ");
-            $msgStmt->execute([$ticket['id']]);
-            $ticket['messages'] = $msgStmt->fetchAll();
+            $messageStmt->execute([(int)$ticket['id']]);
+            $ticket['messages'] = $messageStmt->fetchAll(PDO::FETCH_ASSOC);
+            $ticket['id'] = (int)$ticket['id'];
+            $ticket['user_id'] = (int)$ticket['user_id'];
+            foreach ($ticket['messages'] as &$message) {
+                $message['id'] = (int)$message['id'];
+                $message['ticket_id'] = (int)$message['ticket_id'];
+                $message['sender_id'] = (int)$message['sender_id'];
+                $message['audio_duration'] = (int)($message['audio_duration'] ?? 0);
+            }
+            unset($message);
         }
+        unset($ticket);
 
-        echo json_encode(['success' => true, 'tickets' => $tickets]);
-    } catch (Exception $e) {
-        error_log("Support Tickets GET Error: " . $e->getMessage());
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Failed to load support tickets']);
+        supportJson(['success' => true, 'tickets' => $tickets]);
     }
-}
 
-function handleCreateTicket($pdo) {
-    try {
+    if ($method === 'POST' && $action === '') {
+        if (($currentUser['role'] ?? '') === 'admin') {
+            supportJson(['success' => false, 'error' => 'Administrators cannot open customer support tickets.'], 403);
+        }
+
         $input = json_decode(file_get_contents('php://input'), true);
-        if (!$input) {
-            $input = $_POST;
+        $input = is_array($input) ? $input : $_POST;
+        $subject = trim((string)($input['subject'] ?? ''));
+        $message = trim((string)($input['message'] ?? ''));
+        $messageType = (($input['message_type'] ?? 'text') === 'voice') ? 'voice' : 'text';
+        $audioData = isset($input['audio_data']) ? (string)$input['audio_data'] : null;
+        $audioDuration = max(0, (int)($input['audio_duration'] ?? 0));
+
+        if ($subject === '' || mb_strlen($subject) > 200) {
+            supportJson(['success' => false, 'error' => 'Please provide a valid support subject.'], 400);
+        }
+        if ($message === '' && !$audioData) {
+            supportJson(['success' => false, 'error' => 'Please provide a message or voice note.'], 400);
         }
 
-        $userId = isset($input['user_id']) ? intval($input['user_id']) : 0;
-        $subject = isset($input['subject']) ? trim($input['subject']) : '';
-        $message = isset($input['message']) ? trim($input['message']) : '';
-        $messageType = isset($input['message_type']) ? $input['message_type'] : 'text';
-        $audioData = isset($input['audio_data']) ? $input['audio_data'] : null;
-        $audioDuration = isset($input['audio_duration']) ? intval($input['audio_duration']) : 0;
-
-        if ($userId <= 0) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'User ID is required']);
-            return;
-        }
-        if (empty($subject)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Ticket subject is required']);
-            return;
-        }
-        if (empty($message) && empty($audioData)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Please provide a message or voice note']);
-            return;
-        }
-
-        $ticketCode = 'TKT-' . strtoupper(substr(md5(uniqid((string)$userId, true)), 0, 6));
-
+        $ticketCode = 'TKT-' . strtoupper(bin2hex(random_bytes(4)));
         $pdo->beginTransaction();
+        $ticketStmt = $pdo->prepare(
+            "INSERT INTO support_tickets (ticket_code, user_id, subject, priority, status, created_at)
+             VALUES (?, ?, ?, 'medium', 'open', NOW())"
+        );
+        $ticketStmt->execute([$ticketCode, (int)$currentUser['id'], $subject]);
+        $ticketId = (int)$pdo->lastInsertId();
 
-        // 1. Insert ticket
-        $ticketStmt = $pdo->prepare("
-            INSERT INTO `support_tickets` (`ticket_code`, `user_id`, `subject`, `priority`, `status`, `created_at`)
-            VALUES (?, ?, ?, 'medium', 'open', NOW())
-        ");
-        $ticketStmt->execute([$ticketCode, $userId, $subject]);
-        $ticketId = $pdo->lastInsertId();
-
-        // 2. Insert first message
-        $msgStmt = $pdo->prepare("
-            INSERT INTO `support_messages` (`ticket_id`, `sender_id`, `sender_role`, `message_type`, `message`, `audio_data`, `audio_duration`, `created_at`)
-            VALUES (?, ?, 'user', ?, ?, ?, ?, NOW())
-        ");
-        $msgText = !empty($message) ? $message : 'Voice Note Attachment';
-        $msgStmt->execute([$ticketId, $userId, $messageType, $msgText, $audioData, $audioDuration]);
-
+        $messageStmt = $pdo->prepare(
+            "INSERT INTO support_messages
+                (ticket_id, sender_id, sender_role, message_type, message, audio_data, audio_duration, created_at)
+             VALUES (?, ?, 'user', ?, ?, ?, ?, NOW())"
+        );
+        $messageStmt->execute([
+            $ticketId,
+            (int)$currentUser['id'],
+            $messageType,
+            $message !== '' ? $message : 'Voice Note Attachment',
+            $audioData,
+            $audioDuration
+        ]);
         $pdo->commit();
 
-        echo json_encode([
+        supportJson([
             'success' => true,
-            'message' => 'Ticket created successfully',
+            'message' => 'Support ticket submitted successfully.',
             'ticket_id' => $ticketId,
             'ticket_code' => $ticketCode
-        ]);
-    } catch (Exception $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        error_log("Support Ticket Create Error: " . $e->getMessage());
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Failed to create support ticket']);
+        ], 201);
     }
-}
 
-function handleReplyTicket($pdo) {
-    try {
+    if ($method === 'POST' && $action === 'reply') {
         $input = json_decode(file_get_contents('php://input'), true);
-        if (!$input) {
-            $input = $_POST;
-        }
+        $input = is_array($input) ? $input : $_POST;
+        $ticketId = (int)($input['ticket_id'] ?? 0);
+        $message = trim((string)($input['message'] ?? ''));
+        $messageType = (($input['message_type'] ?? 'text') === 'voice') ? 'voice' : 'text';
+        $audioData = isset($input['audio_data']) ? (string)$input['audio_data'] : null;
+        $audioDuration = max(0, (int)($input['audio_duration'] ?? 0));
+        $isAdmin = ($currentUser['role'] ?? '') === 'admin';
 
-        $ticketId = isset($input['ticket_id']) ? intval($input['ticket_id']) : 0;
-        $senderId = isset($input['sender_id']) ? intval($input['sender_id']) : 0;
-        $senderRole = isset($input['sender_role']) && $input['sender_role'] === 'admin' ? 'admin' : 'user';
-        $message = isset($input['message']) ? trim($input['message']) : '';
-        $messageType = isset($input['message_type']) ? $input['message_type'] : 'text';
-        $audioData = isset($input['audio_data']) ? $input['audio_data'] : null;
-        $audioDuration = isset($input['audio_duration']) ? intval($input['audio_duration']) : 0;
-
-        if ($ticketId <= 0 || $senderId <= 0) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Ticket ID and Sender ID are required']);
-            return;
-        }
-        if (empty($message) && empty($audioData)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Message or voice note cannot be empty']);
-            return;
+        if ($ticketId < 1 || ($message === '' && !$audioData)) {
+            supportJson(['success' => false, 'error' => 'A valid ticket and message are required.'], 400);
         }
 
         $pdo->beginTransaction();
+        $ticketStmt = $pdo->prepare("SELECT id, user_id, ticket_code FROM support_tickets WHERE id = ? FOR UPDATE");
+        $ticketStmt->execute([$ticketId]);
+        $ticket = $ticketStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$ticket || (!$isAdmin && (int)$ticket['user_id'] !== (int)$currentUser['id'])) {
+            $pdo->rollBack();
+            supportJson(['success' => false, 'error' => 'Support ticket not found.'], 404);
+        }
 
-        $msgText = !empty($message) ? $message : 'Voice Note Attachment';
-        $msgStmt = $pdo->prepare("
-            INSERT INTO `support_messages` (`ticket_id`, `sender_id`, `sender_role`, `message_type`, `message`, `audio_data`, `audio_duration`, `created_at`)
-            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
-        ");
-        $msgStmt->execute([$ticketId, $senderId, $senderRole, $messageType, $msgText, $audioData, $audioDuration]);
+        $senderRole = $isAdmin ? 'admin' : 'user';
+        $messageStmt = $pdo->prepare(
+            "INSERT INTO support_messages
+                (ticket_id, sender_id, sender_role, message_type, message, audio_data, audio_duration, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())"
+        );
+        $messageStmt->execute([
+            $ticketId,
+            (int)$currentUser['id'],
+            $senderRole,
+            $messageType,
+            $message !== '' ? $message : 'Voice Note Attachment',
+            $audioData,
+            $audioDuration
+        ]);
 
-        // Update ticket status
-        $newStatus = ($senderRole === 'admin') ? 'answered' : 'open';
-        $updateTicket = $pdo->prepare("UPDATE `support_tickets` SET `status` = ?, `updated_at` = NOW() WHERE `id` = ?");
-        $updateTicket->execute([$newStatus, $ticketId]);
+        $newStatus = $isAdmin ? 'answered' : 'open';
+        $pdo->prepare("UPDATE support_tickets SET status = ?, updated_at = NOW() WHERE id = ?")
+            ->execute([$newStatus, $ticketId]);
 
-        // If admin replied, send notification to ticket owner
-        if ($senderRole === 'admin') {
-            $ticketOwnerStmt = $pdo->prepare("SELECT `user_id`, `ticket_code` FROM `support_tickets` WHERE `id` = ?");
-            $ticketOwnerStmt->execute([$ticketId]);
-            $ticketOwner = $ticketOwnerStmt->fetch();
-            if ($ticketOwner) {
-                $notifStmt = $pdo->prepare("
-                    INSERT INTO `notifications` (`user_id`, `title`, `message`, `type`, `reference_id`, `link_route`, `read_status`, `created_at`)
-                    VALUES (?, 'Support Ticket Reply', CONCAT('Support has replied to ticket ', ?), 'support', ?, 'support', 0, NOW())
-                ");
-                $notifStmt->execute([$ticketOwner['user_id'], $ticketOwner['ticket_code'], $ticketId]);
-            }
+        if ($isAdmin) {
+            $notice = $pdo->prepare(
+                "INSERT INTO notifications (user_id, title, message, type, reference_id, link_route, read_status, created_at)
+                 VALUES (?, 'Support Ticket Reply', ?, 'support', ?, 'support', 0, NOW())"
+            );
+            $notice->execute([
+                (int)$ticket['user_id'],
+                'Support has replied to ticket ' . $ticket['ticket_code'],
+                (string)$ticketId
+            ]);
         }
 
         $pdo->commit();
-
-        echo json_encode(['success' => true, 'message' => 'Reply sent successfully']);
-    } catch (Exception $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        error_log("Support Ticket Reply Error: " . $e->getMessage());
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Failed to send reply']);
+        supportJson(['success' => true, 'message' => 'Reply sent successfully.']);
     }
+
+    if ($method === 'PUT' && $action === '') {
+        if (($currentUser['role'] ?? '') !== 'admin') {
+            supportJson(['success' => false, 'error' => 'Administrator access required.'], 403);
+        }
+        $input = json_decode(file_get_contents('php://input'), true);
+        $input = is_array($input) ? $input : $_POST;
+        $ticketId = (int)($input['ticket_id'] ?? 0);
+        $status = strtolower(trim((string)($input['status'] ?? '')));
+        if ($ticketId < 1 || !in_array($status, ['open', 'in_progress', 'answered', 'closed'], true)) {
+            supportJson(['success' => false, 'error' => 'Invalid support ticket update.'], 400);
+        }
+        $stmt = $pdo->prepare("UPDATE support_tickets SET status = ?, updated_at = NOW() WHERE id = ?");
+        $stmt->execute([$status, $ticketId]);
+        if ($stmt->rowCount() < 1) {
+            $check = $pdo->prepare("SELECT id FROM support_tickets WHERE id = ? LIMIT 1");
+            $check->execute([$ticketId]);
+            if (!$check->fetch()) supportJson(['success' => false, 'error' => 'Support ticket not found.'], 404);
+        }
+        supportJson(['success' => true, 'message' => 'Support ticket updated.']);
+    }
+
+    supportJson(['success' => false, 'error' => 'Support endpoint not found.'], 404);
+} catch (Throwable $e) {
+    if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('Support API Error: ' . $e->getMessage());
+    supportJson(['success' => false, 'error' => 'Support service is temporarily unavailable.'], 500);
 }
