@@ -76,10 +76,11 @@ export async function getLogsPollCategories(isAdmin = false) {
   return { success: true, data };
 }
 
-export async function getLogsPollProducts(category?: string, isAdmin = false, page = 1) {
+export async function getLogsPollProducts(category?: string, isAdmin = false, page = 1, search = '') {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const params = new URLSearchParams({ availability: 'in-stock', page: String(safePage) });
   if (category && category !== 'all') params.set('main_category', category);
+  if (search.trim()) params.set('q', search.trim().slice(0, 120));
   const result = await request<any>(`/products?${params.toString()}`);
   if (!result.success) return { success: false, error: result.error };
   const pageData = (result.data as any)?.data || result.data;
