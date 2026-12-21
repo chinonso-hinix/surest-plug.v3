@@ -267,7 +267,10 @@ try {
                     END AS transaction_status
              FROM transactions t
              INNER JOIN users u ON u.id = t.user_id
-             LEFT JOIN accounts_logs_orders l ON l.debit_transaction_reference = t.reference
+             LEFT JOIN accounts_logs_orders l
+               ON l.debit_transaction_reference = t.reference OR l.refund_transaction_reference = t.reference
+             LEFT JOIN deposits d ON d.deposit_reference = t.reference
+             WHERE l.order_reference IS NOT NULL OR d.deposit_reference IS NOT NULL
              ORDER BY t.created_at DESC, t.id DESC
              LIMIT 1000"
         );
