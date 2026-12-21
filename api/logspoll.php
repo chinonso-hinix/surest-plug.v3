@@ -494,6 +494,34 @@ try {
         $ledger = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$ledger) lpJson(['success' => false, 'error' => 'Order not found.'], 404);
 
+        if (empty($ledger['provider_order_id'])
+            && in_array($ledger['status'], ['reserved', 'submitted', 'unknown'], true)
+            && lpKey() !== ''
+            && !empty($ledger['request_payload'])) {
+            // Reconcile a timeout by replaying the exact saved payload with the same
+            // supplier idempotency key. This must never create a second supplier order.
+            $savedPayload = json_decode((string)$ledger['request_payload'], true);
+            $savedKey = is_array($savedPayload) ? trim((string)($savedPayload['request_id'] ?? '')) : '';
+            if (is_array($savedPayload) && preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $savedKey)) {
+                $retry = lpRequest('/orders', true, $savedPayload, $savedKey);
+                if ($retry['ok']) {
+                    $refreshed = lpPersistProviderResult($pdo, $ledger, $retry['body']);
+                    $ledger['status'] = $refreshed['status'];
+                    $ledger['provider_order_id'] = $refreshed['provider_order_id'];
+                    $ledger['provider_response'] = json_encode($retry['body'], JSON_UNESCAPED_SLASHES);
+                } elseif (!empty($retry['ambiguous']) || in_array((int)$retry['status'], [0, 408, 409, 425, 429], true) || (int)$retry['status'] >= 500) {
+                    $pdo->prepare("UPDATE accounts_logs_orders SET status = 'unknown', failure_reason = ?, updated_at = NOW() WHERE id = ?")
+                        ->execute([substr((string)$retry['error'], 0, 2000), (int)$ledger['id']]);
+                    $ledger['status'] = 'unknown';
+                } else {
+                    $pdo->prepare("UPDATE accounts_logs_orders SET status = 'failed', failure_reason = ?, updated_at = NOW() WHERE id = ?")
+                        ->execute([substr((string)$retry['error'], 0, 2000), (int)$ledger['id']]);
+                    lpRefundReservation($pdo, (int)$ledger['id'], (string)$retry['error']);
+                    $ledger['status'] = 'refunded';
+                }
+            }
+        }
+
         if (!empty($ledger['provider_order_id']) && !in_array($ledger['status'], ['completed', 'refunded', 'failed'], true) && lpKey() !== '') {
             $provider = lpRequest('/orders/' . rawurlencode((string)$ledger['provider_order_id']), true);
             if ($provider['ok']) {
