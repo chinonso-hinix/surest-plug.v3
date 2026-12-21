@@ -132,8 +132,8 @@ try {
         // Keep a hard ceiling, but never return a silently truncated catalogue.
         $maxPages = 100;
         for ($page = 1; $page <= $maxPages; $page++) {
-            $query = '/products?availability=in-stock&limit=200&page=' . $page;
-            if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
+            $query = '/products?availability=in-stock&page=' . $page;
+            if (!empty($_GET['category'])) $query .= '&main_category=' . rawurlencode((string)$_GET['category']);
             if (!empty($_GET['q'])) $query .= '&q=' . rawurlencode((string)$_GET['q']);
             $r = lpRequest($query);
             if (!$r['ok']) {
