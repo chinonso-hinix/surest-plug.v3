@@ -201,7 +201,7 @@ try {
         $balance = lpRequest('/balance', true);
         if (!$balance['ok']) lpJson(['success' => false, 'error' => $balance['error']], 503);
         $cats = lpRequest('/categories');
-        $prods = lpRequest('/products?limit=1');
+        $prods = lpRequest('/products?page=1');
         if (!$cats['ok'] || !$prods['ok']) {
             $error = !$cats['ok'] ? $cats['error'] : $prods['error'];
             lpJson(['success' => false, 'error' => $error ?: 'LogsPoll catalogue check failed.'], 503);
