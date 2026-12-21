@@ -1793,16 +1793,16 @@ class Store {
    */
   public async fetchAdminServerTransactions(): Promise<{ success: boolean; error?: string }> {
     try {
-      const response = await fetch('/api/logspoll.php?action=admin_transactions', {
+      const response = await fetch('/api/wallet.php?action=transactions', {
         method: 'GET',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || result.success !== true || !Array.isArray(result.data)) {
+      if (!response.ok || result.success !== true || !Array.isArray(result.transactions)) {
         return { success: false, error: result.error || 'Unable to load server transactions.' };
       }
-      const remote = result.data.map((row: any): Transaction => ({
+      const remote = result.transactions.map((row: any): Transaction => ({
         id: Number(row.id || 0),
         user_id: Number(row.user_id || 0),
         user_name: String(row.user_name || ''),
