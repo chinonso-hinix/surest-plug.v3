@@ -46,6 +46,8 @@ function lpCredentialsFromItems($orderItems): array {
         if (!is_scalar($raw)) return;
         $raw = trim((string)$raw);
         if ($raw === '') return;
+        // Preserve the original supplier-delivered instruction string for backward compatibility.
+        $instructions[] = $raw;
         $labelPattern = '/(?:^|[\r\n;])\s*(username|user|login|email|password|phone|phone_number|mobile|2fa|2fa_secret|two_factor|authenticator|backup_codes|recovery_codes)\s*[:=]\s+([^\r\n;]+)/i';
         if (preg_match_all($labelPattern, $raw, $matches, PREG_SET_ORDER)) {
             foreach ($matches as $match) $setCredential($match[1], trim($match[2]));
