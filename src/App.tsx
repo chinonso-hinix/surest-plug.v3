@@ -201,10 +201,12 @@ export const App: React.FC = () => {
   // enters or changes dashboard sections; the server scopes records to the session.
   useEffect(() => {
     if (!currentUser) return;
+    void store.fetchWalletDeposits();
     if (currentUser.role === 'admin') {
       void store.fetchAdminServerTransactions();
     } else {
       void store.fetchUserLogsPollOrders();
+      void store.fetchUserServerTransactions();
     }
   }, [currentUser?.id, currentUser?.role, currentRoute, dashboardTab]);
 
