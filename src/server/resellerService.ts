@@ -551,7 +551,7 @@ export async function getResellerProductsCatalog(
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const isAccountsCategory = category === 'accounts' || category === 'logs';
   // Use cached full catalog if available and within TTL
-  if (safePage === 1 && !search?.trim() && catalogCache && (Date.now() - catalogCache.timestamp < CATALOG_CACHE_TTL_MS)) {
+  if (!category && safePage === 1 && !search?.trim() && catalogCache && (Date.now() - catalogCache.timestamp < CATALOG_CACHE_TTL_MS)) {
     let filtered = catalogCache.items;
     if (category) {
       filtered = filtered.filter(i => i.category === category);
