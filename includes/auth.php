@@ -17,7 +17,7 @@ function getCurrentUser() {
     }
     
     $pdo = getDBConnection();
-    $stmt = $pdo->prepare("SELECT id, full_name, email, phone, profile_image, role, balance, account_status,
+    $stmt = $pdo->prepare("SELECT id, firebase_uid, full_name, email, phone, profile_image, role, balance, account_status,
                    referral_code, referral_unlocked, referred_by, referred_by_code,
                    welcome_seen, admin_welcome_seen, created_at, updated_at
             FROM users WHERE id = ? LIMIT 1");
@@ -94,7 +94,7 @@ function authenticateUser($email, $password) {
     $pdo = getDBConnection();
 
     $stmt = $pdo->prepare(
-        "SELECT id, full_name, email, password, phone, profile_image, role,
+        "SELECT id, firebase_uid, full_name, email, password, phone, profile_image, role,
                 balance, account_status, referral_code, referral_unlocked,
                 referred_by, referred_by_code, welcome_seen, admin_welcome_seen,
                 created_at, updated_at
