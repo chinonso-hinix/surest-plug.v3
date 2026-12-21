@@ -120,7 +120,7 @@ export async function getLogsPollProducts(category?: string, isAdmin = false) {
       const rawCategory = String(p.category_name || p.category || '').trim();
       // Some legacy supplier responses put a server tier (e.g. "server1") in
       // the category field. Never display that internal routing label as a category.
-      const category = /^server\\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
+      const category = /^server\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
