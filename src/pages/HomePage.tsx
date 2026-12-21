@@ -46,7 +46,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             
             {/* 1. Ready-Made Websites */}
             <ScrollReveal direction="up" delay={0}>
-              <div 
+              <a href="/marketplace" onClick={(event) => { event.preventDefault(); onNavigate('marketplace'); }} 
                 onClick={() => onNavigate('marketplace')}
                 className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-blue-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
               >
@@ -72,12 +72,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                   </svg>
                 </div>
-              </div>
+              </a>
             </ScrollReveal>
 
             {/* 2. Custom Websites */}
             <ScrollReveal direction="up" delay={80}>
-              <div 
+              <a href="/custom-website" onClick={(event) => { event.preventDefault(); onNavigate('custom-website'); }} 
                 onClick={() => onNavigate('custom-website')}
                 className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-indigo-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
               >
@@ -103,12 +103,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                   </svg>
                 </div>
-              </div>
+              </a>
             </ScrollReveal>
 
             {/* 3. Boost Account */}
             <ScrollReveal direction="up" delay={160}>
-              <div 
+              <a href="/boosting" onClick={(event) => { event.preventDefault(); onNavigate('boosting'); }} 
                 onClick={() => onNavigate('boosting')}
                 className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-emerald-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
               >
@@ -134,12 +134,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                   </svg>
                 </div>
-              </div>
+              </a>
             </ScrollReveal>
 
             {/* 4. International Numbers */}
             <ScrollReveal direction="up" delay={240}>
-              <div 
+              <a href="/international-numbers" onClick={(event) => { event.preventDefault(); onNavigate('international-numbers'); }} 
                 onClick={() => onNavigate('international-numbers')}
                 className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-amber-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
               >
@@ -165,12 +165,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                   </svg>
                 </div>
-              </div>
+              </a>
             </ScrollReveal>
 
             {/* 5. Social Media Accounts & Logins (Active - Powered by Cartlogs) */}
             <ScrollReveal direction="up" delay={320}>
-              <div 
+              <a href="/social-logs" onClick={(event) => { event.preventDefault(); onNavigate('social-logs'); }} 
                 onClick={() => onNavigate('social-logs')}
                 className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-cyan-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
               >
@@ -196,7 +196,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                   </svg>
                 </div>
-              </div>
+              </a>
             </ScrollReveal>
 
           </div>
