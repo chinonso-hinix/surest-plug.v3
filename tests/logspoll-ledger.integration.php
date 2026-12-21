@@ -10,6 +10,8 @@ $pass = getenv('MYSQL_PASSWORD') ?: 'root';
 $dsn = "mysql:host={$host};dbname={$db};charset=utf8mb4";
 $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false];
 $pdo = new PDO($dsn, $user, $pass, $options);
+// Match the production migration's explicit utf8mb4 collation for all fixture tables.
+$pdo->exec("ALTER DATABASE `{$db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
 function assertSameValue($expected, $actual, string $message): void {
     if ($expected !== $actual) {
