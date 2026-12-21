@@ -1544,10 +1544,11 @@ class Store {
   /**
    * Fetch products from Cartlogs API with Surest Plug pricing applied
    */
-  public async fetchCartlogsProducts(category?: string, page = 1): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
+  public async fetchCartlogsProducts(category?: string, page = 1, search = ''): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
     try {
       const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
       if (category && category !== 'all') params.set('category', category);
+      if (search.trim()) params.set('q', search.trim().slice(0, 120));
       const res = await fetch(`/api/logspoll/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
