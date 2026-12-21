@@ -294,7 +294,9 @@ app.get(['/api/cartlogs/categories', '/api/logspoll/categories'], async (_req, r
 });
 app.get(['/api/cartlogs/products', '/api/logspoll/products'], async (req, res) => {
   const category = typeof req.query.category === 'string' ? req.query.category : undefined;
-  const result = await getLogsPollProducts(category);
+  const pageValue = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+  const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const result = await getLogsPollProducts(category, false, page);
   res.status(result.success ? 200 : 503).json(result);
 });
 app.post(['/api/cartlogs/order', '/api/logspoll/order'], async (_req, res) => {
@@ -314,7 +316,9 @@ app.get('/api/admin/cartlogs/categories', async (_req, res) => {
 });
 app.get('/api/admin/cartlogs/products', async (req, res) => {
   const category = typeof req.query.category === 'string' ? req.query.category : undefined;
-  const result = await getLogsPollProducts(category, true);
+  const pageValue = typeof req.query.page === 'string' ? Number(req.query.page) : 1;
+  const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const result = await getLogsPollProducts(category, true, page);
   res.status(result.success ? 200 : 503).json(result);
 });
 app.get('/api/admin/cartlogs/capabilities', (_req, res) => {
