@@ -275,8 +275,11 @@ try {
         $productId = trim((string)($input['product_id'] ?? ''));
         $quantity = filter_var($input['quantity'] ?? 1, FILTER_VALIDATE_INT);
         $page = filter_var($input['page'] ?? 1, FILTER_VALIDATE_INT);
+        $mainCategory = trim((string)($input['main_category'] ?? ''));
+        $catalogSearch = trim((string)($input['q'] ?? ''));
         $idempotencyKey = trim((string)($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? $input['request_id'] ?? ''));
         if ($productId === '' || strlen($productId) > 120 || $quantity !== 1 || $page === false || $page < 1
+            || strlen($mainCategory) > 120 || strlen($catalogSearch) > 120
             || !preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $idempotencyKey)) {
             lpJson(['success' => false, 'error' => 'A valid product_id, quantity of 1, page, and request_id are required.'], 400);
         }
@@ -313,8 +316,11 @@ try {
             ], 202);
         }
 
-        // Re-read the supplier catalogue server-side. Never trust a client-supplied price.
-        $catalogue = lpRequest('/products?availability=in-stock&page=' . $page);
+        // Re-read the same filtered supplier catalogue server-side. Never trust a client-supplied price.
+        $catalogueParams = ['availability' => 'in-stock', 'page' => $page];
+        if ($mainCategory !== '' && $mainCategory !== 'all') $catalogueParams['main_category'] = $mainCategory;
+        if ($catalogSearch !== '') $catalogueParams['q'] = $catalogSearch;
+        $catalogue = lpRequest('/products?' . http_build_query($catalogueParams));
         if (!$catalogue['ok']) lpJson(['success' => false, 'error' => $catalogue['error']], 503);
         $catalogueData = lpData($catalogue['body']);
         $catalogueRows = lpRecords($catalogueData, ['records', 'products']);
