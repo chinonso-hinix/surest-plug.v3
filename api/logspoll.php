@@ -128,7 +128,9 @@ try {
 
     if ($action === 'products' && $method === 'GET') {
         $allRows = [];
-        $maxPages = 20;
+        // LogsPoll's documented catalogue can exceed 20 pages (the supplied example reports 63).
+        // Keep a hard ceiling, but never return a silently truncated catalogue.
+        $maxPages = 100;
         for ($page = 1; $page <= $maxPages; $page++) {
             $query = '/products?availability=in-stock&limit=200&page=' . $page;
             if (!empty($_GET['category'])) $query .= '&category=' . rawurlencode((string)$_GET['category']);
@@ -159,12 +161,15 @@ try {
             if ($productName === '') $productName = trim((string)($p['title'] ?? ''));
             $productCategory = trim((string)($p['category_name'] ?? ''));
             if ($productCategory === '') $productCategory = trim((string)($p['category'] ?? 'Accounts & Logs'));
+            // Some legacy supplier responses put a server tier (e.g. "server1") in
+            // the category field. Never display that internal routing label as a category.
+            if (preg_match('/^server\\d+$/i', $productCategory)) $productCategory = 'Accounts & Logs';
             $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . ($productCategory !== '' ? $productCategory : 'Accounts & Logs'));
             if (preg_match('/smm|boost|follower|likes|views|subscriber/', $label)) continue;
             $productId = trim((string)($p['id'] ?? ''));
             if ($productId === '') $productId = trim((string)($p['slug'] ?? ''));
             if ($productId === '') continue;
-            $stock = (int)($p['available_quantity'] ?? 0);
+            $stock = (int)($p['available_quantity'] ?? $p['stock'] ?? 0);
             $supplierPrice = lpPrice($p);
             $sellingPrice = lpSellingPrice($supplierPrice);
             if ($supplierPrice <= 0 || $sellingPrice <= 0) continue;
