@@ -133,7 +133,10 @@ try {
     }
 
     if ($action === 'products' && $method === 'GET') {
-        $page = isset($_GET['page']) && is_numeric($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+        $pageValue = isset($_GET['page']) && is_numeric($_GET['page']) ? (float)$_GET['page'] : 1.0;
+        $page = is_finite($pageValue) && $pageValue > 0 && floor($pageValue) === $pageValue && $pageValue <= PHP_INT_MAX
+            ? (int)$pageValue
+            : 1;
         $query = '/products?availability=in-stock&page=' . $page;
         $category = trim((string)($_GET['category'] ?? ''));
         if ($category !== '' && $category !== 'all') $query .= '&main_category=' . rawurlencode($category);
