@@ -117,7 +117,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     setPurchaseError(null);
 
     try {
-      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1, catalogPage, purchaseRequestId);
+      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1, catalogPage, purchaseRequestId, selectedCategory, catalogSearch);
       if (res.success && res.order) {
         setPurchaseSuccessOrder(res.order);
         setSelectedProduct(null);
