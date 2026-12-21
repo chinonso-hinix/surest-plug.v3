@@ -788,32 +788,43 @@ class Store {
   }
 
   /** Restore the authenticated user's authoritative Firestore data into the local cache. */
-  public async hydrateAuthenticatedUserFromFirestore(firebaseUid: string): Promise<boolean> {
-    const localUser = this.users.find(u => u.firebase_uid === firebaseUid);
-    if (!localUser) return false;
+  public async hydrateAuthenticatedUserFromFirestore(firebaseUid: string, mysqlUserId?: number): Promise<boolean> {
+    const localUser = this.users.find(u =>
+      (!!firebaseUid && u.firebase_uid === firebaseUid) ||
+      (mysqlUserId !== undefined && Number(u.id) === Number(mysqlUserId))
+    );
+    if (!localUser || !firebaseUid) return false;
     try {
-      const remote = await loadFirebaseAccountData(firebaseUid);
+      const remote = await loadFirebaseAccountData(firebaseUid, mysqlUserId);
       if (!remote) return false;
-      const p: any = remote.profile;
-      if (typeof p.balance === 'number' && Number.isFinite(p.balance)) localUser.balance = p.balance;
-      if (p.role === 'admin' || p.role === 'user') localUser.role = p.role;
-      if (p.account_status) localUser.account_status = p.account_status;
-      if (p.full_name) localUser.full_name = p.full_name;
-      if (p.phone) localUser.phone = p.phone;
-      if (p.referral_code) localUser.referral_code = p.referral_code;
-      if (typeof p.referral_unlocked === 'boolean') localUser.referral_unlocked = p.referral_unlocked;
 
+      // Firestore is a legacy history source only. PHP/MySQL remains authoritative
+      // for wallet balance, role, account status and the signed-in profile.
       const remap = (item: any) => ({ ...item, user_id: localUser.id });
-      this.orders = [...this.orders.filter(x => x.user_id !== localUser.id), ...remote.orders.map(remap) as Order[]];
-      this.deposits = [...this.deposits.filter(x => x.user_id !== localUser.id), ...remote.deposits.map(remap) as Deposit[]];
-      this.transactions = [...this.transactions.filter(x => x.user_id !== localUser.id), ...remote.transactions.map(remap) as Transaction[]];
-      this.customOrders = [...this.customOrders.filter(x => x.user_id !== localUser.id), ...remote.customOrders.map(remap) as CustomOrder[]];
-      this.supportTickets = [...this.supportTickets.filter(x => x.user_id !== localUser.id), ...remote.supportTickets.map(remap) as SupportTicket[]];
+      const mergeBy = (existing: any[], incoming: any[], key: string) => {
+        const merged = new Map<string, any>();
+        for (const item of existing) {
+          if (Number(item.user_id) !== Number(localUser.id)) merged.set('other:' + key + ':' + String(item.id), item);
+          else merged.set(key + ':' + String(item[key] ?? item.id ?? item.firestore_id), item);
+        }
+        for (const item of incoming) {
+          const identity = item[key] ?? item.firestore_id ?? item.id;
+          merged.set(key + ':' + String(identity), item);
+        }
+        return Array.from(merged.values());
+      };
+
+      this.orders = mergeBy(this.orders, remote.orders.map(remap), 'order_reference') as Order[];
+      this.deposits = mergeBy(this.deposits, remote.deposits.map(remap), 'deposit_reference') as Deposit[];
+      this.transactions = mergeBy(this.transactions, remote.transactions.map(remap), 'reference') as Transaction[];
+      this.customOrders = mergeBy(this.customOrders, remote.customOrders.map(remap), 'id') as CustomOrder[];
+      this.supportTickets = mergeBy(this.supportTickets, remote.supportTickets.map(remap), 'ticket_code') as SupportTicket[];
       this.currentUser = localUser;
       this.save();
+      this.notify();
       return true;
     } catch (error) {
-      console.warn('Firestore account hydration failed; local cache preserved:', error);
+      console.warn('Firestore account history hydration failed; local cache preserved:', error);
       return false;
     }
   }
