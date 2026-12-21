@@ -38,9 +38,63 @@ import { AuthPage } from './pages/AuthPages';
 import { StaticPage } from './pages/StaticPages';
 import { DeploymentZipPage } from './pages/DeploymentZipPage';
 
+const PUBLIC_ROUTE_PATHS: Record<string, string> = {
+  home: '/',
+  marketplace: '/marketplace',
+  'custom-website': '/custom-website',
+  boosting: '/boosting',
+  'international-numbers': '/international-numbers',
+  'social-logs': '/social-logs'
+};
+
+const PUBLIC_PATH_ROUTES: Record<string, string> = Object.fromEntries(
+  Object.entries(PUBLIC_ROUTE_PATHS).map(([route, path]) => [path, route])
+);
+
+const routeFromPathname = (pathname: string): string => {
+  const normalized = pathname.length > 1 ? pathname.replace(/\\/+$/, '') : pathname;
+  return PUBLIC_PATH_ROUTES[normalized] || 'home';
+};
+
+const pathForRoute = (route: string): string =>
+  PUBLIC_ROUTE_PATHS[route] || (route === 'dashboard' || route === 'admin' || route === 'login' || route === 'register' ? `/${route}` : window.location.pathname);
+
+const PUBLIC_PAGE_METADATA: Record<string, { title: string; description: string; canonical: string }> = {
+  home: {
+    title: 'Surest Plug | Websites, Digital Services & Online Marketplace',
+    description: 'Explore ready-made websites, custom website development, social media growth services, social media accounts and logs, and international verification numbers at Surest Plug.',
+    canonical: 'https://surestplug.is-great.net/'
+  },
+  marketplace: {
+    title: 'Ready-Made Websites Marketplace | Surest Plug',
+    description: 'Browse production-ready websites, landing pages and web applications available from the Surest Plug marketplace.',
+    canonical: 'https://surestplug.is-great.net/marketplace'
+  },
+  'custom-website': {
+    title: 'Custom Website Development | Surest Plug',
+    description: 'Request a custom business website, e-commerce platform, portfolio, landing page or tailored web application from Surest Plug.',
+    canonical: 'https://surestplug.is-great.net/custom-website'
+  },
+  boosting: {
+    title: 'Social Media Growth & Boosting Services | Surest Plug',
+    description: 'Explore social media growth services for Instagram, TikTok, YouTube, X and Telegram through Surest Plug.',
+    canonical: 'https://surestplug.is-great.net/boosting'
+  },
+  'international-numbers': {
+    title: 'International Virtual Numbers & SMS Verification | Surest Plug',
+    description: 'Browse international virtual numbers for SMS and OTP verification across supported online services at Surest Plug.',
+    canonical: 'https://surestplug.is-great.net/international-numbers'
+  },
+  'social-logs': {
+    title: 'Social Media Accounts & Logs Marketplace | Surest Plug',
+    description: 'Browse available social media accounts and digital account products through the Surest Plug marketplace.',
+    canonical: 'https://surestplug.is-great.net/social-logs'
+  }
+};
+
 export const App: React.FC = () => {
   // Navigation & UI State
-  const [currentRoute, setCurrentRoute] = useState<string>('home');
+  const [currentRoute, setCurrentRoute] = useState<string>(() => typeof window === 'undefined' ? 'home' : routeFromPathname(window.location.pathname));
   const [dashboardTab, setDashboardTab] = useState<string>('dashboard');
   const [adminTab, setAdminTab] = useState<string>('overview');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -160,7 +214,7 @@ export const App: React.FC = () => {
     // Initialize current history entry if not already set
     if (!window.history.state || !window.history.state.route) {
       window.history.replaceState(
-        { route: currentRoute, dashboardTab, adminTab },
+        { route: routeFromPathname(window.location.pathname), dashboardTab, adminTab },
         '',
         window.location.pathname + window.location.search
       );
@@ -177,7 +231,7 @@ export const App: React.FC = () => {
         if (targetAdminTab) setAdminTab(targetAdminTab);
       } else {
         // Fallback if user navigates back to initial entry point
-        setCurrentRoute('home');
+        setCurrentRoute(routeFromPathname(window.location.pathname));
       }
     };
 
@@ -186,6 +240,27 @@ export const App: React.FC = () => {
       window.removeEventListener('popstate', handlePopState);
     };
   }, []);
+
+  // Keep public-page metadata aligned with the addressable URL for crawlers and link previews.
+  useEffect(() => {
+    const metadata = PUBLIC_PAGE_METADATA[currentRoute];
+    if (!metadata || typeof document === 'undefined') return;
+    document.title = metadata.title;
+    let description = document.querySelector('meta[name="description"]') as HTMLMetaElement | null;
+    if (!description) {
+      description = document.createElement('meta');
+      description.name = 'description';
+      document.head.appendChild(description);
+    }
+    description.content = metadata.description;
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = metadata.canonical;
+  }, [currentRoute]);
 
   useEffect(() => {
     refreshData();
@@ -236,7 +311,7 @@ export const App: React.FC = () => {
         setCurrentUser(null);
         setCurrentRoute('home');
         if (typeof window !== 'undefined') {
-          window.history.pushState({ route: 'home', dashboardTab: 'dashboard', adminTab: 'overview' }, '', window.location.pathname);
+          window.history.pushState({ route: 'home', dashboardTab: 'dashboard', adminTab: 'overview' }, '', '/');
         }
       });
       return;
@@ -258,7 +333,7 @@ export const App: React.FC = () => {
       setDashboardTab(targetDashTab);
       setCurrentRoute('dashboard');
       if (typeof window !== 'undefined') {
-        window.history.pushState({ route: 'dashboard', dashboardTab: targetDashTab, adminTab }, '', window.location.pathname);
+        window.history.pushState({ route: 'dashboard', dashboardTab: targetDashTab, adminTab }, '', '/dashboard');
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -275,7 +350,7 @@ export const App: React.FC = () => {
       }
       setCurrentRoute('admin');
       if (typeof window !== 'undefined') {
-        window.history.pushState({ route: 'admin', dashboardTab, adminTab: targetAdminTab }, '', window.location.pathname);
+        window.history.pushState({ route: 'admin', dashboardTab, adminTab: targetAdminTab }, '', '/admin');
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -287,7 +362,7 @@ export const App: React.FC = () => {
 
     setCurrentRoute(route);
     if (typeof window !== 'undefined') {
-      window.history.pushState({ route, dashboardTab, adminTab }, '', window.location.pathname);
+      window.history.pushState({ route, dashboardTab, adminTab }, '', pathForRoute(route));
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
