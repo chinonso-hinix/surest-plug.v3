@@ -264,6 +264,20 @@ export const App: React.FC = () => {
       document.head.appendChild(canonical);
     }
     canonical.href = metadata.canonical;
+    const setMeta = (selector: string, attribute: 'name' | 'property', key: string, value: string) => {
+      let element = document.querySelector(selector) as HTMLMetaElement | null;
+      if (!element) {
+        element = document.createElement('meta');
+        element.setAttribute(attribute, key);
+        document.head.appendChild(element);
+      }
+      element.content = value;
+    };
+    setMeta('meta[property="og:title"]', 'property', 'og:title', metadata.title);
+    setMeta('meta[property="og:description"]', 'property', 'og:description', metadata.description);
+    setMeta('meta[property="og:url"]', 'property', 'og:url', metadata.canonical);
+    setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', metadata.title);
+    setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', metadata.description);
   }, [currentRoute]);
 
   useEffect(() => {
