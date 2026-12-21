@@ -3924,67 +3924,41 @@ class Store {
     return { success: true };
   }
 
-  public adjustUserBalance(userId: number, amount: number, type: 'credit' | 'debit', reason: string, adminId: number = 1): { success: boolean; error?: string } {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User not found.' };
-    }
-
-    const user = this.users[userIndex];
-    const balanceBefore = user.balance;
-    let balanceAfter = balanceBefore;
-
-    if (type === 'credit') {
-      balanceAfter = Number((balanceBefore + amount).toFixed(2));
-    } else {
-      if (balanceBefore < amount) {
-        return { success: false, error: 'Cannot debit more than user current balance.' };
+  public async adjustUserBalance(userId: number, amount: number, type: 'credit' | 'debit', reason: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await fetch('/api/admin-balance.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, amount, type, reason })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.user) {
+        return { success: false, error: result.error || 'Unable to update the wallet balance.' };
       }
-      balanceAfter = Number((balanceBefore - amount).toFixed(2));
+
+      const updatedUser = {
+        ...result.user,
+        id: Number(result.user.id),
+        balance: Number(result.user.balance || 0)
+      } as User;
+      const index = this.users.findIndex(user => user.id === userId);
+      if (index >= 0) this.users[index] = { ...this.users[index], ...updatedUser };
+      else this.users.push(updatedUser);
+
+      if (this.currentUser?.id === userId) this.currentUser = { ...this.currentUser, ...updatedUser };
+      if (this.serverAuthenticatedUser?.id === userId) this.serverAuthenticatedUser = { ...this.serverAuthenticatedUser, ...updatedUser };
+
+      if (result.transaction) {
+        const tx = result.transaction as Transaction;
+        this.transactions = [tx, ...this.transactions.filter(item => item.reference !== tx.reference)];
+      }
+      this.save();
+      this.notify();
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to update the wallet balance. Please try again.' };
     }
-
-    user.balance = balanceAfter;
-    this.users[userIndex] = user;
-
-    if (this.currentUser && this.currentUser.id === userId) {
-      this.currentUser = user;
-    }
-
-    const ref = `SP-ADM-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: type === 'credit' ? 'admin_credit' : 'admin_debit',
-      amount,
-      currency: 'NGN',
-      balance_before: balanceBefore,
-      balance_after: balanceAfter,
-      reference: ref,
-      payment_reference: ref,
-      status: 'successful',
-      description: `Admin balance ${type}: ${reason}`,
-      payment_method: 'admin_adjustment',
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: `Wallet ${type === 'credit' ? 'Credited' : 'Debited'}`,
-      message: `Your wallet was ${type === 'credit' ? 'credited with' : 'debited by'} ₦${amount.toLocaleString()}. Reason: ${reason}`,
-      type: 'wallet',
-      link_route: 'wallet',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    this.save();
-    return { success: true };
   }
 
   public async approveDeposit(depositId: number, _adminId: number = 1, note?: string): Promise<{ success: boolean; error?: string }> {
