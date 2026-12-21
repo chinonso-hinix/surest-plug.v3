@@ -58,7 +58,13 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => setCatalogSearch(searchQuery.trim()), 450);
+    const timer = setTimeout(() => {
+      const nextSearch = searchQuery.trim();
+      setCatalogSearch(current => {
+        if (current !== nextSearch) setCatalogPage(1);
+        return nextSearch;
+      });
+    }, 450);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -84,16 +90,8 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     return () => { active = false; };
   }, [selectedCategory, catalogPage, catalogSearch]);
 
-  // Filter products by category and search
-  const filteredProducts = useMemo(() => {
-    return products.filter(prod => {
-      const matchesQuery =
-        prod.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        prod.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        prod.category.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesQuery;
-    });
-  }, [products, searchQuery]);
+  // LogsPoll performs catalogue search server-side; render the returned page as-is.
+  const filteredProducts = products;
 
   // Handle Quick Buy
   const handleInitiateBuy = (product: CartlogsProduct) => {
@@ -191,7 +189,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         <div className="relative w-full md:w-72 shrink-0">
           <input
             type="text"
-            placeholder="Search this page of accounts..."
+            placeholder="Search all accounts..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-xs"
