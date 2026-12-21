@@ -177,6 +177,8 @@ assertSameValue('completed', $result['status'], 'A stale supplier response must 
 assertSameValue('completed', (string)$pdo->query("SELECT status FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), 'A stale supplier response must not downgrade order history.');
 $storedDetails = json_decode((string)$pdo->query("SELECT customer_details FROM orders WHERE order_reference='SP-AL-COMPLETE-TEST'")->fetchColumn(), true);
 assertSameValue('login@example.test:secret', $storedDetails['credentials']['additional_info'] ?? null, 'Previously delivered credentials must remain intact.');
+assertSameValue(false, array_key_exists('logspoll_order_id', $storedDetails), 'Supplier order IDs must remain private from customer order details.');
+assertSameValue(false, array_key_exists('product_id', $storedDetails), 'Supplier product IDs must remain private from customer order details.');
 assertSameValue(false, lpRefundReservation($pdo, $completedLedgerId, 'Must not refund a supplier-accepted order'), 'A supplier-accepted order must never be refunded by the reservation refund helper.');
 assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'A provider-accepted order must not trigger a wallet refund.');
 
