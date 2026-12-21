@@ -22,16 +22,40 @@ function lpLedgerStatus(string $fulfillment): string {
 
 function lpCredentialsFromItems($orderItems): array {
     if (!is_array($orderItems)) return [];
+    $credentials = [];
     $instructions = [];
+    $fieldAliases = [
+        'username' => ['username', 'user_name', 'login', 'account_username', 'login_username'],
+        'password' => ['password', 'account_password', 'login_password'],
+        'email' => ['email', 'account_email', 'login_email'],
+        'phone_number' => ['phone_number', 'phone', 'mobile', 'account_phone'],
+        'two_factor' => ['two_factor', 'two_factor_code', '2fa', 'authenticator'],
+        'backup_codes' => ['backup_codes', 'recovery_codes']
+    ];
     foreach ($orderItems as $item) {
         if (!is_array($item)) continue;
-        $entitlements = $item['product_entitlements'] ?? null;
-        if (is_array($entitlements) && isset($entitlements['instructions']) && is_scalar($entitlements['instructions'])) {
-            $instruction = trim((string)$entitlements['instructions']);
-            if ($instruction !== '') $instructions[] = $instruction;
+        $entitlements = is_array($item['product_entitlements'] ?? null) ? $item['product_entitlements'] : [];
+        $sources = [$entitlements, is_array($item['credentials'] ?? null) ? $item['credentials'] : [], $item];
+        foreach ($fieldAliases as $target => $aliases) {
+            if (isset($credentials[$target])) continue;
+            foreach ($sources as $source) {
+                foreach ($aliases as $alias) {
+                    if (isset($source[$alias]) && is_scalar($source[$alias]) && trim((string)$source[$alias]) !== '') {
+                        $credentials[$target] = trim((string)$source[$alias]);
+                        break 2;
+                    }
+                }
+            }
+        }
+        foreach ([$entitlements['instructions'] ?? null, $item['instructions'] ?? null] as $rawInstruction) {
+            if (is_scalar($rawInstruction)) {
+                $instruction = trim((string)$rawInstruction);
+                if ($instruction !== '' && !in_array($instruction, $instructions, true)) $instructions[] = $instruction;
+            }
         }
     }
-    return $instructions ? ['additional_info' => implode("\n\n", $instructions)] : [];
+    if ($instructions) $credentials['additional_info'] = implode("\n\n", $instructions);
+    return $credentials;
 }
 function lpReconciliationRequest(array $ledger): ?array {
     $savedPayload = json_decode((string)($ledger['request_payload'] ?? ''), true);
