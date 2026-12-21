@@ -8,8 +8,6 @@
 import React, { useState, useEffect } from 'react';
 import { store } from './lib/store';
 import { 
-  loginWithFirebase, 
-  registerWithFirebase, 
   loginWithGoogle, 
   logoutFirebase} from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
