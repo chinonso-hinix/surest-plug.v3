@@ -1,0 +1,55 @@
+# Surest Plug public crawler policy
+# Public marketing pages may be indexed. Private account and API routes stay excluded.
+
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /private/
+
+User-agent: Meta-WebIndexer
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /private/
+
+# Fetcher is used for links requested by people in Meta products.
+User-agent: Meta-ExternalFetcher
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /private/
+
+# Preserve Facebook / Instagram / Messenger link previews.
+User-agent: facebookexternalhit
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /private/
+
+# Meta-ExternalAgent is Meta's AI-training / direct-indexing crawler.
+# Left disabled by default; enabling it is a separate content-use decision.
+User-agent: Meta-ExternalAgent
+Disallow: /
+
+Sitemap: https://surestplug.is-great.net/sitemap.xml
