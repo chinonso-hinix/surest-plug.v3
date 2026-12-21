@@ -46,6 +46,7 @@ jobs:
         run: php tests/logspoll-ledger.integration.php
       - name: Package InfinityFree deployment ZIP
         run: |
+          cp install.php database.sql dist/
           test -f dist/index.html
           test -f dist/install.php
           test -f dist/database.sql
