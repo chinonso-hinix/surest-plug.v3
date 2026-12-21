@@ -19,7 +19,6 @@ export interface LogsPollProduct {
   title: string;
   category: string;
   description: string;
-  supplier_price: number;
   price: number;
   stock: number;
   in_stock: boolean;
@@ -127,7 +126,6 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
         title: String(p.name || p.title || 'Account'),
         category: productCategory,
         description: String(p.description || ''),
-        supplier_price: Number.isFinite(supplierPrice) ? supplierPrice : 0,
         price: sellingPrice,
         stock: Number.isFinite(stock) ? stock : 0,
         in_stock: stock > 0,
