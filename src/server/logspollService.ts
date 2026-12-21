@@ -86,6 +86,7 @@ export async function getLogsPollCategories(isAdmin = false) {
     return { success: false, error: 'LogsPoll returned an invalid categories response.' };
   }
   const data = records<any>(result.data)
+    .filter(c => c && typeof c === 'object')
     .filter(c => !/smm|boost|follower|likes|views|subscriber/i.test(String(c.name || c.slug || '')))
     .map(c => ({
       id: String(c.id ?? c.slug ?? ''),
@@ -109,6 +110,7 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
   }
   const rows = records<any>(pageData);
   const data = rows
+    .filter(p => p && typeof p === 'object')
     .filter(p => !/smm|boost|follower|likes|views|subscriber/i.test(`${p.name || p.title || ''} ${p.category_name || p.category || ''}`))
     .map(p => {
       const directPrice = Number(p.price);
