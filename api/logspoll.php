@@ -420,9 +420,10 @@ try {
             && !empty($ledger['request_payload'])) {
             // Reconcile a timeout by replaying the exact saved payload with the same
             // supplier idempotency key. This must never create a second supplier order.
-            $savedPayload = json_decode((string)$ledger['request_payload'], true);
-            $savedKey = is_array($savedPayload) ? trim((string)($savedPayload['request_id'] ?? '')) : '';
-            if (is_array($savedPayload) && preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $savedKey)) {
+            $reconciliation = lpReconciliationRequest($ledger);
+            if ($reconciliation !== null) {
+                $savedPayload = $reconciliation['payload'];
+                $savedKey = $reconciliation['idempotency_key'];
                 $retry = lpRequest('/orders', true, $savedPayload, $savedKey);
                 if ($retry['ok']) {
                     $refreshed = lpPersistProviderResult($pdo, $ledger, $retry['body']);
