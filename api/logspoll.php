@@ -336,65 +336,31 @@ try {
             lpJson(['success' => false, 'error' => 'This product is out of stock or has an invalid price.'], 409);
         }
         $productName = trim((string)($supplierProduct['name'] ?? $supplierProduct['title'] ?? 'Account'));
-        // Lock the wallet and check idempotency in the same transaction.
-        $pdo->beginTransaction();
-        try {
-            $walletStmt = $pdo->prepare("SELECT id, balance, account_status FROM users WHERE id = ? FOR UPDATE");
-            $walletStmt->execute([$userId]);
-            $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
-            if (!$wallet || $wallet['account_status'] !== 'active') {
-                $pdo->rollBack();
-                lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
-            }
-            $existingStmt = $pdo->prepare("SELECT * FROM accounts_logs_orders WHERE user_id = ? AND idempotency_key = ? LIMIT 1 FOR UPDATE");
-            $existingStmt->execute([$userId, $idempotencyKey]);
-            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
-            if ($existing) {
-                if (!empty($existing['provider_order_id'])) {
-                    $pdo->commit();
-                    lpJson(['success' => true, 'duplicate' => true, 'data' => ['order_reference' => $existing['order_reference'], 'status' => $existing['status'], 'provider_order_id' => $existing['provider_order_id']]]);
-                }
-                $pdo->commit();
-                lpJson([
-                    'success' => false,
-                    'duplicate' => true,
-                    'code' => 'ORDER_RECONCILIATION_REQUIRED',
-                    'order_reference' => $existing['order_reference'],
-                    'status' => $existing['status'],
-                    'error' => 'This request already has a saved reservation. Check its order status; do not submit it again.'
-                ], 202);
-            } else {
-                $before = (float)$wallet['balance'];
-                if ($before < $sellingPrice) {
-                    $pdo->rollBack();
-                    lpJson(['success' => false, 'error' => 'Insufficient wallet balance.'], 400);
-                }
-                $after = $before - $sellingPrice;
-                $orderReference = lpReference('SP-AL');
-                $debitReference = lpReference('TX-AL');
-                $payload = ['product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
-                $pdo->prepare(
-                    "INSERT INTO accounts_logs_orders
-                     (user_id, idempotency_key, order_reference, product_id, product_name, amount, supplier_cost,
-                      status, balance_before, balance_after, debit_transaction_reference, request_payload)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)"
-                )->execute([$userId, $idempotencyKey, $orderReference, $productId, $productName, $sellingPrice, $supplierPrice, $before, $after, $debitReference, json_encode($payload)]);
-                $ledgerId = (int)$pdo->lastInsertId();
-                $pdo->prepare("UPDATE users SET balance = ?, updated_at = NOW() WHERE id = ?")->execute([$after, $userId]);
-                $pdo->prepare(
-                    "INSERT INTO transactions (user_id, type, amount, balance_before, balance_after, reference, description)
-                     VALUES (?, 'purchase', ?, ?, ?, ?, ?)"
-                )->execute([$userId, $sellingPrice, $before, $after, $debitReference, 'Accounts & Logs purchase: ' . $productName . ' (' . $orderReference . ')']);
-                $pdo->prepare(
-                    "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
-                     VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
-                )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'logspoll', 'product_id' => $productId, 'delivery_status' => 'pending'])]);
-                $pdo->commit();
-            }
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            throw $e;
+        $reservation = lpReserveOrder($pdo, $userId, $idempotencyKey, $productId, $productName, $sellingPrice, $supplierPrice);
+        if (isset($reservation['error'])) {
+            $isInactive = $reservation['error'] === 'account_inactive';
+            lpJson(['success' => false, 'error' => $isInactive ? 'Your account is not active.' : 'Insufficient wallet balance.'], (int)$reservation['http_status']);
         }
+        if (!empty($reservation['duplicate'])) {
+            if (!empty($reservation['provider_order_id'])) {
+                lpJson(['success' => true, 'duplicate' => true, 'data' => [
+                    'order_reference' => $reservation['order_reference'],
+                    'status' => $reservation['status'],
+                    'provider_order_id' => $reservation['provider_order_id']
+                ]]);
+            }
+            lpJson([
+                'success' => false,
+                'duplicate' => true,
+                'code' => 'ORDER_RECONCILIATION_REQUIRED',
+                'order_reference' => $reservation['order_reference'],
+                'status' => $reservation['status'],
+                'error' => 'This request already has a saved reservation. Check its order status; do not submit it again.'
+            ], 202);
+        }
+        $ledgerId = (int)$reservation['ledger_id'];
+        $orderReference = (string)$reservation['order_reference'];
+        $payload = $reservation['payload'];
 
         // LogsPoll confirms supplier-side idempotency. A retry with the same key cannot double-submit.
         $provider = lpRequest('/orders', true, $payload, $idempotencyKey);
