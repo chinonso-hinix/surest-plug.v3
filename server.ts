@@ -807,12 +807,13 @@ app.get(['/api/v1/products', '/api/v1/services'], handleV1Auth, async (req, res)
     reseller_email: reseller.email,
     method: req.method,
     path: req.path,
-    status_code: 200,
+    status_code: result.success ? 200 : 503,
     latency_ms: latency,
-    ip: req.ip || '127.0.0.1'
+    ip: req.ip || '127.0.0.1',
+    ...(result.success ? {} : { error_message: result.error || 'Catalogue temporarily unavailable' })
   });
 
-  res.json(result);
+  res.status(result.success ? 200 : 503).json(result);
 });
 
 // 4. GET /api/v1/products/:id
@@ -823,9 +824,23 @@ app.get('/api/v1/products/:id', handleV1Auth, async (req, res) => {
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const isAccountsProduct = productId.startsWith('acc_');
   const catalog = await getResellerProductsCatalog(isAccountsProduct ? 'accounts' : undefined, undefined, page);
-  const product = catalog.products.find(p => String(p.id) === String(productId));
 
   const latency = Date.now() - ((req as any).apiStartTime || Date.now());
+  if (!catalog.success) {
+    logResellerApiCall({
+      reseller_id: reseller.user_id,
+      reseller_email: reseller.email,
+      method: req.method,
+      path: req.path,
+      status_code: 503,
+      latency_ms: latency,
+      ip: req.ip || '127.0.0.1',
+      error_message: catalog.error || 'Catalogue temporarily unavailable'
+    });
+    return res.status(503).json(catalog);
+  }
+
+  const product = catalog.products.find(p => String(p.id) === String(productId));
   if (!product) {
     logResellerApiCall({
       reseller_id: reseller.user_id,
