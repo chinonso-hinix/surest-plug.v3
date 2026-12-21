@@ -35,7 +35,7 @@ import { InternationalNumbersDashboard } from '../components/InternationalNumber
 import { AdminResellerManagement } from '../components/AdminResellerManagement';
 import { store } from '../lib/store';
 import { useBodyScrollLock } from '../lib/scrollLock';
-import { isTodayInLagos, formatNaira } from '../lib/dateUtils';
+import { isTodayInLagos, getLagosDateString, formatNaira } from '../lib/dateUtils';
 
 interface AdminDashboardPageProps {
   currentUser: User;
@@ -124,6 +124,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
   // Mobile & Tablet Menu state
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Recompute the daily KPI at Nigerian midnight even if no new orders arrive.
+  const [lagosCalendarDay, setLagosCalendarDay] = useState(() => getLagosDateString());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextDay = getLagosDateString();
+      setLagosCalendarDay(currentDay => currentDay === nextDay ? currentDay : nextDay);
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const ADMIN_TAB_TITLES: Record<string, string> = {
     'overview': 'Admin Overview',
@@ -545,7 +555,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
     // Return the maximum of txTotal or ordersTotal to ensure all completed orders today are accounted for
     return Math.max(txTotal, ordersTotal);
-  }, [transactions, orders]);
+  }, [transactions, orders, lagosCalendarDay]);
 
   const totalRevenue = React.useMemo(() => {
     const allSalesTx = transactions.filter(isSaleTransaction);
