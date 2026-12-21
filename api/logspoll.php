@@ -514,7 +514,7 @@ try {
         $pdo = getDBConnection();
         $stmt = $pdo->prepare(
             "SELECT l.order_reference, l.product_name, l.amount, l.currency, l.status AS ledger_status,
-                    l.created_at, l.submitted_at, l.completed_at, l.refunded_at,
+                    l.created_at, l.submitted_at, l.completed_at, l.refunded_at, l.provider_response,
                     o.id AS order_id, o.status AS order_status, o.payment_status, o.customer_details
              FROM accounts_logs_orders l
              LEFT JOIN orders o ON o.order_reference = l.order_reference
@@ -527,6 +527,18 @@ try {
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $details = json_decode((string)($row['customer_details'] ?? ''), true);
             if (!is_array($details)) $details = [];
+            // Recover customer-facing credentials from the saved supplier response if an older
+            // order row predates the normalized customer_details credential fields.
+            $savedProviderResponse = json_decode((string)($row['provider_response'] ?? ''), true);
+            if (is_array($savedProviderResponse)) {
+                $savedProviderData = lpOrderData($savedProviderResponse);
+                $savedOrderItems = is_array($savedProviderData['order_items'] ?? null) ? $savedProviderData['order_items'] : [];
+                if (empty($details['order_items']) && $savedOrderItems) $details['order_items'] = $savedOrderItems;
+                if (empty($details['credentials']) && $savedOrderItems) {
+                    $savedCredentials = lpCredentialsFromItems($savedOrderItems);
+                    if ($savedCredentials) $details['credentials'] = $savedCredentials;
+                }
+            }
             // Return only customer-facing delivery information; never expose raw provider payloads.
             $rows[] = [
                 'id' => (int)($row['order_id'] ?? 0),
