@@ -121,8 +121,16 @@ try {
         $r = lpRequest('/categories');
         if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
         $categoryData = lpData($r['body']);
+        $hasCategoryRows = $categoryData === []
+            || isset($categoryData[0])
+            || (isset($categoryData['records']) && is_array($categoryData['records']))
+            || (isset($categoryData['categories']) && is_array($categoryData['categories']));
+        if (!$hasCategoryRows) {
+            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid categories response.'], 503);
+        }
         $rows = $categoryData['records'] ?? $categoryData['categories'] ?? (isset($categoryData[0]) ? $categoryData : []);
         $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
+            if (!is_array($c)) return false;
             $label = strtolower((string)($c['name'] ?? $c['slug'] ?? ''));
             return !preg_match('/smm|boost|follower|likes|views|subscriber/', $label);
         }));
