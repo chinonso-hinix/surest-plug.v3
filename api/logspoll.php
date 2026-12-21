@@ -259,6 +259,9 @@ try {
             "SELECT t.id, t.user_id, u.full_name, u.email, t.type, t.amount,
                     t.balance_before, t.balance_after, t.reference, t.description, t.created_at,
                     CASE
+                      WHEN d.deposit_reference IS NOT NULL AND d.status = 'pending' THEN 'pending'
+                      WHEN d.deposit_reference IS NOT NULL AND d.status = 'rejected' THEN 'rejected'
+                      WHEN d.deposit_reference IS NOT NULL AND d.status = 'approved' THEN 'successful'
                       WHEN l.refund_transaction_reference = t.reference THEN 'successful'
                       WHEN l.order_reference IS NOT NULL AND l.status = 'completed' THEN 'successful'
                       WHEN l.order_reference IS NOT NULL AND l.status = 'refunded' THEN 'rejected'
