@@ -518,10 +518,12 @@ export async function checkIfReferenceProcessedInFirestore(reference: string): P
  * Browser storage is only a cache and must never be the source of truth for
  * wallet balances or financial/history records.
  */
-export async function loadFirebaseAccountData(firebaseUid: string) {
+export async function loadFirebaseAccountData(firebaseUid: string, mysqlUserId?: number) {
   if (!firebaseUid) throw new Error('Missing Firebase UID');
-  const profileSnap = await getDoc(doc(db, 'users', firebaseUid));
-  if (!profileSnap.exists()) return null;
+  const profileSnap = await getDoc(doc(db, 'users', firebaseUid)).catch(() => null);
+  // Older PHP/password sessions stored Firestore history under the numeric MySQL ID.
+  // Read both identities so linking Google never hides those existing records.
+  const identityKeys = [...new Set([firebaseUid, ...(mysqlUserId && mysqlUserId > 0 ? [String(mysqlUserId)] : [])])];
 
   const scoped = [
     ['orders', 'user_id'],
@@ -532,12 +534,12 @@ export async function loadFirebaseAccountData(firebaseUid: string) {
   ] as const;
 
   const collections = await Promise.all(scoped.map(async ([name, field]) => {
-    const snap = await getDocs(query(collection(db, name), where(field, '==', firebaseUid)));
-    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const snap = await getDocs(query(collection(db, name), where(field, 'in', identityKeys)));
+    return snap.docs.map(d => ({ ...d.data(), firestore_id: d.id }));
   }));
 
   return {
-    profile: profileSnap.data(),
+    profile: profileSnap?.exists() ? profileSnap.data() : {},
     orders: collections[0],
     deposits: collections[1],
     transactions: collections[2],
