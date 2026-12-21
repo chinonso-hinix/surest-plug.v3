@@ -420,7 +420,7 @@ try {
                 'status' => $providerResult['status'],
                 'payment_status' => $providerResult['payment_status'],
                 'fulfillment_status' => $providerResult['fulfillment_status'],
-                'order_items' => $providerResult['order_items']
+                'order_items' => $providerResult['order_items'] ?? []
             ]
         ], 201);
     }
