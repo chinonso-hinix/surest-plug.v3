@@ -59,11 +59,8 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      const nextSearch = searchQuery.trim();
-      setCatalogSearch(current => {
-        if (current !== nextSearch) setCatalogPage(1);
-        return nextSearch;
-      });
+      setCatalogPage(1);
+      setCatalogSearch(searchQuery.trim());
     }, 450);
     return () => clearTimeout(timer);
   }, [searchQuery]);
