@@ -109,7 +109,8 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
         return values.includes(category.toLowerCase());
       });
       if (selected) {
-        for (const alias of [selected.id, selected.slug, selected.name]) {
+        // Prefer LogsPoll's canonical category slug; retain ID/name fallbacks.
+        for (const alias of [selected.slug, selected.id, selected.name]) {
           const value = String(alias || '').trim();
           if (value && !categoryCandidates.includes(value)) categoryCandidates.push(value);
         }
@@ -148,12 +149,15 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
         : Number.isFinite(minorPrice) && minorPrice > 0 ? minorPrice / 100 : 0;
       const sellingPrice = supplierPrice > 0 ? calculateSellingPrice(supplierPrice) : 0;
       const stock = Number(p.available_quantity ?? p.stock ?? 0);
-      const rawCategory = String(p.category_name || p.category || '').trim();
+      const categoryObject = p.category && typeof p.category === 'object' ? p.category : {};
+      const rawCategory = String(p.category_name || categoryObject.name || (typeof p.category === 'string' ? p.category : '')).trim();
       const productCategory = /^server\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
         category: productCategory,
+        category_id: String(p.category_id ?? categoryObject.id ?? ''),
+        category_slug: String(p.category_slug ?? categoryObject.slug ?? ''),
         description: String(p.description || ''),
         price: sellingPrice,
         stock: Number.isFinite(stock) ? stock : 0,
@@ -162,8 +166,10 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
       } satisfies LogsPollProduct;
     })
     .filter(p => p.id && p.price > 0);
-  const pages = Number(pageData?.pages);
-  const total = Number(pageData?.total);
+  const paginationMeta = pageData?.pagination || (result.data as any)?.pagination || {};
+  const meta = pageData?.meta || (result.data as any)?.meta || {};
+  const pages = Number(pageData?.pages ?? paginationMeta.pages ?? paginationMeta.last_page ?? paginationMeta.total_pages ?? paginationMeta.totalPages ?? meta.pages ?? meta.last_page ?? meta.total_pages ?? meta.totalPages);
+  const total = Number(pageData?.total ?? paginationMeta.total ?? meta.total);
   return {
     success: true,
     data,
