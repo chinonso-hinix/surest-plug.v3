@@ -71,10 +71,27 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     async function loadPage() {
       setLoading(true);
       try {
-        const result = await store.fetchCartlogsProducts(selectedCategory, catalogPage, catalogSearch);
+        const first = await store.fetchCartlogsProducts(selectedCategory, 1, catalogSearch);
+        if (!first.success || !first.products) throw new Error(first.error || 'LogsPoll catalogue unavailable.');
+        const pages = Math.max(1, Number(first.pagination?.pages || 1));
+        const combined = first.products.map((product: any) => ({ ...product, supplier_page: 1 }));
+        // Fetch the remaining supplier pages in small batches to avoid overwhelming InfinityFree or LogsPoll.
+        for (let start = 2; start <= pages; start += 6) {
+          const pageNumbers = Array.from({ length: Math.min(6, pages - start + 1) }, (_, index) => start + index);
+          const batch = await Promise.all(pageNumbers.map(async page => {
+            const result = await store.fetchCartlogsProducts(selectedCategory, page, catalogSearch);
+            if (!result.success || !result.products) throw new Error(result.error || `Unable to load LogsPoll page ${page}.`);
+            return result.products.map((product: any) => ({ ...product, supplier_page: page }));
+          }));
+          combined.push(...batch.flat());
+          if (!active) return;
+        }
         if (!active) return;
-        setProducts(result.success && result.products ? result.products : []);
-        setCatalogPagination(result.success ? (result.pagination || null) : null);
+        const unique = new Map<string, any>();
+        combined.forEach(product => unique.set(String(product.id), product));
+        const allProducts = Array.from(unique.values());
+        setProducts(allProducts);
+        setCatalogPagination({ page: 1, pages, total: Number(first.pagination?.total ?? allProducts.length) });
       } catch {
         if (active) {
           setProducts([]);
@@ -117,7 +134,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     setPurchaseError(null);
 
     try {
-      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1, catalogPage, purchaseRequestId, selectedCategory, catalogSearch);
+      const res = await store.submitCartlogsOrder(currentUser.id, selectedProduct, 1, Number((selectedProduct as any).supplier_page || 1), purchaseRequestId, selectedCategory, catalogSearch);
       if (res.success && res.order) {
         setPurchaseSuccessOrder(res.order);
         setSelectedProduct(null);
@@ -332,28 +349,10 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         </div>
       )}
 
-      {!loading && (catalogPagination?.pages ? catalogPagination.pages > 1 : products.length >= 20) && (
-        <div className="flex items-center justify-center gap-4 pt-2">
-          <button
-            type="button"
-            onClick={() => setCatalogPage(page => Math.max(1, page - 1))}
-            disabled={catalogPage <= 1}
-            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Previous
-          </button>
-          <span className="text-xs font-semibold text-slate-500">
-            Page {catalogPage}{catalogPagination?.pages ? ` of ${catalogPagination.pages}` : ''}
-          </span>
-          <button
-            type="button"
-            onClick={() => setCatalogPage(page => page + 1)}
-            disabled={Boolean(catalogPagination?.pages && catalogPage >= catalogPagination.pages)}
-            className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Next
-          </button>
-        </div>
+      {!loading && catalogPagination && (
+        <p className="text-center text-xs font-semibold text-slate-500 pt-2">
+          Showing all {products.length.toLocaleString()} available catalogue listings from {catalogPagination.pages || 1} supplier pages.
+        </p>
       )}
 
       {/* Product Details Modal */}
