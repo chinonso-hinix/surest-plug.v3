@@ -123,33 +123,75 @@ function lpCanonicalCategorySlug(string $category): string {
     }
     return '';
 }
+function lpNormalizeCategoryKey(string $value): string {
+    $value = strtolower(trim(preg_replace('/[^a-z0-9]+/i', ' ', $value)));
+    $words = preg_split('/\\s+/', $value, -1, PREG_SPLIT_NO_EMPTY);
+    // Singular/plural spelling differences should not collapse distinct subcategories.
+    $words = array_map(static function($word) {
+        if (strlen($word) > 3 && substr($word, -3) === 'ies') return substr($word, 0, -3) . 'y';
+        if (strlen($word) > 3 && substr($word, -1) === 's') return substr($word, 0, -1);
+        return $word;
+    }, $words);
+    return implode(' ', $words);
+}
 function lpResolveCategoryCandidates(string $category): array {
     $category = trim($category);
     if ($category === '' || strtolower($category) === 'all') return [''];
-    $canonical = lpCanonicalCategorySlug($category);
-    $candidates = [];
-    if ($canonical !== '') $candidates[] = $canonical;
+
+    // Resolve the selected supplier category exactly first. Several distinct
+    // categories can contain "Facebook"; collapsing them to the platform slug
+    // sends all three tabs to the same catalogue and breaks page navigation.
     $response = lpRequest('/categories');
+    $rows = [];
     if ($response['ok']) {
-        $rows = lpRecords(lpData($response['body']), ['records', 'categories']);
+        $data = lpData($response['body']);
+        $rows = lpRecords($data, ['records', 'categories']);
+    }
+    $needle = lpNormalizeCategoryKey($category);
+    $exact = [];
+    foreach ($rows as $row) {
+        if (!is_array($row)) continue;
+        $id = trim((string)($row['id'] ?? ''));
+        $slug = trim((string)($row['slug'] ?? ''));
+        $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
+        foreach ([$id, $slug, $name] as $value) {
+            if ($value !== '' && lpNormalizeCategoryKey($value) === $needle) {
+                $exact[] = [$id, $slug, $name];
+                break;
+            }
+        }
+    }
+    // Only accept a fuzzy normalized match when it is unique.
+    if (!$exact) {
+        $unique = [];
         foreach ($rows as $row) {
             if (!is_array($row)) continue;
             $id = trim((string)($row['id'] ?? ''));
             $slug = trim((string)($row['slug'] ?? ''));
             $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
-            $aliases = array_filter([$id, $slug, $name]);
-            $matches = array_map('strtolower', $aliases);
-            if (in_array(strtolower($category), $matches, true)
-                || ($canonical !== '' && strtolower($slug) === $canonical)) {
-                foreach ([$canonical, $slug, $id, $name, $category] as $alias) {
-                    if ($alias !== '' && !in_array($alias, $candidates, true)) $candidates[] = $alias;
-                }
-                break;
+            if (lpNormalizeCategoryKey($name) === $needle || lpNormalizeCategoryKey($slug) === $needle) {
+                $unique[] = [$id, $slug, $name];
             }
         }
+        if (count($unique) === 1) $exact = $unique;
     }
-    if (!$candidates) $candidates[] = $category;
-    return $candidates;
+    $candidates = [];
+    foreach ($exact as [$id, $slug, $name]) {
+        // The supplier's canonical ID is preferred; slug/name are compatibility
+        // fallbacks for supplier API versions that accept those values instead.
+        foreach ([$id, $slug, $name, $category] as $value) {
+            if ($value !== '' && !in_array($value, $candidates, true)) $candidates[] = $value;
+        }
+    }
+    if ($candidates) return $candidates;
+
+    // Platform alias fallback is deliberately limited to an unambiguous generic
+    // platform label, never a named subcategory such as "Country Facebook".
+    $normalized = lpNormalizeCategoryKey($category);
+    if (in_array($normalized, ['facebook', 'fb'], true)) return ['facebook', $category];
+    if (in_array($normalized, ['instagram', 'ig'], true)) return ['instagram', $category];
+    if (in_array($normalized, ['tiktok', 'tik tok'], true)) return ['tiktok', $category];
+    return [$category];
 }
 function lpPrice(array $p): float {
     if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
@@ -178,14 +220,14 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 try {
     if ($action === 'categories' && $method === 'GET') {
         $r = lpRequest('/categories');
-        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
+        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
         $categoryData = lpData($r['body']);
         $hasCategoryRows = $categoryData === []
             || isset($categoryData[0])
             || (isset($categoryData['records']) && is_array($categoryData['records']))
             || (isset($categoryData['categories']) && is_array($categoryData['categories']));
         if (!$hasCategoryRows) {
-            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid categories response.'], 503);
+            lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
         }
         $rows = $categoryData['records'] ?? $categoryData['categories'] ?? (isset($categoryData[0]) ? $categoryData : []);
         $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
@@ -224,7 +266,7 @@ try {
             $pageData = $candidateData;
             if (count($candidateRows) > 0 || $categoryValue === end($categoryCandidates)) break;
         }
-        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => $r['error'] ?? 'LogsPoll catalogue is temporarily unavailable.'], 503);
+        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
@@ -233,7 +275,7 @@ try {
             || (isset($pageData['products']) && is_array($pageData['products']))
             || (isset($pageData[0]) && is_array($pageData[0]));
         if (!$hasProductRows) {
-            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
+            lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
         }
         $out = [];
         foreach ($allRows as $p) {
@@ -381,7 +423,7 @@ try {
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'Please sign in before purchasing.'], 401);
         if (($user['account_status'] ?? '') !== 'active') lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
-        if (lpKey() === '') lpJson(['success' => false, 'error' => 'LogsPoll API key is not configured on the server.'], 503);
+        if (lpKey() === '') lpJson(['success' => false, 'error' => 'Account ordering is temporarily unavailable. Please contact support.'], 503);
 
         $input = json_decode(file_get_contents('php://input'), true);
         if (!is_array($input)) lpJson(['success' => false, 'error' => 'A valid JSON order request is required.'], 400);
@@ -448,7 +490,7 @@ try {
             $catalogueRows = lpRecords(lpData($catalogue['body']), ['records', 'products']);
             if ($catalogueRows) break;
         }
-        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => $catalogueError], 503);
+        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please refresh and try again.'], 503);
         $supplierProduct = null;
         foreach ($catalogueRows as $candidate) {
             if (!is_array($candidate) || (string)($candidate['id'] ?? $candidate['slug'] ?? '') !== $productId) {
@@ -674,7 +716,7 @@ try {
         lpJson(['success' => true, 'data' => $response]);
     }
 
-    lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
+    lpJson(['success' => false, 'error' => 'This Accounts & Logs request is not available.'], 404);
 } catch (Throwable $e) {
     error_log('LogsPoll API error: ' . $e->getMessage());
     lpJson(['success' => false, 'error' => 'LogsPoll request could not be completed. Please try again later.'], 500);

@@ -215,15 +215,29 @@ function intl_extract_data($result) {
     return is_array($result) ? $result : [];
 }
 
-function intl_extract_cost($result) {
-    $d = intl_extract_data($result);
-    foreach (['price_usd','cost_usd','price','cost'] as $key) {
-        if (isset($d[$key]) && is_numeric($d[$key])) return (float)$d[$key];
+function intl_find_numeric_cost($value, array $keys, int $depth = 0) {
+    if (!is_array($value) || $depth > 5) return null;
+    foreach ($keys as $key) {
+        if (array_key_exists($key, $value) && is_scalar($value[$key]) && is_numeric($value[$key])) {
+            $number = (float)$value[$key];
+            if (is_finite($number) && $number > 0) return $number;
+        }
     }
-    foreach (['price_usd','cost_usd','price','cost'] as $key) {
-        if (isset($result[$key]) && is_numeric($result[$key])) return (float)$result[$key];
+    foreach ($value as $child) {
+        if (is_array($child)) {
+            $found = intl_find_numeric_cost($child, $keys, $depth + 1);
+            if ($found !== null) return $found;
+        }
     }
     return null;
+}
+function intl_extract_cost($result) {
+    // Prefer explicitly USD-denominated fields wherever the provider nests them.
+    $cost = intl_find_numeric_cost($result, ['price_usd', 'cost_usd', 'costUsd', 'wholesale_price_usd']);
+    if ($cost !== null) return $cost;
+    // The provider price endpoint returns a USD quote in its generic price field.
+    // Inspect nested payloads rather than falling back to a fixed storefront price.
+    return intl_find_numeric_cost($result, ['price', 'cost']);
 }
 
 function intl_extract_stock($result) {
@@ -504,9 +518,13 @@ if ($route === 'purchase' && $method === 'POST') {
     }
 
     if ($cost <= 0) $cost=(float)$quotedCost;
-    $pricing=instantnums_calculate_retail_price($cost);
-    $customerPrice=(float)$pricing['customerPrice'];
-    $supplierNgn=(float)$pricing['supplierCostNgn'];
+    // The shared pricing helper returns the retail amount as a float.
+    // Keep the same USD-to-NGN conversion and markup rules used by live quotes.
+    $supplierNgn=round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2);
+    $customerPrice=(float)instantnums_calculate_retail_price($cost);
+    if ($customerPrice <= 0 || $supplierNgn <= 0) {
+        intl_json(['success'=>false,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
+    }
     $profit=(float)($customerPrice-$supplierNgn);
 
     try {
