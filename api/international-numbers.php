@@ -194,16 +194,19 @@ function intl_provider($endpoint, $method='GET', $payload=[]) {
 }
 
 function intl_error_response($result) {
-    $code = (int)($result['_http_code'] ?? 0);
-    $raw = $result['error'] ?? '';
-    $classified = classifyProviderError((string)$raw);
-
+    $httpCode = (int)($result['_http_code'] ?? 0);
+    $raw = (string)($result['error'] ?? '');
+    $code = classifyProviderError($raw);
+    $message = 'Something went wrong. Please contact support ⚠️';
+    if (strpos($code, 'OUT_OF_STOCK') !== false) {
+        $message = 'Numbers are temporarily out of stock for this selection.';
+    }
     return [
         'success' => false,
-        'error' => $classified['customerMessage'],
-        'errorCode' => $classified['code'],
-        'status' => $classified['code'],
-        '_http_code' => $code
+        'error' => $message,
+        'errorCode' => $code,
+        'status' => $code,
+        '_http_code' => $httpCode
     ];
 }
 
@@ -220,7 +223,7 @@ function intl_extract_cost($result) {
     foreach (['price_usd','cost_usd','price','cost'] as $key) {
         if (isset($result[$key]) && is_numeric($result[$key])) return (float)$result[$key];
     }
-    return 0.22;
+    return null;
 }
 
 function intl_extract_stock($result) {
@@ -405,17 +408,19 @@ if ($route === 'price') {
     $country=intl_canonical_country($_GET['country'] ?? '');
     $r=intl_provider('price','GET',['service'=>$service,'country'=>$country]);
     if (empty($r['success'])) {
-        $price=instantnums_calculate_retail_price(0.22);
-        intl_json(['success'=>false,'error'=>sanitizeProviderError($r['error'] ?? ''),'data'=>[
-            'cost_usd'=>0.22,'customer_price'=>$price,'supplier_cost_ngn'=>0.22*INSTANTNUMS_USD_TO_NGN_RATE
-        ]]);
+        intl_json(['success'=>false,'error'=>'Something went wrong. Please contact support ⚠️','errorCode'=>classifyProviderError($r['error'] ?? '')],503);
     }
     $cost=intl_extract_cost($r);
+    if (!is_numeric($cost) || (float)$cost <= 0) {
+        intl_json(['success'=>false,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
+    }
+    $cost=(float)$cost;
     $price=instantnums_calculate_retail_price($cost);
+    $supplierNgn=round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2);
     intl_json(['success'=>true,'data'=>[
-        'cost_usd'=>$cost,
-        'supplier_cost_ngn'=>round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2),
-        'customer_price'=>$price
+        'service'=>$service,'country'=>$country,
+        'cost_usd'=>$cost,'supplier_cost_ngn'=>$supplierNgn,
+        'customer_price'=>$price,'price_ngn'=>$price,'price'=>$price
     ]]);
 }
 
@@ -431,10 +436,15 @@ if ($route === 'availability') {
     $stock=intl_extract_stock($stockR);
     if ($stock === null) intl_json(['success'=>false,'available'=>false,'stock'=>null,'error'=>'Invalid provider response.'],502);
     $priceR=intl_provider('price','GET',['service'=>$service,'country'=>$country]);
-    $cost=(!empty($priceR['success'])) ? intl_extract_cost($priceR) : 0.22;
+    if (empty($priceR['success'])) intl_json(['success'=>false,'available'=>false,'stock'=>$stock,'error'=>'Something went wrong. Please contact support ⚠️','errorCode'=>classifyProviderError($priceR['error'] ?? '')],503);
+    $cost=intl_extract_cost($priceR);
+    if (!is_numeric($cost) || (float)$cost <= 0) intl_json(['success'=>false,'available'=>false,'stock'=>$stock,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
+    $cost=(float)$cost;
     $price=instantnums_calculate_retail_price($cost);
-    intl_json(['success'=>true,'available'=>$stock>0,'stock'=>$stock,'data'=>[
-        'cost_usd'=>$cost,'supplier_cost_ngn'=>round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2),'customer_price'=>$price
+    $supplierNgn=round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2);
+    intl_json(['success'=>true,'available'=>$stock>0,'stock'=>$stock,'price'=>$price,'price_ngn'=>$price,'customer_price'=>$price,'data'=>[
+        'service'=>$service,'country'=>$country,'stock'=>$stock,'available'=>$stock,
+        'cost_usd'=>$cost,'supplier_cost_ngn'=>$supplierNgn,'customer_price'=>$price,'price_ngn'=>$price,'price'=>$price
     ]]);
 }
 
@@ -456,7 +466,13 @@ if ($route === 'purchase' && $method === 'POST') {
 
     $pdo=getDBConnection();
 
-    // Prevent the same active provider order from being recorded twice.
+    // Obtain a live country + service quote before creating a supplier reservation.
+    $quote=intl_provider('price','GET',['service'=>$service,'country'=>$country]);
+    if (empty($quote['success'])) intl_json(intl_error_response($quote),503);
+    $quotedCost=intl_extract_cost($quote);
+    if (!is_numeric($quotedCost) || (float)$quotedCost <= 0) intl_json(['success'=>false,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
+
+    // Only call InstantNums after live pricing has been confirmed.
     $provider=intl_provider('sms/purchase','POST',['service'=>$service,'country'=>$country]);
     if (empty($provider['success'])) intl_json(intl_error_response($provider));
 
@@ -469,7 +485,7 @@ if ($route === 'purchase' && $method === 'POST') {
         intl_json(['success'=>false,'error'=>'Provider returned an incomplete number reservation.'],502);
     }
 
-    if ($cost <= 0) $cost=0.22;
+    if ($cost <= 0) $cost=(float)$quotedCost;
     $pricing=instantnums_calculate_retail_price($cost);
     $customerPrice=(float)$pricing['customerPrice'];
     $supplierNgn=(float)$pricing['supplierCostNgn'];
