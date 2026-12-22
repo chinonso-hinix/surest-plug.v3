@@ -47,7 +47,6 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
 
   const [catalogPage, setCatalogPage] = useState<number>(1);
   const [catalogSearch, setCatalogSearch] = useState<string>('');
-  const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null } | null>(null);
 
   // Categories are loaded once; product requests retrieve only the selected supplier page.
   useEffect(() => {
@@ -102,11 +101,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         combined.forEach(product => unique.set(String(product.id), product));
         const allProducts = Array.from(unique.values());
         setProducts(allProducts);
-        setCatalogPagination({
-          page: 1,
-          pages: reportedPages > 0 ? reportedPages : discoveredPages,
-          total: Number(first.pagination?.total ?? allProducts.length)
-        });
+
       } catch {
         if (active) {
           // Preserve any successfully loaded supplier pages rather than blanking the
@@ -114,7 +109,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           const unique = new Map<string, any>();
           combined.forEach(product => unique.set(String(product.id), product));
           setProducts(Array.from(unique.values()));
-          setCatalogPagination({ page: 1, pages: 1, total: combined.length });
+
         }
       } finally {
         if (active) setLoading(false);
@@ -213,7 +208,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
             }`}
           >
-            All Accounts ({catalogPagination?.total ?? products.length})
+            All Accounts ({products.length})
           </button>
           {categories.map(cat => (
             <button
