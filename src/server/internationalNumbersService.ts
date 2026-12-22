@@ -216,7 +216,7 @@ export function sanitizeProviderError(rawError?: string): string {
 /**
  * Internal upstream HTTP requester
  */
-async function callUpstreamApi(endpoint: string, options: { method?: string; body?: any; params?: Record<string, string> } = {}) {
+async function callUpstreamApi(endpoint: string, options: { method?: string; body?: any; params?: Record<string, string>; timeoutMs?: number } = {}) {
   const apiKey = getProviderApiKey();
 
   if (!apiKey) {
@@ -237,7 +237,7 @@ async function callUpstreamApi(endpoint: string, options: { method?: string; bod
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
+  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs ?? 12000);
 
   try {
     const fetchOptions: RequestInit = {
@@ -420,12 +420,24 @@ export async function getCountries(): Promise<{ success: boolean; countries: any
 /**
  * 2. Get Services (scoped to country when provided)
  */
+const intlServicesCache = new Map<string, { expiresAt: number; services: any[] }>();
+
+/**
+ * 2. Get Services (scoped to country when provided).
+ * Cache each country's service list briefly and reuse stale data if the
+ * upstream catalogue is slow, so country switching does not repeatedly wait.
+ */
 export async function getServices(country?: string): Promise<{ success: boolean; services: any[] }> {
-  const params: Record<string, string> = {};
-  if (country) {
-    params.country = resolveCanonicalCountry(country);
+  const countryKey = country ? resolveCanonicalCountry(country) : 'all';
+  const cached = intlServicesCache.get(countryKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { success: true, services: cached.services };
   }
-  const result = await callUpstreamApi('/services', { params });
+
+  const params: Record<string, string> = {};
+  if (country) params.country = countryKey;
+  const result = await callUpstreamApi('/services', { params, timeoutMs: 7000 });
+
   if (result.success && result.data) {
     const rawList = result.data.services || (Array.isArray(result.data) ? result.data : []);
     if (Array.isArray(rawList) && rawList.length > 0) {
@@ -434,9 +446,19 @@ export async function getServices(country?: string): Promise<{ success: boolean;
         name: String(s.name || s.title || s.service_name || ''),
         category: s.category || 'other',
         popular: !!(s.popular || s.is_popular || s.favourite)
-      }));
-      return { success: true, services: normalized };
+      })).filter((s: any) => s.id && s.name);
+      if (normalized.length > 0) {
+        intlServicesCache.set(countryKey, { expiresAt: Date.now() + 180000, services: normalized });
+        return { success: true, services: normalized };
+      }
     }
+  }
+
+  // If a previous live catalogue exists, keep it available during a temporary
+  // provider timeout. Do not turn a transient network error into a blank screen.
+  if (cached?.services?.length) {
+    intlServicesCache.set(countryKey, { expiresAt: Date.now() + 30000, services: cached.services });
+    return { success: true, services: cached.services };
   }
 
   return { success: true, services: DEFAULT_SERVICES };
