@@ -239,8 +239,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           </div>
           <h3 className="text-lg font-bold text-slate-900 mb-1">No Accounts Found</h3>
           <p className="text-slate-500 text-xs max-w-md mx-auto">
-            {searchQuery ? `No account listings matched "${searchQuery}".` : 'No in-stock listings were returned for this category on this page.'}
+            {searchQuery ? `No account listings matched "${searchQuery}".` : 'No listings were returned for this category on this page.'}
           </p>
+          {catalogPage > 1 && (
+            <button type="button" onClick={() => setCatalogPage(page => Math.max(1, page - 1))}
+              className="mt-4 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700">
+              Previous page
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
