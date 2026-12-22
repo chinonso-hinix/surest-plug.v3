@@ -6,6 +6,7 @@ on:
       - main
       - fix/logspoll-accounts-logs
       - fix/accounts-logs-pagination-category-followup
+      - fix/facebook-catalog-and-international-pricing
 jobs:
   build-and-lint:
     runs-on: ubuntu-latest
