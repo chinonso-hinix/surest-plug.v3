@@ -1725,6 +1725,26 @@ class Store {
         };
       }
 
+      // The LogsPoll PHP checkout has already reserved and debited the MySQL wallet.
+      // Refresh the authenticated MySQL user and ledger before returning success so the
+      // balance card changes immediately instead of waiting for a full page reload.
+      try {
+        const userResponse = await fetch('/api/auth.php?action=me', {
+          credentials: 'same-origin',
+          cache: 'no-store'
+        });
+        const userData = await userResponse.json().catch(() => ({}));
+        if (userResponse.ok && userData.success && userData.user) {
+          this.syncServerUser(userData.user as User);
+          await Promise.all([
+            this.fetchUserServerTransactions(),
+            this.fetchWalletDeposits()
+          ]);
+        }
+      } catch (syncError) {
+        console.warn('Wallet refresh after Accounts & Logs purchase failed:', syncError);
+      }
+
       const data = result.data || {};
       const orderItems = Array.isArray(data.order_items) ? data.order_items : [];
       const instructions = orderItems
