@@ -129,35 +129,38 @@ function lpNormalizeCategoryKey(string $value): string {
     // and "Country Facebook" are distinct supplier categories.
     return strtolower(trim($value));
 }
-function lpResolveCategoryCandidates(string $category): array {
+function lpSlugifyCategory(string $value): string {
+    return strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', trim($value)), '-'));
+}
+function lpResolveCategorySlug(string $category): string {
     $category = trim($category);
-    if ($category === '' || strtolower($category) === 'all') return [''];
+    if ($category === '' || strtolower($category) === 'all') return '';
 
+    // LogsPoll's documented main_category filter accepts canonical category
+    // slugs. Resolve the UI's id/slug/name to that one canonical slug before
+    // querying products; never send a category database ID as main_category.
     $response = lpRequest('/categories');
-    if (!$response['ok']) return [$category];
-    $data = lpData($response['body']);
-    $rows = lpRecords($data, ['records', 'categories']);
-    $needle = lpNormalizeCategoryKey($category);
-
-    foreach ($rows as $row) {
-        if (!is_array($row)) continue;
-        $id = trim((string)($row['id'] ?? ''));
-        $slug = trim((string)($row['slug'] ?? ''));
-        $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
-        // The frontend sends slug first, so resolve that exact slug to the
-        // supplier's canonical ID and keep all categories on this same route.
-        if (($id !== '' && lpNormalizeCategoryKey($id) === $needle)
-            || ($slug !== '' && lpNormalizeCategoryKey($slug) === $needle)
-            || ($name !== '' && lpNormalizeCategoryKey($name) === $needle)) {
-            $candidates = [];
-            foreach ([$id, $slug, $name, $category] as $value) {
-                if ($value !== '' && !in_array($value, $candidates, true)) $candidates[] = $value;
+    if ($response['ok']) {
+        $data = lpData($response['body']);
+        $rows = lpRecords($data, ['records', 'categories']);
+        $needle = lpNormalizeCategoryKey($category);
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $id = trim((string)($row['id'] ?? ''));
+            $slug = trim((string)($row['slug'] ?? ''));
+            $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
+            if (($id !== '' && lpNormalizeCategoryKey($id) === $needle)
+                || ($slug !== '' && lpNormalizeCategoryKey($slug) === $needle)
+                || ($name !== '' && lpNormalizeCategoryKey($name) === $needle)) {
+                if ($slug !== '') return $slug;
+                if ($name !== '') return lpSlugifyCategory($name);
             }
-            return $candidates ?: [$category];
         }
     }
-    // Preserve the caller's exact value if the category list did not resolve it.
-    return [$category];
+
+    // The UI normally sends the supplier slug. Preserve it in normalized slug
+    // form when the category list is temporarily unavailable.
+    return lpSlugifyCategory($category);
 }
 function lpPrice(array $p): float {
     if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
@@ -214,25 +217,13 @@ try {
             : 1;
         $category = trim((string)($_GET['category'] ?? $_GET['main_category'] ?? ''));
         $search = substr(trim((string)($_GET['q'] ?? '')), 0, 120);
-        $categoryCandidates = lpResolveCategoryCandidates($category);
-        $r = null;
-        $pageData = [];
-        foreach ($categoryCandidates as $categoryValue) {
-            $query = '/products?page=' . $page;
-            if ($categoryValue !== '') $query .= '&main_category=' . rawurlencode($categoryValue);
-            if ($search !== '') $query .= '&q=' . rawurlencode($search);
-            $candidateResponse = lpRequest($query);
-            if (!$candidateResponse['ok']) {
-                $r = $candidateResponse;
-                continue;
-            }
-            $candidateData = lpData($candidateResponse['body']);
-            $candidateRows = lpRecords($candidateData, ['records', 'products']);
-            $r = $candidateResponse;
-            $pageData = $candidateData;
-            if (count($candidateRows) > 0 || $categoryValue === end($categoryCandidates)) break;
-        }
-        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
+        $categorySlug = lpResolveCategorySlug($category);
+        $query = '/products?page=' . $page;
+        if ($categorySlug !== '') $query .= '&main_category=' . rawurlencode($categorySlug);
+        if ($search !== '') $query .= '&q=' . rawurlencode($search);
+        $r = lpRequest($query);
+        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
+        $pageData = lpData($r['body']);
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
@@ -279,22 +270,32 @@ try {
                 'features' => []
             ];
         }
-        $paginationMeta = is_array($pageData['pagination'] ?? null) ? $pageData['pagination'] : [];
         $meta = is_array($pageData['meta'] ?? null) ? $pageData['meta'] : [];
-        $pagesValue = $pageData['pages'] ?? $paginationMeta['pages'] ?? $paginationMeta['last_page'] ?? $paginationMeta['total_pages'] ?? $paginationMeta['totalPages'] ?? $meta['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $meta['totalPages'] ?? null;
+        $nestedMeta = is_array($meta['pagination'] ?? null) ? $meta['pagination'] : [];
+        $paginationMeta = is_array($pageData['pagination'] ?? null) ? $pageData['pagination'] : $nestedMeta;
+        $pagesValue = $pageData['pages'] ?? $pageData['total_pages'] ?? $pageData['totalPages']
+            ?? $paginationMeta['pages'] ?? $paginationMeta['last_page'] ?? $paginationMeta['total_pages'] ?? $paginationMeta['totalPages']
+            ?? $meta['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $meta['totalPages'] ?? null;
         $totalValue = $pageData['total'] ?? $paginationMeta['total'] ?? $meta['total'] ?? null;
+        $perPageValue = $pageData['per_page'] ?? $pageData['perPage'] ?? $paginationMeta['per_page'] ?? $paginationMeta['perPage'] ?? $meta['per_page'] ?? 20;
+        $perPage = is_numeric($perPageValue) && (int)$perPageValue > 0 ? (int)$perPageValue : 20;
         $pages = is_numeric($pagesValue) && (int)$pagesValue > 0 ? (int)$pagesValue : null;
         $total = is_numeric($totalValue) && (int)$totalValue >= 0 ? (int)$totalValue : null;
-        // Pagination must be based on the supplier's raw page, not the number of
-        // rows left after local display/price validation filters. Otherwise a
-        // Facebook category can contain another supplier page but lose NEXT when
-        // some of its current-page records are filtered from the storefront.
-        if ($pages !== null) {
+        $hasNextValue = $pageData['has_next'] ?? $pageData['has_more']
+            ?? $paginationMeta['has_next'] ?? $paginationMeta['has_more']
+            ?? $meta['has_next'] ?? $meta['has_more'] ?? null;
+        if (is_bool($hasNextValue)) {
+            $hasNext = $hasNextValue;
+        } elseif ($hasNextValue !== null && in_array(strtolower((string)$hasNextValue), ['true', 'false', '1', '0'], true)) {
+            $hasNext = filter_var($hasNextValue, FILTER_VALIDATE_BOOLEAN);
+        } elseif ($pages !== null) {
             $hasNext = $page < $pages;
         } elseif ($total !== null) {
-            $hasNext = ($page * 20) < $total;
+            $hasNext = ($page * $perPage) < $total;
         } else {
-            $hasNext = count($allRows) >= 20;
+            // Use the supplier's unfiltered raw page size, not the number of
+            // records retained after storefront validation.
+            $hasNext = count($allRows) >= $perPage;
         }
         lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total, 'has_next' => $hasNext]]);
     }
