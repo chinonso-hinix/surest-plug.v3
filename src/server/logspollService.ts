@@ -79,6 +79,21 @@ function hasCategoryRecords(value: any): boolean {
   if (value.product && typeof value.product === 'object') return hasCategoryRecords(value.product);
   return value.data && typeof value.data === 'object' ? hasCategoryRecords(value.data) : false;
 }
+function canonicalCategorySlug(category: string): string {
+  const normalized = category.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const aliases: Record<string, string[]> = {
+    facebook: ['facebook', 'fb'],
+    instagram: ['instagram', 'ig'],
+    twitter: ['twitter', 'twitter x'],
+    tiktok: ['tiktok', 'tik tok'],
+    gmail: ['gmail', 'google mail'],
+    vpn: ['vpn']
+  };
+  for (const [slug, terms] of Object.entries(aliases)) {
+    if (terms.some(term => normalized.split(/\\s+/).includes(term) || normalized.includes(term))) return slug;
+  }
+  return '';
+}
 
 export async function getLogsPollCategories(isAdmin = false) {
   const result = await request<any>('/categories');
@@ -102,7 +117,9 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const categoryCandidates: string[] = [];
   if (category && category !== 'all') {
-    categoryCandidates.push(category);
+    const canonical = canonicalCategorySlug(category);
+    if (canonical) categoryCandidates.push(canonical);
+    if (!categoryCandidates.includes(category)) categoryCandidates.push(category);
     const categoryResult = await request<any>('/categories');
     if (categoryResult.success) {
       const categoryRows = records<any>(categoryResult.data);
