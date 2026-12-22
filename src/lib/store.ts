@@ -1082,7 +1082,7 @@ class Store {
       return { success: false, error: 'Account not found.' };
     }
 
-    const user = this.users[userIndex];
+    let user = this.users[userIndex];
     if (user.account_status === 'suspended') {
       return { success: false, error: 'Your account is suspended. Please contact support.' };
     }
@@ -1402,10 +1402,27 @@ class Store {
       return { success: false, error: 'Please specify a valid quantity.' };
     }
 
-    if (user.balance < totalPrice) {
+    // The browser's cached balance can be stale after Paystack funding or another purchase.
+    // Always refresh from the authenticated MySQL wallet before showing an insufficient-balance error.
+    try {
+      const walletResponse = await fetch('/api/wallet.php?action=balance', { credentials: 'same-origin' });
+      const walletResult = await walletResponse.json().catch(() => ({}));
+      if (!walletResponse.ok || walletResult.success !== true || !walletResult.user) {
+        return { success: false, error: 'Something went wrong. Please contact support ⚠️' };
+      }
+      user = { ...user, ...walletResult.user, id: Number(walletResult.user.id), balance: Number(walletResult.user.balance) };
+      this.users[userIndex] = user;
+      if (this.currentUser?.id === userId) this.currentUser = { ...this.currentUser, ...user };
+      if (this.serverAuthenticatedUser?.id === userId) this.serverAuthenticatedUser = { ...this.serverAuthenticatedUser, ...user };
+      this.save();
+    } catch {
+      return { success: false, error: 'Something went wrong. Please contact support ⚠️' };
+    }
+
+    if (!Number.isFinite(user.balance) || user.balance < totalPrice) {
       return { 
         success: false, 
-        error: `Insufficient balance (Balance: ₦${user.balance.toLocaleString()}, Required: ₦${totalPrice.toLocaleString()}). Please fund your wallet.` 
+        error: `Insufficient wallet balance (Current: ₦${Number(user.balance || 0).toLocaleString()}, Required: ₦${totalPrice.toLocaleString()}). Please fund your wallet.` 
       };
     }
 
