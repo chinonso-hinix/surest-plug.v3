@@ -249,12 +249,8 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
       return;
     }
 
-    // Wallet balance check
-    if (currentUser.balance < calculatedPrice) {
-      setFormError(`Insufficient wallet balance (Current: ₦${currentUser.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}, Required: ₦${calculatedPrice.toLocaleString()}). Please fund your wallet.`);
-      return;
-    }
-
+    // Do not block checkout using the browser's cached balance.
+    // The authenticated PHP/MySQL checkout refreshes and validates the authoritative wallet.
     const platformObj = PLATFORMS.find(p => p.id === selectedPlatform);
     const platformLabel = platformObj ? platformObj.label : 'Social Media';
 
@@ -579,9 +575,8 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
             {currentUser ? (
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs pt-2 border-t border-slate-200 text-slate-600">
                 <span>Your Wallet Balance:</span>
-                <span className={`font-bold break-words ${currentUser.balance >= calculatedPrice ? 'text-emerald-600' : 'text-red-600'}`}>
+                <span className={`font-bold break-words ${'text-emerald-600'}`}>
                   ₦{currentUser.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  {currentUser.balance < calculatedPrice && ' (Insufficient Funds)'}
                 </span>
               </div>
             ) : (
@@ -599,7 +594,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
 
             <button
               type="submit"
-              disabled={isSubmitting || !currentService || (currentUser && currentUser.balance < calculatedPrice)}
+              disabled={isSubmitting || !currentService}
               className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               {isSubmitting ? (
@@ -609,8 +604,6 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                 </>
               ) : !currentUser ? (
                 'Sign In to Place Order'
-              ) : currentUser.balance < calculatedPrice ? (
-                'Insufficient Balance — Fund Wallet'
               ) : (
                 `Confirm & Pay ₦${calculatedPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
               )}
