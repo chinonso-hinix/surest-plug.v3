@@ -297,29 +297,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       onSuccess: (result) => {
         setIsPaystackProcessing(false);
         setPaystackStatusMessage('');
-        
-        // Atomically credit wallet & update local store and Firestore
-        const creditResult = store.creditPaystackDeposit(
-          currentUser.id,
-          result.amount,
-          result.reference,
-          currentUser.email,
-          currentUser.full_name
-        );
 
-        if (creditResult.alreadyProcessed) {
-          setPaystackSuccessNotice({
-            reference: result.reference,
-            amount: result.amount,
-            message: `This payment (Ref: ${result.reference}) was already credited to your wallet balance.`
-          });
-        } else {
-          setPaystackSuccessNotice({
-            reference: result.reference,
-            amount: result.amount,
-            message: `Payment successful! ₦${result.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} has been added to your wallet.`
-          });
-        }
+        // PHP/MySQL confirms and credits the wallet. Do not credit browser storage again.
+        if (result.user) store.syncServerUser(result.user);
+        void Promise.all([
+          store.fetchWalletDeposits(),
+          store.fetchUserServerTransactions()
+        ]);
+
+        setPaystackSuccessNotice({
+          reference: result.reference,
+          amount: result.amount,
+          message: result.alreadyProcessed
+            ? `This payment (Ref: ${result.reference}) was already credited. Your wallet balance is ₦${result.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}.`
+            : `₦${result.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} has been added to your wallet. Paystack charge: ₦${result.fee.toLocaleString('en-US', { minimumFractionDigits: 2 })}. Your new balance is ₦${result.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}.`
+        });
       },
       onCancel: (cancelMsg) => {
         setIsPaystackProcessing(false);
@@ -1630,14 +1622,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       />
                     </div>
                     <div className="flex items-center justify-between text-xs text-slate-500 mt-1.5">
-                      <span>Minimum funding amount: ₦1,000</span>
+                      <span>Minimum wallet credit: ₦1,000</span>
                       {parseFloat(paystackAmount) > 0 && (
                         <span className="font-semibold text-blue-700">
-                          You will pay: ₦{parseFloat(paystackAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          Wallet credit: ₦{parseFloat(paystackAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                         </span>
                       )}
                     </div>
                   </div>
+
+                  <p className="text-xs text-slate-600 bg-blue-50 border border-blue-100 rounded-xl px-3 py-2">
+                    Paystack's processing fee is added at checkout and paid by you. Your wallet receives the exact amount entered above.
+                  </p>
 
                   {/* Verified Customer Summary */}
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-xs">
@@ -1680,7 +1676,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                         </svg>
                         <span>
-                          Pay ₦{parseFloat(paystackAmount || '0') > 0 ? parseFloat(paystackAmount).toLocaleString('en-US') : '0'} with Paystack
+                          Continue to Paystack — ₦{parseFloat(paystackAmount || '0') > 0 ? parseFloat(paystackAmount).toLocaleString('en-US') : '0'}
                         </span>
                       </>
                     )}
