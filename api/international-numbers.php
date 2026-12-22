@@ -11,6 +11,9 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../config/instantnums.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
 
 function intl_json($data, $status = 200) {
     http_response_code($status);
@@ -37,34 +40,112 @@ function intl_user() {
 
 function intl_canonical_country($value) {
     $raw = trim((string)$value);
-    if ($raw === '') return '1';
+    if ($raw === '') return 'US';
     $str = strtolower(trim(preg_replace('/\\s+/', ' ', preg_replace('/\\(.*?\\)/', '', $raw))));
-    // InstantNums uses numeric country IDs (for example USA=1, UK=2).
-    // Keep these supplier IDs intact; ISO labels are aliases only.
+    // InstantNums expects ISO-3166 alpha-2 country codes. The frontend keeps
+    // its existing legacy numeric IDs; translate them only at this API boundary.
     $map = [
-        'usa'=>'1','us'=>'1','united states'=>'1','united states of america'=>'1','america'=>'1','1'=>'1',
-        'uk'=>'2','gb'=>'2','united kingdom'=>'2','great britain'=>'2','england'=>'2','2'=>'2',
-        'netherlands'=>'3','holland'=>'3','nl'=>'3','3'=>'3',
-        'latvia'=>'5','lv'=>'5','5'=>'5','sweden'=>'6','se'=>'6','6'=>'6',
-        'russia'=>'7','ru'=>'7','7'=>'7','kazakhstan'=>'7','kz'=>'7',
-        'portugal'=>'8','pt'=>'8','8'=>'8','indonesia'=>'9','id'=>'9','9'=>'9',
-        'estonia'=>'10','ee'=>'10','10'=>'10','vietnam'=>'11','vn'=>'11','11'=>'11',
-        'philippines'=>'12','ph'=>'12','12'=>'12','romania'=>'13','ro'=>'13','13'=>'13',
-        'nigeria'=>'14','ng'=>'14','14'=>'14','india'=>'15','in'=>'15','15'=>'15',
-        'kenya'=>'16','ke'=>'16','16'=>'16','denmark'=>'19','dk'=>'19','19'=>'19',
-        'malaysia'=>'20','my'=>'20','20'=>'20','poland'=>'21','pl'=>'21','21'=>'21',
-        'france'=>'23','fr'=>'23','23'=>'23','germany'=>'24','de'=>'24','24'=>'24',
-        'ukraine'=>'25','ua'=>'25','25'=>'25','egypt'=>'31','eg'=>'31','31'=>'31',
-        'ireland'=>'32','ie'=>'32','32'=>'32','canada'=>'36','ca'=>'36','36'=>'36',
-        'ghana'=>'42','gh'=>'42','42'=>'42','argentina'=>'43','ar'=>'43','43'=>'43',
-        'cameroon'=>'45','cm'=>'45','45'=>'45','mexico'=>'53','mx'=>'53','53'=>'53',
-        'spain'=>'55','es'=>'55','55'=>'55','turkey'=>'60','tr'=>'60','60'=>'60',
-        'brazil'=>'68','br'=>'68','68'=>'68','italy'=>'79','it'=>'79','79'=>'79',
-        'south africa'=>'153','za'=>'153','153'=>'153','australia'=>'159','au'=>'159','159'=>'159'
+        'usa'=>'US','us'=>'US','united states'=>'US','united states of america'=>'US','america'=>'US','1'=>'US',
+        'uk'=>'GB','gb'=>'GB','united kingdom'=>'GB','great britain'=>'GB','england'=>'GB','2'=>'GB',
+        'netherlands'=>'NL','holland'=>'NL','nl'=>'NL','3'=>'NL',
+        'latvia'=>'LV','lv'=>'LV','5'=>'LV','sweden'=>'SE','se'=>'SE','6'=>'SE',
+        'russia'=>'RU','ru'=>'RU','7'=>'RU','kazakhstan'=>'KZ','kz'=>'KZ',
+        'portugal'=>'PT','pt'=>'PT','8'=>'PT','indonesia'=>'ID','id'=>'ID','9'=>'ID',
+        'estonia'=>'EE','ee'=>'EE','10'=>'EE','vietnam'=>'VN','vn'=>'VN','11'=>'VN',
+        'philippines'=>'PH','ph'=>'PH','12'=>'PH','romania'=>'RO','ro'=>'RO','13'=>'RO',
+        'nigeria'=>'NG','ng'=>'NG','14'=>'NG','india'=>'IN','in'=>'IN','15'=>'IN',
+        'kenya'=>'KE','ke'=>'KE','16'=>'KE','denmark'=>'DK','dk'=>'DK','19'=>'DK',
+        'malaysia'=>'MY','my'=>'MY','20'=>'MY','poland'=>'PL','pl'=>'PL','21'=>'PL',
+        'france'=>'FR','fr'=>'FR','23'=>'FR','germany'=>'DE','de'=>'DE','24'=>'DE',
+        'ukraine'=>'UA','ua'=>'UA','25'=>'UA','egypt'=>'EG','eg'=>'EG','31'=>'EG',
+        'ireland'=>'IE','ie'=>'IE','32'=>'IE','canada'=>'CA','ca'=>'CA','36'=>'CA',
+        'ghana'=>'GH','gh'=>'GH','42'=>'GH','argentina'=>'AR','ar'=>'AR','43'=>'AR',
+        'cameroon'=>'CM','cm'=>'CM','45'=>'CM','mexico'=>'MX','mx'=>'MX','53'=>'MX',
+        'spain'=>'ES','es'=>'ES','55'=>'ES','turkey'=>'TR','tr'=>'TR','60'=>'TR',
+        'brazil'=>'BR','br'=>'BR','68'=>'BR','italy'=>'IT','it'=>'IT','79'=>'IT',
+        'south africa'=>'ZA','za'=>'ZA','153'=>'ZA','australia'=>'AU','au'=>'AU','159'=>'AU'
     ];
-    return $map[$str] ?? $raw;
+    if (isset($map[$str])) return $map[$str];
+    return preg_match('/^[a-z]{2}$/i', $raw) ? strtoupper($raw) : $raw;
 }
 
+function intl_canonical_service($value): string {
+    $raw = trim((string)$value);
+    if ($raw === '') return '';
+    $key = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '', $raw)));
+    // Legacy IDs are retained in the UI and order records. InstantNums receives
+    // the documented service slug instead.
+    $map = [
+        '900'=>'whatsapp','whatsapp'=>'whatsapp',
+        '901'=>'telegram','telegram'=>'telegram',
+        '902'=>'google','google'=>'google','gmail'=>'google',
+        '903'=>'instagram','instagram'=>'instagram',
+        '904'=>'facebook','facebook'=>'facebook',
+        '905'=>'x','twitter'=>'x','x'=>'x',
+        '906'=>'openai','openai'=>'openai','chatgpt'=>'openai',
+        '907'=>'netflix','netflix'=>'netflix',
+        '908'=>'discord','discord'=>'discord',
+        '909'=>'paypal','paypal'=>'paypal',
+        '910'=>'snapchat','snapchat'=>'snapchat',
+        '911'=>'amazon','amazon'=>'amazon',
+        '912'=>'apple','apple'=>'apple',
+        '913'=>'linkedin','linkedin'=>'linkedin',
+        '914'=>'tinder','tinder'=>'tinder',
+        '915'=>'steam','steam'=>'steam',
+        '916'=>'uber','uber'=>'uber','ubereats'=>'uber',
+        '917'=>'coinbase','coinbase'=>'coinbase',
+        '918'=>'binance','binance'=>'binance',
+        '919'=>'wechat','wechat'=>'wechat',
+        '920'=>'viber','viber'=>'viber',
+        '921'=>'line','line'=>'line',
+        '922'=>'claude','923'=>'claude','claude'=>'claude','anthropic'=>'claude',
+        '924'=>'tiktok','tiktok'=>'tiktok','douyin'=>'tiktok',
+        '925'=>'spotify','spotify'=>'spotify'
+    ];
+    return $map[$key] ?? strtolower($raw);
+}
+
+function intl_get_pricing_config($pdo = null): array {
+    $config = [
+        'usd_to_ngn_rate' => (float)INSTANTNUMS_USD_TO_NGN_RATE,
+        'markup_below_1000_ngn' => (float)INSTANTNUMS_MARKUP_BELOW_1000_NGN,
+        'markup_1000_and_above_ngn' => (float)INSTANTNUMS_MARKUP_1000_AND_ABOVE_NGN
+    ];
+    $pdo = $pdo ?: getDBConnection();
+    $pdo->exec("CREATE TABLE IF NOT EXISTS system_settings (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        setting_key VARCHAR(60) NOT NULL UNIQUE,
+        setting_value TEXT NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $keys = [
+        'instantnums_usd_to_ngn_rate' => 'usd_to_ngn_rate',
+        'instantnums_markup_below_1000_ngn' => 'markup_below_1000_ngn',
+        'instantnums_markup_1000_and_above_ngn' => 'markup_1000_and_above_ngn'
+    ];
+    $stmt = $pdo->prepare("SELECT setting_key, setting_value FROM system_settings WHERE setting_key IN (?, ?, ?)");
+    $stmt->execute(array_keys($keys));
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $field = $keys[$row['setting_key']] ?? null;
+        if ($field !== null && is_numeric($row['setting_value']) && is_finite((float)$row['setting_value'])) {
+            $value = (float)$row['setting_value'];
+            if ($field === 'usd_to_ngn_rate' ? $value > 0 : $value >= 0) {
+                $config[$field] = $value;
+            }
+        }
+    }
+    return $config;
+}
+
+function intl_calculate_retail_price(float $costUsd, array $config): float {
+    if (!is_finite($costUsd) || $costUsd <= 0) return 0.0;
+    $supplierNgn = $costUsd * (float)$config['usd_to_ngn_rate'];
+    $markup = $supplierNgn < 1000
+        ? (float)$config['markup_below_1000_ngn']
+        : (float)$config['markup_1000_and_above_ngn'];
+    return round($supplierNgn + $markup, 2);
+}
 function intl_services() {
     return [
         ['id'=>'924','name'=>'TikTok / Douyin'],
@@ -368,6 +449,53 @@ $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 $route = trim(preg_replace('#^/api/international-numbers/?#i', '', $path), '/');
 $method = intl_method();
 
+if ($route === 'admin/pricing-config') {
+    $admin = getCurrentUser();
+    if (!$admin) intl_json(['success' => false, 'error' => 'Authentication required.'], 401);
+    if (($admin['role'] ?? '') !== 'admin') intl_json(['success' => false, 'error' => 'Admin access required.'], 403);
+
+    $pdo = getDBConnection();
+    if ($method === 'GET') {
+        intl_json(['success' => true, 'data' => intl_get_pricing_config($pdo)]);
+    }
+    if ($method !== 'POST') intl_json(['success' => false, 'error' => 'Method not allowed.'], 405);
+
+    $input = intl_input();
+    $rate = $input['usd_to_ngn_rate'] ?? null;
+    $tierOne = $input['markup_below_1000_ngn'] ?? null;
+    $tierTwo = $input['markup_1000_and_above_ngn'] ?? null;
+    if (!is_numeric($rate) || !is_numeric($tierOne) || !is_numeric($tierTwo)) {
+        intl_json(['success' => false, 'error' => 'Enter a valid exchange rate and both markup amounts.'], 400);
+    }
+    $rate = (float)$rate;
+    $tierOne = (float)$tierOne;
+    $tierTwo = (float)$tierTwo;
+    if (!is_finite($rate) || !is_finite($tierOne) || !is_finite($tierTwo)
+        || $rate <= 0 || $rate > 1000000 || $tierOne < 0 || $tierOne > 10000000
+        || $tierTwo < 0 || $tierTwo > 10000000) {
+        intl_json(['success' => false, 'error' => 'The exchange rate or markup is outside the allowed range.'], 400);
+    }
+
+    $values = [
+        'instantnums_usd_to_ngn_rate' => number_format($rate, 4, '.', ''),
+        'instantnums_markup_below_1000_ngn' => number_format($tierOne, 2, '.', ''),
+        'instantnums_markup_1000_and_above_ngn' => number_format($tierTwo, 2, '.', '')
+    ];
+    try {
+        $pdo->beginTransaction();
+        $save = $pdo->prepare("INSERT INTO system_settings (setting_key, setting_value, updated_at)
+            VALUES (?, ?, NOW())
+            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = NOW()");
+        foreach ($values as $key => $value) $save->execute([$key, $value]);
+        $pdo->commit();
+        intl_json(['success' => true, 'message' => 'International Numbers pricing settings saved.', 'data' => intl_get_pricing_config($pdo)]);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('International Numbers pricing settings save failed: ' . $e->getMessage());
+        intl_json(['success' => false, 'error' => 'Unable to save International Numbers pricing settings. Please try again.'], 500);
+    }
+}
+
 if ($route === 'countries') {
     $r = intl_provider('countries');
     if (!empty($r['success'])) {
@@ -417,8 +545,10 @@ if ($route === 'services') {
 }
 
 if ($route === 'stock') {
-    $service=(string)($_GET['service'] ?? '');
-    $country=intl_canonical_country($_GET['country'] ?? '');
+    $serviceId=(string)($_GET['service'] ?? '');
+    $countryId=(string)($_GET['country'] ?? '');
+    $service=intl_canonical_service($serviceId);
+    $country=intl_canonical_country($countryId);
     $r=intl_provider('stock','GET',['service'=>$service,'country'=>$country]);
     if (empty($r['success'])) intl_json(intl_error_response($r));
     $stock=intl_extract_stock($r);
@@ -429,8 +559,10 @@ if ($route === 'stock') {
 }
 
 if ($route === 'price') {
-    $service=(string)($_GET['service'] ?? '');
-    $country=intl_canonical_country($_GET['country'] ?? '');
+    $serviceId=(string)($_GET['service'] ?? '');
+    $countryId=(string)($_GET['country'] ?? '');
+    $service=intl_canonical_service($serviceId);
+    $country=intl_canonical_country($countryId);
     $r=intl_provider('price','GET',['service'=>$service,'country'=>$country]);
     if (empty($r['success'])) {
         intl_json(['success'=>false,'error'=>'Something went wrong. Please contact support ⚠️','errorCode'=>classifyProviderError($r['error'] ?? '')],503);
@@ -440,18 +572,21 @@ if ($route === 'price') {
         intl_json(['success'=>false,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
     }
     $cost=(float)$cost;
-    $price=instantnums_calculate_retail_price($cost);
-    $supplierNgn=round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2);
+    $pricingConfig=intl_get_pricing_config();
+    $price=intl_calculate_retail_price($cost,$pricingConfig);
+    $supplierNgn=round($cost*$pricingConfig['usd_to_ngn_rate'],2);
     intl_json(['success'=>true,'data'=>[
-        'service'=>$service,'country'=>$country,
+        'service'=>$serviceId,'country'=>$countryId,
         'cost_usd'=>$cost,'supplier_cost_ngn'=>$supplierNgn,
         'customer_price'=>$price,'price_ngn'=>$price,'price'=>$price
     ]]);
 }
 
 if ($route === 'availability') {
-    $service=(string)($_GET['service'] ?? '');
-    $country=intl_canonical_country($_GET['country'] ?? '');
+    $serviceId=(string)($_GET['service'] ?? '');
+    $countryId=(string)($_GET['country'] ?? '');
+    $service=intl_canonical_service($serviceId);
+    $country=intl_canonical_country($countryId);
     $stockR=intl_provider('stock','GET',['service'=>$service,'country'=>$country]);
     if (empty($stockR['success'])) intl_json([
         'success'=>false,'available'=>false,'stock'=>null,
@@ -465,10 +600,11 @@ if ($route === 'availability') {
     $cost=intl_extract_cost($priceR);
     if (!is_numeric($cost) || (float)$cost <= 0) intl_json(['success'=>false,'available'=>false,'stock'=>$stock,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
     $cost=(float)$cost;
-    $price=instantnums_calculate_retail_price($cost);
-    $supplierNgn=round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2);
+    $pricingConfig=intl_get_pricing_config();
+    $price=intl_calculate_retail_price($cost,$pricingConfig);
+    $supplierNgn=round($cost*$pricingConfig['usd_to_ngn_rate'],2);
     intl_json(['success'=>true,'available'=>$stock>0,'stock'=>$stock,'price'=>$price,'price_ngn'=>$price,'customer_price'=>$price,'data'=>[
-        'service'=>$service,'country'=>$country,'stock'=>$stock,'available'=>$stock,
+        'service'=>$serviceId,'country'=>$countryId,'stock'=>$stock,'available'=>$stock,
         'cost_usd'=>$cost,'supplier_cost_ngn'=>$supplierNgn,'customer_price'=>$price,'price_ngn'=>$price,'price'=>$price
     ]]);
 }
@@ -484,14 +620,18 @@ if ($route === 'balance') {
 if ($route === 'purchase' && $method === 'POST') {
     $user=intl_user();
     $input=intl_input();
-    $service=trim((string)($input['service'] ?? ''));
-    $country=intl_canonical_country($input['country'] ?? '');
+    $serviceId=trim((string)($input['service'] ?? ''));
+    $countryId=trim((string)($input['country'] ?? ''));
+    $service=intl_canonical_service($serviceId);
+    $country=intl_canonical_country($countryId);
 
-    if ($service === '') intl_json(['success'=>false,'error'=>'Service is required.'],400);
+    if ($serviceId === '' || $service === '') intl_json(['success'=>false,'error'=>'Service is required.'],400);
 
     $pdo=getDBConnection();
+    $pricingConfig=intl_get_pricing_config($pdo);
 
-    // Obtain a live country + service quote before creating a supplier reservation.
+    // Obtain a live country + service quote using the supplier's service slug
+    // and ISO country code before creating a supplier reservation.
     $quote=intl_provider('price','GET',['service'=>$service,'country'=>$country]);
     if (empty($quote['success'])) intl_json(intl_error_response($quote),503);
     $quotedCost=intl_extract_cost($quote);
@@ -504,17 +644,18 @@ if ($route === 'purchase' && $method === 'POST') {
     $d=intl_extract_data($provider);
     $providerOrderId=(string)($d['order_id'] ?? $d['orderId'] ?? $provider['order_id'] ?? '');
     $phone=(string)($d['phone_number'] ?? $d['phoneNumber'] ?? $provider['phone_number'] ?? '');
-    $cost=(float)($d['cost_usd'] ?? $d['costUsd'] ?? $d['price_usd'] ?? $d['price'] ?? 0);
+    $providerCost=intl_extract_cost($provider);
+    $cost=is_numeric($providerCost) ? (float)$providerCost : 0.0;
 
     if ($providerOrderId === '' || $phone === '') {
         intl_json(['success'=>false,'error'=>'Provider returned an incomplete number reservation.'],502);
     }
 
     if ($cost <= 0) $cost=(float)$quotedCost;
-    // The shared pricing helper returns the retail amount as a float.
-    // Keep the same USD-to-NGN conversion and markup rules used by live quotes.
-    $supplierNgn=round($cost*INSTANTNUMS_USD_TO_NGN_RATE,2);
-    $customerPrice=(float)instantnums_calculate_retail_price($cost);
+    // Apply the same database-backed exchange rate and tiered markup used by
+    // the live quote endpoint, using this specific activation's USD wholesale cost.
+    $supplierNgn=round($cost*$pricingConfig['usd_to_ngn_rate'],2);
+    $customerPrice=intl_calculate_retail_price($cost,$pricingConfig);
     if ($customerPrice <= 0 || $supplierNgn <= 0) {
         intl_json(['success'=>false,'error'=>'Live price is unavailable for this selection. Please try again later.','errorCode'=>'INVALID_PRICE'],502);
     }
@@ -567,7 +708,7 @@ if ($route === 'purchase' && $method === 'POST') {
              normalized_status,status_label,purchased_at,expires_at,last_sync,last_checked)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),NOW())
         ")->execute([
-            $providerOrderId,(int)$user['id'],$orderRef,$country,null,$service,null,
+            $providerOrderId,(int)$user['id'],$orderRef,$countryId,null,$serviceId,null,
             $phone,$cost,$supplierNgn,$customerPrice,$profit,'waiting',
             'waiting','Waiting for verification code...',$purchasedAt,$expiresAt
         ]);
