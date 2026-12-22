@@ -490,7 +490,7 @@ try {
             $catalogueRows = lpRecords(lpData($catalogue['body']), ['records', 'products']);
             if ($catalogueRows) break;
         }
-        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => $catalogueError], 503);
+        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please refresh and try again.'], 503);
         $supplierProduct = null;
         foreach ($catalogueRows as $candidate) {
             if (!is_array($candidate) || (string)($candidate['id'] ?? $candidate['slug'] ?? '') !== $productId) {
