@@ -386,7 +386,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         } else {
           setServices([]);
           setSelectedService(null);
-          const message = sRes.error || 'InstantNums returned no services for this country. Please retry or contact support.';
+          const message = sRes.error || 'Services are temporarily unavailable for this country. Please try again shortly.';
           setServicesError(message);
           setAvailability({
             countryId: selectedCountry.id, countryName: selectedCountry.name,
@@ -398,7 +398,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         if (isMounted) {
           setServices([]);
           setSelectedService(null);
-          const message = error?.message || 'Unable to connect to the InstantNums services endpoint. Please retry.';
+          const message = error?.message || 'Unable to load services for this country. Please try again shortly.';
           setServicesError(message);
           setAvailability({
             countryId: selectedCountry.id, countryName: selectedCountry.name,
@@ -1169,7 +1169,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       </div>
                     ) : servicesError ? (
                       <div className="py-8 text-center text-xs text-amber-700">
-                        <p className="font-semibold">Unable to load InstantNums services for {selectedCountry.name}.</p>
+                        <p className="font-semibold">Unable to load services for {selectedCountry.name}.</p>
                         <p className="mt-1 text-slate-500">{servicesError}</p>
                         <button type="button" onClick={() => setServicesRetry(value => value + 1)}
                           className="mt-3 rounded-xl bg-blue-600 px-4 py-2 font-bold text-white">
@@ -1180,7 +1180,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       <div className="py-8 text-center text-xs text-slate-500">
                         {serviceSearch
                           ? `No services matching "${serviceSearch}" for ${selectedCountry.name}.`
-                          : `InstantNums returned no services for ${selectedCountry.name}. Please retry shortly.`}
+                          : `No services are currently listed for ${selectedCountry.name}. Please try again shortly.`}
                         <div>
                           <button type="button" onClick={() => setServicesRetry(value => value + 1)}
                             className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-2 font-bold text-slate-700">
