@@ -363,9 +363,14 @@ if ($route === 'countries') {
             $out=[];
             foreach ($d as $c) {
                 if (!is_array($c)) continue;
-                $id = $c['id'] ?? $c['country_id'] ?? $c['code'] ?? null;
+                $code = $c['code'] ?? $c['iso2'] ?? $c['country_code'] ?? null;
+                $id = $code ?? ($c['id'] ?? $c['country_id'] ?? null);
                 $name = $c['name'] ?? $c['country_name'] ?? null;
-                if ($id !== null && $name) $out[]=['id'=>(string)$id,'name'=>(string)$name];
+                if ($id !== null && $name) $out[]=[
+                    'id'=>(string)$id,'code'=>$code !== null ? strtoupper((string)$code) : null,
+                    'name'=>(string)$name,
+                    'prefix'=>(string)($c['prefix'] ?? $c['dial_code'] ?? $c['phone_code'] ?? $c['calling_code'] ?? '')
+                ];
             }
             if ($out) intl_json(['success'=>true,'data'=>$out]);
         }
