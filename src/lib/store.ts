@@ -2027,7 +2027,7 @@ class Store {
           success: true,
           countries: rows.map((row: any) => ({
             ...row,
-            id: String(row.id ?? row.country_id ?? row.code ?? row.iso2 ?? ''),
+            id: String(row.code ?? row.iso2 ?? row.country_code ?? row.id ?? row.country_id ?? ''),
             name: String(row.name ?? row.country_name ?? row.label ?? ''),
             prefix: String(row.prefix ?? row.dial_code ?? row.phone_code ?? row.calling_code ?? '')
           })).filter((row: any) => row.id && row.name)
@@ -2064,7 +2064,7 @@ class Store {
           success: true,
           services: rows.map((row: any) => ({
             ...row,
-            id: String(row.id ?? row.service_id ?? row.code ?? row.slug ?? row.service ?? ''),
+            id: String(row.code ?? row.slug ?? row.service ?? row.service_code ?? row.id ?? row.service_id ?? ''),
             name: String(row.name ?? row.service_name ?? row.title ?? row.label ?? '')
           })).filter((row: any) => row.id && row.name)
         };
