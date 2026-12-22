@@ -2021,8 +2021,17 @@ class Store {
       const res = await fetch("/api/international-numbers/countries", { signal: controller.signal });
       clearTimeout(timeoutId);
       const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.countries)) {
-        return { success: true, countries: data.countries };
+      const rows = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.countries) ? data.countries : []);
+      if (res.ok && data.success && rows.length > 0) {
+        return {
+          success: true,
+          countries: rows.map((row: any) => ({
+            ...row,
+            id: String(row.id ?? row.country_id ?? row.code ?? row.iso2 ?? ''),
+            name: String(row.name ?? row.country_name ?? row.label ?? ''),
+            prefix: String(row.prefix ?? row.dial_code ?? row.phone_code ?? row.calling_code ?? '')
+          })).filter((row: any) => row.id && row.name)
+        };
       }
       return { success: false, error: data.error || "International number service is temporarily unavailable." };
     } catch (e: any) {
@@ -2049,8 +2058,16 @@ class Store {
       const res = await fetch(url, { signal: controller.signal });
       clearTimeout(timeoutId);
       const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.services)) {
-        return { success: true, services: data.services };
+      const rows = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.services) ? data.services : []);
+      if (res.ok && data.success && rows.length > 0) {
+        return {
+          success: true,
+          services: rows.map((row: any) => ({
+            ...row,
+            id: String(row.id ?? row.service_id ?? row.code ?? row.slug ?? row.service ?? ''),
+            name: String(row.name ?? row.service_name ?? row.title ?? row.label ?? '')
+          })).filter((row: any) => row.id && row.name)
+        };
       }
       return { success: false, error: data.error || "Failed to load services list." };
     } catch (e: any) {
