@@ -1745,6 +1745,25 @@ class Store {
         console.warn('Wallet refresh after Accounts & Logs purchase failed:', syncError);
       }
 
+      // LogsPoll checkout has already debited the authoritative MySQL wallet.
+      // Refresh the authenticated account and transaction ledger before showing success.
+      try {
+        const userResponse = await fetch('/api/auth.php?action=me', {
+          credentials: 'same-origin',
+          cache: 'no-store'
+        });
+        const userData = await userResponse.json().catch(() => ({}));
+        if (userResponse.ok && userData.success && userData.user) {
+          this.syncServerUser(userData.user as User);
+          await Promise.all([
+            this.fetchUserServerTransactions(),
+            this.fetchWalletDeposits()
+          ]);
+        }
+      } catch (syncError) {
+        console.warn('Wallet refresh after Accounts & Logs purchase failed:', syncError);
+      }
+
       const data = result.data || {};
       const orderItems = Array.isArray(data.order_items) ? data.order_items : [];
       const instructions = orderItems
