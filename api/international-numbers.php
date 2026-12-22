@@ -653,8 +653,8 @@ if ($route === 'purchase' && $method === 'POST') {
     $input=intl_input();
     $serviceId=trim((string)($input['service'] ?? ''));
     $countryId=trim((string)($input['country'] ?? ''));
-    $service=intl_canonical_service($serviceId);
     $country=intl_canonical_country($countryId);
+    $service=intl_canonical_service($serviceId,$country);
 
     if ($serviceId === '' || $service === '') intl_json(['success'=>false,'error'=>'Service is required.'],400);
 
