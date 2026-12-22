@@ -2103,7 +2103,7 @@ class Store {
           })).filter((row: any) => row.id && row.name)
         };
       }
-      return { success: false, error: data.error || "Failed to load services list." };
+      return { success: false, error: "Services are temporarily unavailable for this country. Please try again shortly." };
     } catch (e: any) {
       clearTimeout(timeoutId);
       return { 
