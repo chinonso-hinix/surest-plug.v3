@@ -123,33 +123,75 @@ function lpCanonicalCategorySlug(string $category): string {
     }
     return '';
 }
+function lpNormalizeCategoryKey(string $value): string {
+    $value = strtolower(trim(preg_replace('/[^a-z0-9]+/i', ' ', $value)));
+    $words = preg_split('/\\s+/', $value, -1, PREG_SPLIT_NO_EMPTY);
+    // Singular/plural spelling differences should not collapse distinct subcategories.
+    $words = array_map(static function($word) {
+        if (strlen($word) > 3 && substr($word, -3) === 'ies') return substr($word, 0, -3) . 'y';
+        if (strlen($word) > 3 && substr($word, -1) === 's') return substr($word, 0, -1);
+        return $word;
+    }, $words);
+    return implode(' ', $words);
+}
 function lpResolveCategoryCandidates(string $category): array {
     $category = trim($category);
     if ($category === '' || strtolower($category) === 'all') return [''];
-    $canonical = lpCanonicalCategorySlug($category);
-    $candidates = [];
-    if ($canonical !== '') $candidates[] = $canonical;
+
+    // Resolve the selected supplier category exactly first. Several distinct
+    // categories can contain "Facebook"; collapsing them to the platform slug
+    // sends all three tabs to the same catalogue and breaks page navigation.
     $response = lpRequest('/categories');
+    $rows = [];
     if ($response['ok']) {
-        $rows = lpRecords(lpData($response['body']), ['records', 'categories']);
+        $data = lpData($response['body']);
+        $rows = lpRecords($data, ['records', 'categories']);
+    }
+    $needle = lpNormalizeCategoryKey($category);
+    $exact = [];
+    foreach ($rows as $row) {
+        if (!is_array($row)) continue;
+        $id = trim((string)($row['id'] ?? ''));
+        $slug = trim((string)($row['slug'] ?? ''));
+        $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
+        foreach ([$id, $slug, $name] as $value) {
+            if ($value !== '' && lpNormalizeCategoryKey($value) === $needle) {
+                $exact[] = [$id, $slug, $name];
+                break;
+            }
+        }
+    }
+    // Only accept a fuzzy normalized match when it is unique.
+    if (!$exact) {
+        $unique = [];
         foreach ($rows as $row) {
             if (!is_array($row)) continue;
             $id = trim((string)($row['id'] ?? ''));
             $slug = trim((string)($row['slug'] ?? ''));
             $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
-            $aliases = array_filter([$id, $slug, $name]);
-            $matches = array_map('strtolower', $aliases);
-            if (in_array(strtolower($category), $matches, true)
-                || ($canonical !== '' && strtolower($slug) === $canonical)) {
-                foreach ([$canonical, $slug, $id, $name, $category] as $alias) {
-                    if ($alias !== '' && !in_array($alias, $candidates, true)) $candidates[] = $alias;
-                }
-                break;
+            if (lpNormalizeCategoryKey($name) === $needle || lpNormalizeCategoryKey($slug) === $needle) {
+                $unique[] = [$id, $slug, $name];
             }
         }
+        if (count($unique) === 1) $exact = $unique;
     }
-    if (!$candidates) $candidates[] = $category;
-    return $candidates;
+    $candidates = [];
+    foreach ($exact as [$id, $slug, $name]) {
+        // The supplier's canonical ID is preferred; slug/name are compatibility
+        // fallbacks for supplier API versions that accept those values instead.
+        foreach ([$id, $slug, $name, $category] as $value) {
+            if ($value !== '' && !in_array($value, $candidates, true)) $candidates[] = $value;
+        }
+    }
+    if ($candidates) return $candidates;
+
+    // Platform alias fallback is deliberately limited to an unambiguous generic
+    // platform label, never a named subcategory such as "Country Facebook".
+    $normalized = lpNormalizeCategoryKey($category);
+    if (in_array($normalized, ['facebook', 'fb'], true)) return ['facebook', $category];
+    if (in_array($normalized, ['instagram', 'ig'], true)) return ['instagram', $category];
+    if (in_array($normalized, ['tiktok', 'tik tok'], true)) return ['tiktok', $category];
+    return [$category];
 }
 function lpPrice(array $p): float {
     if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
