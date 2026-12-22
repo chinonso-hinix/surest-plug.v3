@@ -47,6 +47,9 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
 
   const [catalogPage, setCatalogPage] = useState<number>(1);
   const [catalogSearch, setCatalogSearch] = useState<string>('');
+  const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null }>({ page: 1, pages: null, total: null });
+  const [catalogError, setCatalogError] = useState<string>('');
+  const [catalogReload, setCatalogReload] = useState<number>(0);
 
   // Categories are loaded once; product requests retrieve only the selected supplier page.
   useEffect(() => {
@@ -69,72 +72,37 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     let active = true;
     async function loadPage() {
       setLoading(true);
-      const combined: any[] = [];
+      setCatalogError('');
       try {
-        // Always retrieve the unfiltered supplier catalogue. Category IDs/slugs are
-        // inconsistent across supplier responses, so category filtering happens locally.
-        const first = await store.fetchCartlogsProducts('all', 1, catalogSearch);
-        if (!first.success || !first.products) throw new Error(first.error || 'LogsPoll catalogue unavailable.');
-        combined.push(...first.products.map((product: any) => ({ ...product, supplier_page: 1 })));
-        const reportedPages = Number(first.pagination?.pages || 0);
-        const maxPages = reportedPages > 0 ? Math.min(reportedPages, 150) : 101;
-        let reachedEnd = false;
-        // Fetch in small batches. If the supplier omits pagination metadata, keep
-        // requesting pages until an empty page is returned (with a safety ceiling).
-        for (let start = 2; start <= maxPages && !reachedEnd; start += 5) {
-          const pageNumbers = Array.from({ length: Math.min(5, maxPages - start + 1) }, (_, index) => start + index);
-          const batch = await Promise.all(pageNumbers.map(async page => {
-            const result = await store.fetchCartlogsProducts('all', page, catalogSearch);
-            if (!result.success || !result.products) throw new Error(result.error || `Unable to load LogsPoll page ${page}.`);
-            return { page, products: result.products.map((product: any) => ({ ...product, supplier_page: page })) };
-          }));
-          for (const result of batch) {
-            if (result.products.length === 0) { reachedEnd = true; break; }
-            combined.push(...result.products);
-          }
-          if (!active) return;
-        }
+        // Fetch only the requested supplier category and page. LogsPoll's public
+        // catalogue is paginated at 20 products per page.
+        const result = await store.fetchCartlogsProducts(selectedCategory, catalogPage, catalogSearch);
+        if (!result.success || !result.products) throw new Error(result.error || 'LogsPoll catalogue unavailable.');
         if (!active) return;
-        const unique = new Map<string, any>();
-        combined.forEach(product => unique.set(String(product.id), product));
-        const allProducts = Array.from(unique.values());
-        setProducts(allProducts);
-
-      } catch {
-        if (active) {
-          // Preserve any successfully loaded supplier pages rather than blanking the
-          // catalogue when a later page has a temporary network/provider failure.
-          const unique = new Map<string, any>();
-          combined.forEach(product => unique.set(String(product.id), product));
-          setProducts(Array.from(unique.values()));
-
-        }
+        setProducts(result.products.map((product: any) => ({ ...product, supplier_page: catalogPage })));
+        setCatalogPagination({
+          page: result.pagination?.page || catalogPage,
+          pages: result.pagination?.pages ?? null,
+          total: result.pagination?.total ?? null
+        });
+      } catch (error: any) {
+        if (!active) return;
+        setProducts([]);
+        setCatalogPagination({ page: catalogPage, pages: null, total: null });
+        setCatalogError(error?.message || 'Unable to load Accounts & Logs. Please try again.');
       } finally {
         if (active) setLoading(false);
       }
     }
     loadPage();
     return () => { active = false; };
-  }, [catalogSearch]);
+  }, [catalogPage, catalogSearch, selectedCategory, catalogReload]);
 
-  // Filter locally against the category label/slug so supplier UUID-vs-slug
-  // differences never produce an empty page for a category that has products.
-  const selectedCategoryRecord = categories.find(cat =>
-    [cat.id, cat.slug, cat.name].some(value => String(value ?? '').toLowerCase() === selectedCategory.toLowerCase())
-  );
-  const selectedCategoryLabel = String(selectedCategoryRecord?.name || selectedCategoryRecord?.slug || selectedCategory).toLowerCase();
-  const normalizeCategory = (value: unknown) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, '');
-  const categoryNeedle = normalizeCategory(selectedCategoryLabel);
-  const filteredProducts = products.filter(product => {
-    if (selectedCategory === 'all') return true;
-    const productCategory = normalizeCategory(product.category);
-    return productCategory === categoryNeedle
-      || productCategory.includes(categoryNeedle)
-      || categoryNeedle.includes(productCategory);
-  });
-  const pageSize = 24;
-  const localTotalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
-  const visibleProducts = filteredProducts.slice((catalogPage - 1) * pageSize, catalogPage * pageSize);
+  const filteredProducts = products;
+  const pageSize = 20;
+  const totalPages = catalogPagination.pages && catalogPagination.pages > 0 ? catalogPagination.pages : null;
+  const hasNextPage = totalPages !== null ? catalogPage < totalPages : products.length >= pageSize;
+  const visibleProducts = filteredProducts;
 
   // Handle Quick Buy
   const handleInitiateBuy = (product: CartlogsProduct) => {
@@ -217,9 +185,9 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           {categories.map(cat => (
             <button
               key={`cat-tab-${cat.id}`}
-              onClick={() => { setSelectedCategory(String(cat.id ?? cat.slug ?? cat.name)); setCatalogPage(1); }}
+              onClick={() => { setSelectedCategory(String(cat.slug || cat.id || cat.name)); setCatalogPage(1); }}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                selectedCategory.toLowerCase() === String(cat.id ?? cat.slug ?? cat.name).toLowerCase()
+                selectedCategory.toLowerCase() === String(cat.slug || cat.id || cat.name).toLowerCase()
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
@@ -256,6 +224,12 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
             </div>
           ))}
         </div>
+      ) : catalogError ? (
+        <div className="p-10 text-center bg-white rounded-3xl border border-amber-200 shadow-xs">
+          <h3 className="text-lg font-bold text-slate-900 mb-2">Accounts &amp; Logs unavailable</h3>
+          <p className="text-slate-600 text-sm">{catalogError}</p>
+          <button type="button" onClick={() => setCatalogReload(value => value + 1)} className="mt-4 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Retry</button>
+        </div>
       ) : filteredProducts.length === 0 ? (
         <div className="p-16 text-center bg-white rounded-3xl border border-slate-200/80 shadow-xs">
           <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full mx-auto flex items-center justify-center mb-4">
@@ -265,7 +239,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           </div>
           <h3 className="text-lg font-bold text-slate-900 mb-1">No Accounts Found</h3>
           <p className="text-slate-500 text-xs max-w-md mx-auto">
-            {searchQuery ? `No account listings matched "${searchQuery}".` : 'Accounts for this category will be available shortly.'}
+            {searchQuery ? `No account listings matched "${searchQuery}".` : 'No in-stock listings were returned for this category on this page.'}
           </p>
         </div>
       ) : (
@@ -380,16 +354,19 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       {!loading && filteredProducts.length > 0 && (
         <div className="flex flex-col items-center gap-3 pt-2">
           <p className="text-center text-xs font-semibold text-slate-500">
-            Showing {(catalogPage - 1) * pageSize + 1}–{Math.min(catalogPage * pageSize, filteredProducts.length)} of {filteredProducts.length.toLocaleString()} listings · {products.length.toLocaleString()} total loaded
+            Showing {(catalogPage - 1) * pageSize + 1}–{(catalogPage - 1) * pageSize + filteredProducts.length}
+            {catalogPagination.total !== null ? ` of ${catalogPagination.total.toLocaleString()} listings` : ' listings on this page'}
           </p>
-          {localTotalPages > 1 && (
+          {(catalogPage > 1 || hasNextPage) && (
             <div className="flex items-center justify-center gap-3">
               <button type="button" onClick={() => setCatalogPage(page => Math.max(1, page - 1))} disabled={catalogPage <= 1}
                 className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed">
                 Previous
               </button>
-              <span className="text-xs font-semibold text-slate-600">Page {catalogPage} of {localTotalPages}</span>
-              <button type="button" onClick={() => setCatalogPage(page => Math.min(localTotalPages, page + 1))} disabled={catalogPage >= localTotalPages}
+              <span className="text-xs font-semibold text-slate-600">
+                {totalPages !== null ? `Page ${catalogPage} of ${totalPages}` : `Page ${catalogPage}`}
+              </span>
+              <button type="button" onClick={() => setCatalogPage(page => page + 1)} disabled={!hasNextPage}
                 className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed">
                 Next
               </button>
