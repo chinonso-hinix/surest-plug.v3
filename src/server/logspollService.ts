@@ -90,7 +90,7 @@ function canonicalCategorySlug(category: string): string {
     vpn: ['vpn']
   };
   for (const [slug, terms] of Object.entries(aliases)) {
-    if (terms.some(term => normalized.split(/\\s+/).includes(term) || normalized.includes(term))) return slug;
+    if (terms.some(term => term.includes(' ') ? normalized.includes(term) : normalized.split(' ').includes(term))) return slug;
   }
   return '';
 }
