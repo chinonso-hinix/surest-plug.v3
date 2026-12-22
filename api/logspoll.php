@@ -450,7 +450,7 @@ try {
 
         // Re-read the same supplier catalogue server-side. Resolve UUID/slug/name aliases
         // so category tabs and checkout validate the exact same product listing.
-        $checkoutCategories = lpResolveCategoryCandidates($mainCategory);
+        $checkoutCategories = [lpResolveCategorySlug($mainCategory)];
         $catalogueRows = [];
         $catalogueError = '';
         foreach ($checkoutCategories as $categoryValue) {
