@@ -115,50 +115,36 @@ export async function getLogsPollCategories(isAdmin = false) {
 
 export async function getLogsPollProducts(category?: string, isAdmin = false, page = 1, search = '') {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
-  const categoryCandidates: string[] = [];
-  if (category && category !== 'all') {
-    const canonical = canonicalCategorySlug(category);
-    if (canonical) categoryCandidates.push(canonical);
-    const categoryResult = await request<any>('/categories');
-    if (categoryResult.success) {
-      const categoryRows = records<any>(categoryResult.data);
-      const selected = categoryRows.find((row: any) => {
-        const values = [row?.id, row?.slug, row?.name].filter(Boolean).map((value: any) => String(value).toLowerCase());
-        return values.includes(category.toLowerCase()) || (canonical !== '' && String(row?.slug || '').toLowerCase() === canonical);
-      });
-      if (selected) {
-        // Prefer the canonical supplier slug, then use ID/name compatibility aliases.
-        for (const alias of [selected.slug, selected.id, selected.name, category]) {
-          const value = String(alias || '').trim();
-          if (value && !categoryCandidates.includes(value)) categoryCandidates.push(value);
-        }
-      }
+  let supplierCategory = category && category !== 'all' ? category.trim() : '';
+
+  // LogsPoll's main_category filter accepts the exact display name. Resolve
+  // storefront category IDs/slugs on every page so page 2 uses the same filter
+  // as page 1 instead of trying unsupported ID/slug variants first.
+  if (supplierCategory) {
+    const categoryResult = await getLogsPollCategories();
+    if (categoryResult.success && Array.isArray(categoryResult.data)) {
+      const needle = supplierCategory.toLowerCase();
+      const selected = categoryResult.data.find((row: any) =>
+        [row.id, row.slug, row.name].some((value: any) =>
+          String(value ?? '').trim().toLowerCase() === needle
+        )
+      );
+      if (selected?.name) supplierCategory = String(selected.name).trim();
     }
-    if (!categoryCandidates.includes(category)) categoryCandidates.push(category);
   }
-  if (categoryCandidates.length === 0) categoryCandidates.push('');
-  let result: any = null;
-  let pageData: any = null;
-  for (const categoryValue of categoryCandidates) {
-    // LogsPoll's public catalogue endpoint supports page/main_category/q; do not
-    // send an undocumented availability filter that can make valid catalogue
-    // requests fail. Stock is evaluated from each returned product below.
-    const params = new URLSearchParams({ page: String(safePage) });
-    if (categoryValue) params.set('main_category', categoryValue);
-    if (search.trim()) params.set('q', search.trim().slice(0, 120));
-    const candidate = await request<any>(`/products?${params.toString()}`);
-    if (!candidate.success) {
-      result = candidate;
-      continue;
-    }
-    result = candidate;
-    pageData = (candidate.data as any)?.data || candidate.data;
-    if (records<any>(pageData).length > 0 || categoryValue === categoryCandidates[categoryCandidates.length - 1]) break;
-  }
-  if (!result?.success) return { success: false, error: result?.error || 'LogsPoll catalogue is temporarily unavailable.' };
+
+  // Keep the exact page number and category filter in the same upstream request.
+  const params = new URLSearchParams({ page: String(safePage) });
+  if (supplierCategory) params.set('main_category', supplierCategory);
+  if (search.trim()) params.set('q', search.trim().slice(0, 120));
+  const result = await request<any>(`/products?${params.toString()}`);
+  if (!result.success) return { success: false, error: 'Account listings are temporarily unavailable. Please try again shortly.' };
+
+  const pageData = (result.data as any)?.data || result.data;
   if (!hasProductRecords(pageData)) {
-    return { success: false, error: 'LogsPoll returned an invalid catalogue page.' };
+    return { success: false, error: 'Account listings are temporarily unavailable. Please try again shortly.' };
   }
+
   const rows = records<any>(pageData);
   const data = rows
     .filter(p => p && typeof p === 'object')
@@ -173,7 +159,7 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
       const stock = Number(p.available_quantity ?? p.stock ?? 0);
       const categoryObject = p.category && typeof p.category === 'object' ? p.category : {};
       const rawCategory = String(p.category_name || categoryObject.name || (typeof p.category === 'string' ? p.category : '')).trim();
-      const productCategory = /^server\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
+      const productCategory = /^server\\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
@@ -190,7 +176,9 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
     .filter(p => p.id && p.price > 0);
   const paginationMeta = pageData?.pagination || (result.data as any)?.pagination || {};
   const meta = pageData?.meta || (result.data as any)?.meta || {};
-  const pages = Number(pageData?.pages ?? paginationMeta.pages ?? paginationMeta.last_page ?? paginationMeta.total_pages ?? paginationMeta.totalPages ?? meta.pages ?? meta.last_page ?? meta.total_pages ?? meta.totalPages);
+  const pages = Number(pageData?.pages ?? pageData?.total_pages ?? pageData?.totalPages
+    ?? paginationMeta.pages ?? paginationMeta.last_page ?? paginationMeta.total_pages ?? paginationMeta.totalPages
+    ?? meta.pages ?? meta.last_page ?? meta.total_pages ?? meta.totalPages);
   const total = Number(pageData?.total ?? paginationMeta.total ?? meta.total);
   return {
     success: true,
