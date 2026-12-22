@@ -62,3 +62,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 # Re-run CI for the latest targeted Accounts & Logs and InstantNums fixes.
+# Packaging also runs after the category-name filter correction.
