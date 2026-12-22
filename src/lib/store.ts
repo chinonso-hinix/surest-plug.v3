@@ -1693,7 +1693,7 @@ class Store {
   /**
    * Fetch Accounts & Logs products from LogsPoll with Surest Plug pricing applied
    */
-  public async fetchCartlogsProducts(category?: string, page = 1, search = ''): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null }; error?: string }> {
+  public async fetchCartlogsProducts(category?: string, page = 1, search = ''): Promise<{ success: boolean; products?: CartlogsProduct[]; pagination?: { page: number; pages: number | null; total: number | null; has_next?: boolean }; error?: string }> {
     try {
       const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
       if (category && category !== 'all') params.set('category', category);
@@ -1701,7 +1701,12 @@ class Store {
       const res = await fetch(`/api/logspoll/products?${params.toString()}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        return { success: true, products: data.data, pagination: data.pagination };
+        return { success: true, products: data.data, pagination: data.pagination ? {
+          page: Number(data.pagination.page || page),
+          pages: data.pagination.pages == null ? null : Number(data.pagination.pages),
+          total: data.pagination.total == null ? null : Number(data.pagination.total),
+          has_next: typeof data.pagination.has_next === 'boolean' ? data.pagination.has_next : undefined
+        } : undefined };
       }
       // Keep supplier diagnostics server-side; never pass supplier names or raw
       // upstream error text into customer-facing catalogue messages.
