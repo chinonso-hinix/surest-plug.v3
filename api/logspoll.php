@@ -168,9 +168,9 @@ function lpResolveCategorySlug(string $category): string {
     $category = trim($category);
     if ($category === '' || strtolower($category) === 'all') return '';
 
-    // LogsPoll's documented main_category filter accepts canonical category
-    // slugs. Resolve the UI's id/slug/name to that one canonical slug before
-    // querying products; never send a category database ID as main_category.
+    // Live LogsPoll diagnostics confirm that main_category accepts the exact
+    // category name, while its slug and ID return empty product pages. Resolve
+    // any UI id/slug/name to the supplier's canonical display name.
     $response = lpRequest('/categories');
     if ($response['ok']) {
         $data = lpData($response['body']);
@@ -184,15 +184,15 @@ function lpResolveCategorySlug(string $category): string {
             if (($id !== '' && lpNormalizeCategoryKey($id) === $needle)
                 || ($slug !== '' && lpNormalizeCategoryKey($slug) === $needle)
                 || ($name !== '' && lpNormalizeCategoryKey($name) === $needle)) {
+                if ($name !== '') return $name;
                 if ($slug !== '') return $slug;
-                if ($name !== '') return lpSlugifyCategory($name);
             }
         }
     }
 
-    // The UI normally sends the supplier slug. Preserve it in normalized slug
-    // form when the category list is temporarily unavailable.
-    return lpSlugifyCategory($category);
+    // If categories cannot be fetched, preserve the caller's value rather than
+    // converting a potentially valid category name into a non-matching slug.
+    return $category;
 }
 function lpPrice(array $p): float {
     // LogsPoll's published catalogue uses price_minor (NGN minor units), while
