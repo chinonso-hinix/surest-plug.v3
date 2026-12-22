@@ -69,7 +69,7 @@ function intl_canonical_country($value) {
     return preg_match('/^[a-z]{2}$/i', $raw) ? strtoupper($raw) : $raw;
 }
 
-function intl_canonical_service($value): string {
+function intl_canonical_service($value, string $country = ''): string {
     $raw = trim((string)$value);
     if ($raw === '') return '';
     $key = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '', $raw)));
@@ -78,11 +78,11 @@ function intl_canonical_service($value): string {
     $map = [
         '900'=>'whatsapp','whatsapp'=>'whatsapp',
         '901'=>'telegram','telegram'=>'telegram',
-        '902'=>'google','google'=>'google','gmail'=>'google',
+        '902'=>'google','google'=>'google','gmail'=>'google','googlegmailyoutube'=>'google',
         '903'=>'instagram','instagram'=>'instagram',
         '904'=>'facebook','facebook'=>'facebook',
-        '905'=>'x','twitter'=>'x','x'=>'x',
-        '906'=>'openai','openai'=>'openai','chatgpt'=>'openai',
+        '905'=>'x','twitter'=>'x','x'=>'x','xtwitter'=>'x',
+        '906'=>'openai','openai'=>'openai','chatgpt'=>'openai','openaichatgpt'=>'openai',
         '907'=>'netflix','netflix'=>'netflix',
         '908'=>'discord','discord'=>'discord',
         '909'=>'paypal','paypal'=>'paypal',
@@ -99,10 +99,35 @@ function intl_canonical_service($value): string {
         '920'=>'viber','viber'=>'viber',
         '921'=>'line','line'=>'line',
         '922'=>'claude','923'=>'claude','claude'=>'claude','anthropic'=>'claude',
-        '924'=>'tiktok','tiktok'=>'tiktok','douyin'=>'tiktok',
+        '924'=>'tiktok','tiktok'=>'tiktok','douyin'=>'tiktok','tiktokdouyin'=>'tiktok',
         '925'=>'spotify','spotify'=>'spotify'
     ];
-    return $map[$key] ?? strtolower($raw);
+    if (isset($map[$key])) return $map[$key];
+
+    // Some live service catalogues expose an opaque numeric ID plus a separate
+    // slug. Resolve that ID from the same country's live catalogue rather than
+    // guessing a supplier identifier or forwarding the numeric ID as a slug.
+    if ($country !== '' && (ctype_digit($raw) || preg_match('/^[0-9a-f-]{20,}$/i', $raw))) {
+        $response = intl_provider('services', 'GET', ['country' => $country]);
+        if (!empty($response['success'])) {
+            $data = intl_extract_data($response);
+            foreach (['services', 'apps', 'applications', 'items', 'records'] as $wrapper) {
+                if (isset($data[$wrapper]) && is_array($data[$wrapper])) { $data = $data[$wrapper]; break; }
+            }
+            if (is_array($data)) {
+                foreach ($data as $item) {
+                    if (!is_array($item)) continue;
+                    $itemId = (string)($item['id'] ?? $item['service_id'] ?? $item['service'] ?? $item['code'] ?? '');
+                    if ($itemId !== $raw) continue;
+                    foreach (['slug', 'service', 'service_code', 'code', 'name', 'service_name'] as $slugKey) {
+                        $candidate = trim((string)($item[$slugKey] ?? ''));
+                        if ($candidate !== '' && !ctype_digit($candidate)) return strtolower($candidate);
+                    }
+                }
+            }
+        }
+    }
+    return strtolower($raw);
 }
 
 function intl_get_pricing_config($pdo = null): array {
@@ -553,8 +578,8 @@ if ($route === 'services') {
 if ($route === 'stock') {
     $serviceId=(string)($_GET['service'] ?? '');
     $countryId=(string)($_GET['country'] ?? '');
-    $service=intl_canonical_service($serviceId);
     $country=intl_canonical_country($countryId);
+    $service=intl_canonical_service($serviceId,$country);
     $r=intl_provider('stock','GET',['service'=>$service,'country'=>$country]);
     if (empty($r['success'])) intl_json(intl_error_response($r));
     $stock=intl_extract_stock($r);
@@ -567,8 +592,8 @@ if ($route === 'stock') {
 if ($route === 'price') {
     $serviceId=(string)($_GET['service'] ?? '');
     $countryId=(string)($_GET['country'] ?? '');
-    $service=intl_canonical_service($serviceId);
     $country=intl_canonical_country($countryId);
+    $service=intl_canonical_service($serviceId,$country);
     $r=intl_provider('price','GET',['service'=>$service,'country'=>$country]);
     if (empty($r['success'])) {
         intl_json(['success'=>false,'error'=>'Something went wrong. Please contact support ⚠️','errorCode'=>classifyProviderError($r['error'] ?? '')],503);
@@ -591,8 +616,8 @@ if ($route === 'price') {
 if ($route === 'availability') {
     $serviceId=(string)($_GET['service'] ?? '');
     $countryId=(string)($_GET['country'] ?? '');
-    $service=intl_canonical_service($serviceId);
     $country=intl_canonical_country($countryId);
+    $service=intl_canonical_service($serviceId,$country);
     $stockR=intl_provider('stock','GET',['service'=>$service,'country'=>$country]);
     if (empty($stockR['success'])) intl_json([
         'success'=>false,'available'=>false,'stock'=>null,
