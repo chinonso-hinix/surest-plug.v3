@@ -123,9 +123,15 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     [cat.id, cat.slug, cat.name].some(value => String(value ?? '').toLowerCase() === selectedCategory.toLowerCase())
   );
   const selectedCategoryLabel = String(selectedCategoryRecord?.name || selectedCategoryRecord?.slug || selectedCategory).toLowerCase();
-  const filteredProducts = products.filter(product =>
-    selectedCategory === 'all' || String(product.category || '').toLowerCase() === selectedCategoryLabel
-  );
+  const normalizeCategory = (value: unknown) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, '');
+  const categoryNeedle = normalizeCategory(selectedCategoryLabel);
+  const filteredProducts = products.filter(product => {
+    if (selectedCategory === 'all') return true;
+    const productCategory = normalizeCategory(product.category);
+    return productCategory === categoryNeedle
+      || productCategory.includes(categoryNeedle)
+      || categoryNeedle.includes(productCategory);
+  });
   const pageSize = 24;
   const localTotalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
   const visibleProducts = filteredProducts.slice((catalogPage - 1) * pageSize, catalogPage * pageSize);
