@@ -1703,14 +1703,16 @@ class Store {
       if (data.success && Array.isArray(data.data)) {
         return { success: true, products: data.data, pagination: data.pagination };
       }
-      return { 
-        success: false, 
-        error: data.error || 'Account products are temporarily unavailable. Please try again later.' 
+      // Keep supplier diagnostics server-side; never pass supplier names or raw
+      // upstream error text into customer-facing catalogue messages.
+      return {
+        success: false,
+        error: 'Account listings are temporarily unavailable. Please try again shortly.'
       };
     } catch {
-      return { 
-        success: false, 
-        error: 'Account products are temporarily unavailable. Please try again later.' 
+      return {
+        success: false,
+        error: 'Account listings are temporarily unavailable. Please try again shortly.'
       };
     }
   }
