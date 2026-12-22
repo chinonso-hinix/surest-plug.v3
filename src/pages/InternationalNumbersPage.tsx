@@ -379,25 +379,25 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         if (sRes.success && sRes.services && sRes.services.length > 0) {
           setServices(sRes.services);
         } else {
-          // If provider returned empty for this specific country, provide default list
-          setServices([
-            { id: '924', name: 'TikTok / Douyin', category: 'social', popular: true },
-            { id: '900', name: 'WhatsApp', category: 'messaging', popular: true },
-            { id: '901', name: 'Telegram', category: 'messaging', popular: true },
-            { id: '902', name: 'Google / YouTube', category: 'ai', popular: true },
-            { id: '906', name: 'OpenAI / ChatGPT', category: 'ai', popular: true },
-            { id: '903', name: 'Instagram', category: 'social', popular: true },
-            { id: '904', name: 'Facebook', category: 'social', popular: true },
-            { id: '905', name: 'Twitter / X', category: 'social', popular: true }
-          ]);
+          setServices([]);
+          setSelectedService(null);
+          setAvailability({
+            countryId: selectedCountry.id, countryName: selectedCountry.name,
+            serviceId: '', serviceName: '', status: 'provider_unavailable',
+            available: false, stock: null, price: 0, loading: false,
+            error: sRes.error || 'InstantNums services are temporarily unavailable. Please try again later.'
+          });
         }
       } catch {
         if (isMounted) {
-          setServices([
-            { id: '924', name: 'TikTok / Douyin', category: 'social', popular: true },
-            { id: '900', name: 'WhatsApp', category: 'messaging', popular: true },
-            { id: '901', name: 'Telegram', category: 'messaging', popular: true }
-          ]);
+          setServices([]);
+          setSelectedService(null);
+          setAvailability({
+            countryId: selectedCountry.id, countryName: selectedCountry.name,
+            serviceId: '', serviceName: '', status: 'provider_unavailable',
+            available: false, stock: null, price: 0, loading: false,
+            error: 'InstantNums services are temporarily unavailable. Please try again later.'
+          });
         }
       } finally {
         if (isMounted) setLoadingServices(false);
