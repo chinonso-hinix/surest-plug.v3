@@ -1384,15 +1384,10 @@ class Store {
     totalPrice: number,
     ratePer1k?: number
   ): Promise<{ success: boolean; error?: string; order?: Order; smm_order_id?: number }> {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User account not found.' };
-    }
-
-    let user = this.users[userIndex];
-    if (user.account_status === 'suspended') {
-      return { success: false, error: 'Account suspended. Please contact support.' };
-    }
+    const userIndex = this.users.findIndex(u => Number(u.id) === Number(userId));
+    const cachedUser = userIndex >= 0
+      ? this.users[userIndex]
+      : (this.currentUser && Number(this.currentUser.id) === Number(userId) ? this.currentUser : null);
 
     if (!targetLink || !targetLink.trim() || targetLink.trim().length < 3) {
       return { success: false, error: 'Please enter a valid target profile or post link.' };
@@ -1402,18 +1397,34 @@ class Store {
       return { success: false, error: 'Please specify a valid quantity.' };
     }
 
-    // The browser's cached balance can be stale after Paystack funding or another purchase.
-    // Always refresh from the authenticated MySQL wallet before showing an insufficient-balance error.
+    // Always use the authenticated MySQL wallet as the source of truth. The
+    // in-memory/Firebase user list may be stale or may not contain this session.
+    let user: User;
     try {
-      const walletResponse = await fetch('/api/wallet.php?action=balance', { credentials: 'same-origin' });
+      const walletResponse = await fetch('/api/wallet.php?action=balance', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
       const walletResult = await walletResponse.json().catch(() => ({}));
       if (!walletResponse.ok || walletResult.success !== true || !walletResult.user) {
         return { success: false, error: 'Something went wrong. Please contact support ⚠️' };
       }
-      user = { ...user, ...walletResult.user, id: Number(walletResult.user.id), balance: Number(walletResult.user.balance) };
-      this.users[userIndex] = user;
-      if (this.currentUser?.id === userId) this.currentUser = { ...this.currentUser, ...user };
-      if (this.serverAuthenticatedUser?.id === userId) this.serverAuthenticatedUser = { ...this.serverAuthenticatedUser, ...user };
+      user = {
+        ...(cachedUser || {}),
+        ...walletResult.user,
+        id: Number(walletResult.user.id),
+        balance: Number(walletResult.user.balance)
+      } as User;
+      if (Number(user.id) !== Number(userId) || !Number.isFinite(user.balance)) {
+        return { success: false, error: 'Something went wrong. Please contact support ⚠️' };
+      }
+      if (user.account_status === 'suspended') {
+        return { success: false, error: 'Account suspended. Please contact support.' };
+      }
+      if (userIndex >= 0) this.users[userIndex] = user;
+      else this.users.push(user);
+      if (this.currentUser && Number(this.currentUser.id) === Number(userId)) this.currentUser = { ...this.currentUser, ...user };
+      if (this.serverAuthenticatedUser && Number(this.serverAuthenticatedUser.id) === Number(userId)) this.serverAuthenticatedUser = { ...this.serverAuthenticatedUser, ...user };
       this.save();
     } catch {
       return { success: false, error: 'Something went wrong. Please contact support ⚠️' };
