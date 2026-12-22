@@ -434,7 +434,10 @@ try {
         $catalogueRows = [];
         $catalogueError = '';
         foreach ($checkoutCategories as $categoryValue) {
-            $catalogueParams = ['availability' => 'in-stock', 'page' => $page];
+            // Keep the supplier page identical to the public catalogue page.
+            // Stock is revalidated below before wallet reservation, so do not add an
+            // availability filter here that would shift product positions between pages.
+            $catalogueParams = ['page' => $page];
             if ($categoryValue !== '') $catalogueParams['main_category'] = $categoryValue;
             if ($catalogSearch !== '') $catalogueParams['q'] = $catalogSearch;
             $catalogue = lpRequest('/products?' . http_build_query($catalogueParams));
