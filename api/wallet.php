@@ -22,6 +22,16 @@ try {
     if (!$user) walletJson(['success' => false, 'error' => 'Please sign in to access wallet funding.'], 401);
     $pdo = getDBConnection();
 
+    if ($method === 'GET' && $action === 'balance') {
+        $stmt = $pdo->prepare("SELECT id, full_name, email, role, balance, account_status, updated_at FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([(int)$user['id']]);
+        $wallet = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$wallet) walletJson(['success' => false, 'error' => 'Wallet account could not be found.'], 404);
+        $wallet['id'] = (int)$wallet['id'];
+        $wallet['balance'] = (float)$wallet['balance'];
+        walletJson(['success' => true, 'user' => $wallet]);
+    }
+
     if ($method === 'GET' && $action === 'deposits') {
         $isAdminUser = ($user['role'] ?? '') === 'admin';
         $sql = "SELECT d.*, u.full_name, u.email FROM deposits d INNER JOIN users u ON u.id = d.user_id";
