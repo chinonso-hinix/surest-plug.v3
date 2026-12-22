@@ -75,11 +75,12 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
     if ($raw === false) return ['ok' => false, 'status' => 0, 'ambiguous' => true, 'error' => $curlError ?: 'Supplier connection failed.'];
     $body = json_decode($raw, true);
     if (!is_array($body)) return ['ok' => false, 'status' => $status, 'ambiguous' => $payload !== null || $status >= 500 || $status === 0, 'error' => 'LogsPoll returned an unreadable response.'];
-    if ($status < 200 || $status >= 300 || (($body['success'] ?? true) === false) || (($body['ok'] ?? true) === false)) {
-        $providerMessage = strtolower((string)json_encode($body, JSON_UNESCAPED_SLASHES));
-        // An explicit supplier-wallet/insufficient-funds rejection means no order was accepted:
-        // refund the customer reservation immediately, including when LogsPoll responds HTTP 200.
-        $definitiveBalanceRejection = (bool)preg_match('/insufficient.{0,40}(balance|fund|credit)|(?:low|empty|not enough).{0,30}(balance|fund|credit)|(?:balance|wallet).{0,40}(insufficient|low|empty|not enough|exhausted)/i', $providerMessage);
+    $providerMessage = strtolower((string)json_encode($body, JSON_UNESCAPED_SLASHES));
+    // Treat explicit supplier-wallet rejection text as failure even if the API returns HTTP 200
+    // or omits its success=false flag.
+    $definitiveBalanceRejection = (bool)preg_match('/insufficient.{0,40}(balance|fund|credit)|(?:low|empty|not enough).{0,30}(balance|fund|credit)|(?:balance|wallet).{0,40}(insufficient|low|empty|not enough|exhausted)/i', $providerMessage);
+    if ($status < 200 || $status >= 300 || (($body['success'] ?? true) === false) || (($body['ok'] ?? true) === false) || $definitiveBalanceRejection) {
+        // A confirmed supplier-wallet rejection means no order was accepted; refund it immediately.
         return [
             'ok' => false,
             'status' => $status,
