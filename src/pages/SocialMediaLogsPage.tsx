@@ -78,7 +78,6 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         combined.push(...first.products.map((product: any) => ({ ...product, supplier_page: 1 })));
         const reportedPages = Number(first.pagination?.pages || 0);
         const maxPages = reportedPages > 0 ? Math.min(reportedPages, 150) : 101;
-        let discoveredPages = 1;
         let reachedEnd = false;
         // Fetch in small batches. If the supplier omits pagination metadata, keep
         // requesting pages until an empty page is returned (with a safety ceiling).
@@ -92,7 +91,6 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
           for (const result of batch) {
             if (result.products.length === 0) { reachedEnd = true; break; }
             combined.push(...result.products);
-            discoveredPages = result.page;
           }
           if (!active) return;
         }
