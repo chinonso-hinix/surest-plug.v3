@@ -164,8 +164,8 @@ try {
         $categoryCandidates = [];
         if ($category !== '' && strtolower($category) !== 'all') {
             $categoryCandidates[] = $category;
-            // Resolve category IDs, slugs and names from the supplier's own category list.
-            // Some LogsPoll catalogue deployments accept the slug while others accept the UUID.
+            // LogsPoll documents main_category as a canonical slug (for example "facebook").
+            // Try that first; IDs and display names remain compatibility fallbacks.
             $categoryResponse = lpRequest('/categories');
             if ($categoryResponse['ok']) {
                 $categoryData = lpData($categoryResponse['body']);
@@ -177,7 +177,8 @@ try {
                     $name = trim((string)($categoryRow['name'] ?? $categoryRow['short_name'] ?? ''));
                     $matches = array_map('strtolower', array_filter([$id, $slug, $name]));
                     if (in_array(strtolower($category), $matches, true)) {
-                        foreach ([$id, $slug, $name] as $alias) {
+                        $categoryCandidates = [];
+                        foreach ([$slug, $id, $name, $category] as $alias) {
                             if ($alias !== '' && !in_array($alias, $categoryCandidates, true)) $categoryCandidates[] = $alias;
                         }
                         break;
@@ -220,12 +221,15 @@ try {
             // Match the Node mapper's non-empty name/category fallbacks exactly.
             $productName = trim((string)($p['name'] ?? ''));
             if ($productName === '') $productName = trim((string)($p['title'] ?? ''));
-            $productCategory = trim((string)($p['category_name'] ?? ''));
-            if ($productCategory === '') $productCategory = trim((string)($p['category'] ?? 'Accounts & Logs'));
+            $categoryObject = is_array($p['category'] ?? null) ? $p['category'] : [];
+            $productCategory = trim((string)($p['category_name'] ?? $categoryObject['name'] ?? (is_scalar($p['category'] ?? null) ? $p['category'] : '')));
+            if ($productCategory === '') $productCategory = 'Accounts & Logs';
+            $productCategoryId = trim((string)($p['category_id'] ?? $categoryObject['id'] ?? ''));
+            $productCategorySlug = trim((string)($p['category_slug'] ?? $categoryObject['slug'] ?? ''));
             // Some legacy supplier responses put a server tier (e.g. "server1") in
             // the category field. Never display that internal routing label as a category.
             if (preg_match('/^server\\d+$/i', $productCategory)) $productCategory = 'Accounts & Logs';
-            $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . ($productCategory !== '' ? $productCategory : 'Accounts & Logs'));
+            $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . $productCategory . ' ' . $productCategorySlug);
             if (preg_match('/smm|boost|follower|likes|views|subscriber/i', $label)) continue;
             $productId = trim((string)($p['id'] ?? ''));
             if ($productId === '') $productId = trim((string)($p['slug'] ?? ''));
@@ -237,7 +241,9 @@ try {
             $out[] = [
                 'id' => $productId,
                 'title' => $productName !== '' ? $productName : 'Account',
-                'category' => $productCategory !== '' ? $productCategory : 'Accounts & Logs',
+                'category' => $productCategory,
+                'category_id' => $productCategoryId,
+                'category_slug' => $productCategorySlug,
                 'description' => (string)($p['description'] ?? ''),
                 'price' => $sellingPrice,
                 'stock' => $stock,
@@ -245,8 +251,12 @@ try {
                 'features' => []
             ];
         }
-        $pages = isset($pageData['pages']) && is_numeric($pageData['pages']) ? (int)$pageData['pages'] : null;
-        $total = isset($pageData['total']) && is_numeric($pageData['total']) ? (int)$pageData['total'] : null;
+        $paginationMeta = is_array($pageData['pagination'] ?? null) ? $pageData['pagination'] : [];
+        $meta = is_array($pageData['meta'] ?? null) ? $pageData['meta'] : [];
+        $pagesValue = $pageData['pages'] ?? $paginationMeta['pages'] ?? $paginationMeta['last_page'] ?? $paginationMeta['total_pages'] ?? $paginationMeta['totalPages'] ?? $meta['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $meta['totalPages'] ?? null;
+        $totalValue = $pageData['total'] ?? $paginationMeta['total'] ?? $meta['total'] ?? null;
+        $pages = is_numeric($pagesValue) && (int)$pagesValue > 0 ? (int)$pagesValue : null;
+        $total = is_numeric($totalValue) && (int)$totalValue >= 0 ? (int)$totalValue : null;
         lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total]]);
     }
 
