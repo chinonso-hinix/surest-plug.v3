@@ -225,6 +225,29 @@ $action = strtolower(trim((string)($_GET['action'] ?? 'products')));
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 try {
+    if ($action === 'diagnostics' && $method === 'GET') {
+        if (!isAdmin()) lpJson(['success' => false, 'error' => 'Administrator access required.'], 403);
+        $probe = function(string $path): array {
+            $response = lpRequest($path);
+            if (!$response['ok']) return ['ok' => false, 'http_status' => (int)($response['status'] ?? 0), 'error' => (string)($response['error'] ?? 'Supplier request failed.')];
+            $body = $response['body']; $data = lpData($body);
+            return ['ok' => true, 'http_status' => (int)($response['status'] ?? 200), 'top_level_keys' => array_slice(array_keys($body), 0, 20), 'record_count' => count(lpRecords($data, ['records', 'products', 'categories'])), 'response_shape_valid' => lpHasRecords($data, ['records', 'products', 'categories'])];
+        };
+        $categoryResponse = lpRequest('/categories'); $target = null;
+        if ($categoryResponse['ok']) {
+            foreach (lpRecords(lpData($categoryResponse['body']), ['records', 'categories']) as $row) {
+                if (is_array($row) && strpos(strtolower((string)($row['name'] ?? '')), 'facebook') !== false) { $target = $row; break; }
+            }
+        }
+        $categoryProbes = [];
+        if (is_array($target)) {
+            foreach (['slug' => trim((string)($target['slug'] ?? '')), 'id' => trim((string)($target['id'] ?? '')), 'name' => trim((string)($target['name'] ?? ''))] as $kind => $value) {
+                if ($value !== '') $categoryProbes[$kind] = $probe('/products?page=1&main_category=' . rawurlencode($value));
+            }
+        }
+        lpJson(['success' => true, 'checks' => ['categories' => $probe('/categories'), 'all_products_page_1' => $probe('/products?page=1'), 'facebook_category_found' => is_array($target), 'facebook_category_probes' => $categoryProbes], 'note' => 'Sanitized diagnostics only; no API keys, credentials, or raw product records are returned.']);
+    }
+
     if ($action === 'categories' && $method === 'GET') {
         $r = lpRequest('/categories');
         if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
