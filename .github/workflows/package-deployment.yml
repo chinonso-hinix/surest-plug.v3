@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/logspoll-accounts-logs
+      - fix/accounts-logs-pagination-category-followup
 jobs:
   build-and-package:
     runs-on: ubuntu-latest

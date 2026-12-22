@@ -308,6 +308,8 @@ export interface CartlogsProduct {
   id: string | number;
   title: string;
   category: string;
+  category_id?: string;
+  category_slug?: string;
   description: string;
   price: number; // Customer-facing selling price calculated via Surest Plug pricing formula
   stock: number;
