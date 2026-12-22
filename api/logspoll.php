@@ -106,6 +106,51 @@ function lpRecords(array $data, array $keys): array {
     }
     return isset($data[0]) && is_array($data[0]) ? $data : [];
 }
+function lpCanonicalCategorySlug(string $category): string {
+    $normalized = strtolower(trim(preg_replace('/[^a-z0-9]+/i', ' ', $category)));
+    $aliases = [
+        'facebook' => ['facebook', 'fb'],
+        'instagram' => ['instagram', 'ig'],
+        'twitter' => ['twitter', 'twitter x'],
+        'tiktok' => ['tiktok', 'tik tok'],
+        'gmail' => ['gmail', 'google mail'],
+        'vpn' => ['vpn']
+    ];
+    foreach ($aliases as $slug => $terms) {
+        foreach ($terms as $term) {
+            if (preg_match('/(?:^| )' . preg_quote($term, '/') . '(?: |$)/', $normalized)) return $slug;
+        }
+    }
+    return '';
+}
+function lpResolveCategoryCandidates(string $category): array {
+    $category = trim($category);
+    if ($category === '' || strtolower($category) === 'all') return [''];
+    $canonical = lpCanonicalCategorySlug($category);
+    $candidates = [];
+    if ($canonical !== '') $candidates[] = $canonical;
+    $response = lpRequest('/categories');
+    if ($response['ok']) {
+        $rows = lpRecords(lpData($response['body']), ['records', 'categories']);
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $id = trim((string)($row['id'] ?? ''));
+            $slug = trim((string)($row['slug'] ?? ''));
+            $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
+            $aliases = array_filter([$id, $slug, $name]);
+            $matches = array_map('strtolower', $aliases);
+            if (in_array(strtolower($category), $matches, true)
+                || ($canonical !== '' && strtolower($slug) === $canonical)) {
+                foreach ([$canonical, $slug, $id, $name, $category] as $alias) {
+                    if ($alias !== '' && !in_array($alias, $candidates, true)) $candidates[] = $alias;
+                }
+                break;
+            }
+        }
+    }
+    if (!$candidates) $candidates[] = $category;
+    return $candidates;
+}
 function lpPrice(array $p): float {
     if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
     if (isset($p['price_minor']) && is_numeric($p['price_minor']) && (float)$p['price_minor'] > 0) return ((float)$p['price_minor']) / 100;
@@ -161,32 +206,7 @@ try {
             : 1;
         $category = trim((string)($_GET['category'] ?? $_GET['main_category'] ?? ''));
         $search = substr(trim((string)($_GET['q'] ?? '')), 0, 120);
-        $categoryCandidates = [];
-        if ($category !== '' && strtolower($category) !== 'all') {
-            $categoryCandidates[] = $category;
-            // LogsPoll documents main_category as a canonical slug (for example "facebook").
-            // Try that first; IDs and display names remain compatibility fallbacks.
-            $categoryResponse = lpRequest('/categories');
-            if ($categoryResponse['ok']) {
-                $categoryData = lpData($categoryResponse['body']);
-                $categoryRows = lpRecords($categoryData, ['records', 'categories']);
-                foreach ($categoryRows as $categoryRow) {
-                    if (!is_array($categoryRow)) continue;
-                    $id = trim((string)($categoryRow['id'] ?? ''));
-                    $slug = trim((string)($categoryRow['slug'] ?? ''));
-                    $name = trim((string)($categoryRow['name'] ?? $categoryRow['short_name'] ?? ''));
-                    $matches = array_map('strtolower', array_filter([$id, $slug, $name]));
-                    if (in_array(strtolower($category), $matches, true)) {
-                        $categoryCandidates = [];
-                        foreach ([$slug, $id, $name, $category] as $alias) {
-                            if ($alias !== '' && !in_array($alias, $categoryCandidates, true)) $categoryCandidates[] = $alias;
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-        if (!$categoryCandidates) $categoryCandidates = [''];
+        $categoryCandidates = lpResolveCategoryCandidates($category);
         $r = null;
         $pageData = [];
         foreach ($categoryCandidates as $categoryValue) {
@@ -410,27 +430,7 @@ try {
 
         // Re-read the same supplier catalogue server-side. Resolve UUID/slug/name aliases
         // so category tabs and checkout validate the exact same product listing.
-        $checkoutCategories = [];
-        if ($mainCategory !== '' && strtolower($mainCategory) !== 'all') {
-            $checkoutCategories[] = $mainCategory;
-            $categoryResponse = lpRequest('/categories');
-            if ($categoryResponse['ok']) {
-                $categoryRows = lpRecords(lpData($categoryResponse['body']), ['records', 'categories']);
-                foreach ($categoryRows as $categoryRow) {
-                    if (!is_array($categoryRow)) continue;
-                    $id = trim((string)($categoryRow['id'] ?? ''));
-                    $slug = trim((string)($categoryRow['slug'] ?? ''));
-                    $name = trim((string)($categoryRow['name'] ?? $categoryRow['short_name'] ?? ''));
-                    if (in_array(strtolower($mainCategory), array_map('strtolower', array_filter([$id, $slug, $name])), true)) {
-                        foreach ([$id, $slug, $name] as $alias) {
-                            if ($alias !== '' && !in_array($alias, $checkoutCategories, true)) $checkoutCategories[] = $alias;
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-        if (!$checkoutCategories) $checkoutCategories = [''];
+        $checkoutCategories = lpResolveCategoryCandidates($mainCategory);
         $catalogueRows = [];
         $catalogueError = '';
         foreach ($checkoutCategories as $categoryValue) {
