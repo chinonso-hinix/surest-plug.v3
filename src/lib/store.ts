@@ -2569,12 +2569,12 @@ class Store {
         resData?.errorCode === 'SUPPLIER_LOW_BALANCE' ||
         resData?.status === 'PROVIDER_INSUFFICIENT_BALANCE';
 
-      let sanitizedMsg = 'Number service is temporarily unavailable. Please try again shortly.';
+      let sanitizedMsg = 'Something went wrong. Please contact support ⚠️';
       if (isOutOfStock) {
         sanitizedMsg = 'Numbers are temporarily out of stock for this selection. Please try another country or app.';
       } else if (isSupplierLowBalance) {
         // Customer MUST NEVER see provider financial information
-        sanitizedMsg = 'Number service is temporarily unavailable. Please try again shortly.';
+        sanitizedMsg = 'Something went wrong. Please contact support ⚠️';
       } else if (rawMsg) {
         const lower = rawMsg.toLowerCase();
         if (
@@ -2603,7 +2603,7 @@ class Store {
       };
     }
 
-    const customerPrice = Number(activation.customer_price ?? activation.price ?? expectedPrice ?? 1352);
+    const customerPrice = Number(activation.customer_price ?? activation.price ?? expectedPrice ?? 0);
     const costUsd = Number(activation.cost_usd || activation.costUsd || 0);
     const supplierCostNgn = Number(activation.supplier_cost_ngn || 0);
     const profitNgn = Number(activation.profit_ngn || 0);
@@ -2612,8 +2612,13 @@ class Store {
       return { success: false, error: 'Provider returned an incomplete number reservation.' };
     }
 
-    if (isNaN(customerPrice) || customerPrice <= 0) {
-      return { success: false, error: 'Invalid customer price calculation received.' };
+    if (!Number.isFinite(customerPrice) || customerPrice <= 0) {
+      // Never complete a purchase using a guessed/default international number price.
+      this.executeInstantNumsApi('cancel', 'cancel', {
+        method: 'POST',
+        body: { order_id: providerOrderId }
+      }).catch(() => {});
+      return { success: false, error: 'Live price could not be confirmed. Please try again later.' };
     }
 
     // WALLET SAFETY: Verify user has sufficient balance for authoritative price
