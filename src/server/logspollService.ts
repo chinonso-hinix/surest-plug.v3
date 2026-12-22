@@ -140,7 +140,10 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
   let result: any = null;
   let pageData: any = null;
   for (const categoryValue of categoryCandidates) {
-    const params = new URLSearchParams({ availability: 'in-stock', page: String(safePage) });
+    // LogsPoll's public catalogue endpoint supports page/main_category/q; do not
+    // send an undocumented availability filter that can make valid catalogue
+    // requests fail. Stock is evaluated from each returned product below.
+    const params = new URLSearchParams({ page: String(safePage) });
     if (categoryValue) params.set('main_category', categoryValue);
     if (search.trim()) params.set('q', search.trim().slice(0, 120));
     const candidate = await request<any>(`/products?${params.toString()}`);
