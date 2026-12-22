@@ -180,7 +180,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
             }`}
           >
-            All Accounts ({products.length})
+            All Accounts{catalogPagination.total !== null ? ` (${catalogPagination.total.toLocaleString()})` : ''}
           </button>
           {categories.map(cat => (
             <button
