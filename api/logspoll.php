@@ -117,10 +117,26 @@ function lpData(array $body): array {
     return $body;
 }
 function lpRecords(array $data, array $keys): array {
-    foreach ($keys as $key) {
-        if (isset($data[$key]) && is_array($data[$key])) return array_values($data[$key]);
+    // Accept the supplier's documented records/products shapes and common
+    // collection wrappers without treating pagination objects as product rows.
+    foreach (array_values(array_unique(array_merge($keys, ['items', 'results', 'listings', 'data', 'result', 'response', 'payload']))) as $key) {
+        if (!isset($data[$key]) || !is_array($data[$key])) continue;
+        $candidate = $data[$key];
+        if (isset($candidate[0]) && is_array($candidate[0])) return array_values($candidate);
+        $nested = lpRecords($candidate, $keys);
+        if ($nested) return $nested;
     }
-    return isset($data[0]) && is_array($data[0]) ? $data : [];
+    return isset($data[0]) && is_array($data[0]) ? array_values($data) : [];
+}
+function lpHasRecords(array $data, array $keys): bool {
+    if (isset($data[0]) && is_array($data[0])) return true;
+    foreach (array_values(array_unique(array_merge($keys, ['items', 'results', 'listings', 'data', 'result', 'response', 'payload']))) as $key) {
+        if (!isset($data[$key]) || !is_array($data[$key])) continue;
+        $candidate = $data[$key];
+        if (isset($candidate[0]) && is_array($candidate[0])) return true;
+        if (lpHasRecords($candidate, $keys)) return true;
+    }
+    return false;
 }
 function lpCanonicalCategorySlug(string $category): string {
     $normalized = strtolower(trim(preg_replace('/[^a-z0-9]+/i', ' ', $category)));
@@ -179,8 +195,14 @@ function lpResolveCategorySlug(string $category): string {
     return lpSlugifyCategory($category);
 }
 function lpPrice(array $p): float {
-    if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
-    if (isset($p['price_minor']) && is_numeric($p['price_minor']) && (float)$p['price_minor'] > 0) return ((float)$p['price_minor']) / 100;
+    // LogsPoll's published catalogue uses price_minor (NGN minor units), while
+    // older catalogue projections may expose a major-unit selling_price/price.
+    foreach (['price', 'selling_price', 'price_ngn', 'unit_price', 'amount'] as $field) {
+        if (isset($p[$field]) && is_numeric($p[$field]) && (float)$p[$field] > 0) return (float)$p[$field];
+    }
+    foreach (['price_minor', 'selling_price_minor', 'amount_minor'] as $field) {
+        if (isset($p[$field]) && is_numeric($p[$field]) && (float)$p[$field] > 0) return ((float)$p[$field]) / 100;
+    }
     return 0.0;
 }
 function lpSellingPrice(float $supplierPrice): float {
@@ -243,10 +265,7 @@ try {
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
-        $hasProductRows = $pageData === []
-            || (isset($pageData['records']) && is_array($pageData['records']))
-            || (isset($pageData['products']) && is_array($pageData['products']))
-            || (isset($pageData[0]) && is_array($pageData[0]));
+        $hasProductRows = $pageData === [] || lpHasRecords($pageData, ['records', 'products']);
         if (!$hasProductRows) {
             lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
         }
