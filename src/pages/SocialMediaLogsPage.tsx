@@ -47,7 +47,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
 
   const [catalogPage, setCatalogPage] = useState<number>(1);
   const [catalogSearch, setCatalogSearch] = useState<string>('');
-  const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null }>({ page: 1, pages: null, total: null });
+  const [catalogPagination, setCatalogPagination] = useState<{ page: number; pages: number | null; total: number | null; has_next: boolean | null }>({ page: 1, pages: null, total: null, has_next: null });
   const [catalogError, setCatalogError] = useState<string>('');
   const [catalogReload, setCatalogReload] = useState<number>(0);
 
@@ -83,12 +83,13 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         setCatalogPagination({
           page: result.pagination?.page || catalogPage,
           pages: result.pagination?.pages ?? null,
-          total: result.pagination?.total ?? null
+          total: result.pagination?.total ?? null,
+          has_next: typeof result.pagination?.has_next === 'boolean' ? result.pagination.has_next : null
         });
       } catch (error: any) {
         if (!active) return;
         setProducts([]);
-        setCatalogPagination({ page: catalogPage, pages: null, total: null });
+        setCatalogPagination({ page: catalogPage, pages: null, total: null, has_next: null });
         setCatalogError(error?.message || 'Unable to load Accounts & Logs. Please try again.');
       } finally {
         if (active) setLoading(false);
@@ -101,7 +102,11 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   const filteredProducts = products;
   const pageSize = 20;
   const totalPages = catalogPagination.pages && catalogPagination.pages > 0 ? catalogPagination.pages : null;
-  const hasNextPage = totalPages !== null ? catalogPage < totalPages : products.length >= pageSize;
+  const hasNextPage = catalogPagination.has_next !== null
+    ? catalogPagination.has_next
+    : totalPages !== null
+      ? catalogPage < totalPages
+      : products.length >= pageSize;
   const visibleProducts = filteredProducts;
 
   // Handle Quick Buy
