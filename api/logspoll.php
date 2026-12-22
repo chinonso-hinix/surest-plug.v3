@@ -189,7 +189,7 @@ try {
         $r = null;
         $pageData = [];
         foreach ($categoryCandidates as $categoryValue) {
-            $query = '/products?availability=in-stock&page=' . $page;
+            $query = '/products?page=' . $page;
             if ($categoryValue !== '') $query .= '&main_category=' . rawurlencode($categoryValue);
             if ($search !== '') $query .= '&q=' . rawurlencode($search);
             $candidateResponse = lpRequest($query);
