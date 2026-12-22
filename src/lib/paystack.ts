@@ -120,6 +120,11 @@ export interface PaystackPaymentOptions {
   onSuccess: (result: {
     reference: string;
     amount: number;
+    paidAmount: number;
+    fee: number;
+    balance: number;
+    user: any;
+    alreadyProcessed: boolean;
     message: string;
   }) => void;
   onCancel?: (message?: string) => void;
@@ -236,10 +241,17 @@ export async function openPaystackPayment(options: PaystackPaymentOptions): Prom
         const verifyData = await verifyResponse.json();
 
         if (verifyData.success && verifyData.verified) {
-          const finalAmount = verifyData.amount || amount;
+          const finalAmount = Number(verifyData.amount || amount);
+          const paidAmount = Number(verifyData.paidAmount || finalAmount);
+          const fee = Number(verifyData.fee || Math.max(0, paidAmount - finalAmount));
           onSuccess({
             reference: verifyData.reference || verifiedRef,
             amount: finalAmount,
+            paidAmount,
+            fee,
+            balance: Number(verifyData.balance || 0),
+            user: verifyData.user,
+            alreadyProcessed: Boolean(verifyData.alreadyProcessed),
             message: `Payment successful! ₦${finalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} has been added to your wallet.`
           });
         } else {
