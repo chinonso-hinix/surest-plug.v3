@@ -215,29 +215,22 @@ function intl_extract_data($result) {
     return is_array($result) ? $result : [];
 }
 
-function intl_find_numeric_cost($value, array $keys, int $depth = 0) {
-    if (!is_array($value) || $depth > 5) return null;
-    foreach ($keys as $key) {
-        if (array_key_exists($key, $value) && is_scalar($value[$key]) && is_numeric($value[$key])) {
-            $number = (float)$value[$key];
-            if (is_finite($number) && $number > 0) return $number;
+function intl_extract_cost($result) {
+    // InstantNums' quote response places the selected service's quote in the
+    // top-level data object. Read only that quote; recursively walking arbitrary
+    // nested arrays can accidentally pick a different catalogue item's price.
+    $d = intl_extract_data($result);
+    foreach (['price_usd','cost_usd','price','cost'] as $key) {
+        if (isset($d[$key]) && is_numeric($d[$key]) && (float)$d[$key] > 0) {
+            return (float)$d[$key];
         }
     }
-    foreach ($value as $child) {
-        if (is_array($child)) {
-            $found = intl_find_numeric_cost($child, $keys, $depth + 1);
-            if ($found !== null) return $found;
+    foreach (['price_usd','cost_usd','price','cost'] as $key) {
+        if (isset($result[$key]) && is_numeric($result[$key]) && (float)$result[$key] > 0) {
+            return (float)$result[$key];
         }
     }
     return null;
-}
-function intl_extract_cost($result) {
-    // Prefer explicitly USD-denominated fields wherever the provider nests them.
-    $cost = intl_find_numeric_cost($result, ['price_usd', 'cost_usd', 'costUsd', 'wholesale_price_usd']);
-    if ($cost !== null) return $cost;
-    // The provider price endpoint returns a USD quote in its generic price field.
-    // Inspect nested payloads rather than falling back to a fixed storefront price.
-    return intl_find_numeric_cost($result, ['price', 'cost']);
 }
 
 function intl_extract_stock($result) {
