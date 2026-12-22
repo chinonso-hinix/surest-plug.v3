@@ -1632,7 +1632,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
 
                   <p className="text-xs text-slate-600 bg-blue-50 border border-blue-100 rounded-xl px-3 py-2">
-                    Paystack's processing fee is added at checkout and paid by you. Your wallet receives the exact amount entered above.
+                    Paystack adds its processing fee to your checkout total when “Pass transaction fees to customers” is enabled in your Paystack dashboard. Your wallet receives the exact amount entered above.
                   </p>
 
                   {/* Verified Customer Summary */}
