@@ -70,20 +70,31 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     let active = true;
     async function loadPage() {
       setLoading(true);
+      const combined: any[] = [];
       try {
-        const first = await store.fetchCartlogsProducts(selectedCategory, 1, catalogSearch);
+        // Always retrieve the unfiltered supplier catalogue. Category IDs/slugs are
+        // inconsistent across supplier responses, so category filtering happens locally.
+        const first = await store.fetchCartlogsProducts('all', 1, catalogSearch);
         if (!first.success || !first.products) throw new Error(first.error || 'LogsPoll catalogue unavailable.');
-        const pages = Math.max(1, Number(first.pagination?.pages || 1));
-        const combined = first.products.map((product: any) => ({ ...product, supplier_page: 1 }));
-        // Fetch the remaining supplier pages in small batches to avoid overwhelming InfinityFree or LogsPoll.
-        for (let start = 2; start <= pages; start += 6) {
-          const pageNumbers = Array.from({ length: Math.min(6, pages - start + 1) }, (_, index) => start + index);
+        combined.push(...first.products.map((product: any) => ({ ...product, supplier_page: 1 })));
+        const reportedPages = Number(first.pagination?.pages || 0);
+        const maxPages = reportedPages > 0 ? Math.min(reportedPages, 150) : 101;
+        let discoveredPages = 1;
+        let reachedEnd = false;
+        // Fetch in small batches. If the supplier omits pagination metadata, keep
+        // requesting pages until an empty page is returned (with a safety ceiling).
+        for (let start = 2; start <= maxPages && !reachedEnd; start += 5) {
+          const pageNumbers = Array.from({ length: Math.min(5, maxPages - start + 1) }, (_, index) => start + index);
           const batch = await Promise.all(pageNumbers.map(async page => {
-            const result = await store.fetchCartlogsProducts(selectedCategory, page, catalogSearch);
+            const result = await store.fetchCartlogsProducts('all', page, catalogSearch);
             if (!result.success || !result.products) throw new Error(result.error || `Unable to load LogsPoll page ${page}.`);
-            return result.products.map((product: any) => ({ ...product, supplier_page: page }));
+            return { page, products: result.products.map((product: any) => ({ ...product, supplier_page: page })) };
           }));
-          combined.push(...batch.flat());
+          for (const result of batch) {
+            if (result.products.length === 0) { reachedEnd = true; break; }
+            combined.push(...result.products);
+            discoveredPages = result.page;
+          }
           if (!active) return;
         }
         if (!active) return;
@@ -91,11 +102,19 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         combined.forEach(product => unique.set(String(product.id), product));
         const allProducts = Array.from(unique.values());
         setProducts(allProducts);
-        setCatalogPagination({ page: 1, pages, total: Number(first.pagination?.total ?? allProducts.length) });
+        setCatalogPagination({
+          page: 1,
+          pages: reportedPages > 0 ? reportedPages : discoveredPages,
+          total: Number(first.pagination?.total ?? allProducts.length)
+        });
       } catch {
         if (active) {
-          setProducts([]);
-          setCatalogPagination(null);
+          // Preserve any successfully loaded supplier pages rather than blanking the
+          // catalogue when a later page has a temporary network/provider failure.
+          const unique = new Map<string, any>();
+          combined.forEach(product => unique.set(String(product.id), product));
+          setProducts(Array.from(unique.values()));
+          setCatalogPagination({ page: 1, pages: 1, total: combined.length });
         }
       } finally {
         if (active) setLoading(false);
@@ -105,8 +124,18 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     return () => { active = false; };
   }, [selectedCategory, catalogPage, catalogSearch]);
 
-  // LogsPoll performs catalogue search server-side; render the returned page as-is.
-  const filteredProducts = products;
+  // Filter locally against the category label/slug so supplier UUID-vs-slug
+  // differences never produce an empty page for a category that has products.
+  const selectedCategoryRecord = categories.find(cat =>
+    [cat.id, cat.slug, cat.name].some(value => String(value ?? '').toLowerCase() === selectedCategory.toLowerCase())
+  );
+  const selectedCategoryLabel = String(selectedCategoryRecord?.name || selectedCategoryRecord?.slug || selectedCategory).toLowerCase();
+  const filteredProducts = products.filter(product =>
+    selectedCategory === 'all' || String(product.category || '').toLowerCase() === selectedCategoryLabel
+  );
+  const pageSize = 24;
+  const localTotalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const visibleProducts = filteredProducts.slice((catalogPage - 1) * pageSize, catalogPage * pageSize);
 
   // Handle Quick Buy
   const handleInitiateBuy = (product: CartlogsProduct) => {
@@ -242,7 +271,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredProducts.map((prod, idx) => (
+          {visibleProducts.map((prod, idx) => (
             <div
               key={`prod-card-${prod.id}-${idx}`}
               className="bg-white rounded-3xl border border-slate-200/80 p-6 flex flex-col justify-between hover:shadow-xl hover:border-slate-300 transition-all duration-300 group"
@@ -349,10 +378,25 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         </div>
       )}
 
-      {!loading && catalogPagination && (
-        <p className="text-center text-xs font-semibold text-slate-500 pt-2">
-          Showing all {products.length.toLocaleString()} available catalogue listings from {catalogPagination.pages || 1} supplier pages.
-        </p>
+      {!loading && filteredProducts.length > 0 && (
+        <div className="flex flex-col items-center gap-3 pt-2">
+          <p className="text-center text-xs font-semibold text-slate-500">
+            Showing {(catalogPage - 1) * pageSize + 1}–{Math.min(catalogPage * pageSize, filteredProducts.length)} of {filteredProducts.length.toLocaleString()} listings · {products.length.toLocaleString()} total loaded
+          </p>
+          {localTotalPages > 1 && (
+            <div className="flex items-center justify-center gap-3">
+              <button type="button" onClick={() => setCatalogPage(page => Math.max(1, page - 1))} disabled={catalogPage <= 1}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                Previous
+              </button>
+              <span className="text-xs font-semibold text-slate-600">Page {catalogPage} of {localTotalPages}</span>
+              <button type="button" onClick={() => setCatalogPage(page => Math.min(localTotalPages, page + 1))} disabled={catalogPage >= localTotalPages}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                Next
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Product Details Modal */}
