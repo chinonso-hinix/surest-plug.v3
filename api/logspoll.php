@@ -93,10 +93,26 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
     return ['ok' => true, 'status' => $status, 'body' => $body];
 }
 function lpData(array $body): array {
+    // Preserve pagination metadata when a supplier wraps its records in data.
+    $metadata = [];
+    $metadataKeys = ['meta', 'pagination', 'pages', 'total', 'total_pages', 'totalPages', 'page', 'per_page', 'perPage', 'has_next', 'has_more'];
+    foreach ($metadataKeys as $key) {
+        if (array_key_exists($key, $body)) $metadata[$key] = $body[$key];
+    }
+
     for ($i = 0; $i < 3; $i++) {
         if (isset($body['product']) && is_array($body['product'])) { $body = $body['product']; continue; }
         if (isset($body['data']) && is_array($body['data'])) { $body = $body['data']; continue; }
         break;
+    }
+
+    if ($metadata) {
+        // Wrap a direct list as records so its pagination fields can coexist
+        // without changing the normalized record extraction contract.
+        if (isset($body[0]) && is_array($body[0])) $body = ['records' => $body];
+        foreach ($metadata as $key => $value) {
+            if (!array_key_exists($key, $body)) $body[$key] = $value;
+        }
     }
     return $body;
 }
