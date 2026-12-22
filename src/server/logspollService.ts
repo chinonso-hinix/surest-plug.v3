@@ -119,22 +119,22 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
   if (category && category !== 'all') {
     const canonical = canonicalCategorySlug(category);
     if (canonical) categoryCandidates.push(canonical);
-    if (!categoryCandidates.includes(category)) categoryCandidates.push(category);
     const categoryResult = await request<any>('/categories');
     if (categoryResult.success) {
       const categoryRows = records<any>(categoryResult.data);
       const selected = categoryRows.find((row: any) => {
         const values = [row?.id, row?.slug, row?.name].filter(Boolean).map((value: any) => String(value).toLowerCase());
-        return values.includes(category.toLowerCase());
+        return values.includes(category.toLowerCase()) || (canonical !== '' && String(row?.slug || '').toLowerCase() === canonical);
       });
       if (selected) {
-        // Prefer LogsPoll's canonical category slug; retain ID/name fallbacks.
-        for (const alias of [selected.slug, selected.id, selected.name]) {
+        // Prefer the canonical supplier slug, then use ID/name compatibility aliases.
+        for (const alias of [selected.slug, selected.id, selected.name, category]) {
           const value = String(alias || '').trim();
           if (value && !categoryCandidates.includes(value)) categoryCandidates.push(value);
         }
       }
     }
+    if (!categoryCandidates.includes(category)) categoryCandidates.push(category);
   }
   if (categoryCandidates.length === 0) categoryCandidates.push('');
   let result: any = null;
