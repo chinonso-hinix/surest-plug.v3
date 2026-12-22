@@ -67,3 +67,4 @@ jobs:
           path: surest-plug-infinityfree-final.zip
           if-no-files-found: error
           retention-days: 14
+# Re-run CI for the latest targeted Accounts & Logs and InstantNums fixes.
