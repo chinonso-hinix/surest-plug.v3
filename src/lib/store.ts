@@ -1389,7 +1389,7 @@ class Store {
       return { success: false, error: 'User account not found.' };
     }
 
-    const user = this.users[userIndex];
+    let user = this.users[userIndex];
     if (user.account_status === 'suspended') {
       return { success: false, error: 'Account suspended. Please contact support.' };
     }
