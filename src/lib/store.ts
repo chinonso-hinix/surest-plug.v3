@@ -2107,18 +2107,30 @@ class Store {
           };
         }
 
-        const verifiedStock = Math.max(0, data.stock);
-        const isAvailable = verifiedStock > 0;
+        const payload = data.data && typeof data.data === 'object' ? data.data : data;
+        const rawStock = payload.stock ?? payload.available ?? data.stock;
+        const verifiedStock = Number(rawStock);
+        const rawPrice = payload.price_ngn ?? payload.customer_price ?? payload.price ?? data.price_ngn ?? data.customer_price ?? data.price;
+        const livePrice = Number(rawPrice);
+        if (!Number.isFinite(verifiedStock) || !Number.isFinite(livePrice) || livePrice <= 0) {
+          return {
+            success: false,
+            status: 'INVALID_RESPONSE',
+            error: 'Live stock or price could not be verified. Please try again later.'
+          };
+        }
+        const stock = Math.max(0, verifiedStock);
+        const isAvailable = stock > 0;
 
         return {
           success: true,
           status: isAvailable ? 'AVAILABLE' : 'OUT_OF_STOCK',
           data: {
-            country: String(data.country || country),
-            service: String(data.service || service),
+            country: String(payload.country || data.country || country),
+            service: String(payload.service || data.service || service),
             available: isAvailable,
-            stock: verifiedStock,
-            price: Number(data.price || 1352),
+            stock,
+            price: livePrice,
             status: isAvailable ? 'AVAILABLE' : 'OUT_OF_STOCK'
           }
         };
