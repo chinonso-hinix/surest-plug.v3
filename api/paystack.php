@@ -95,7 +95,7 @@ switch ($action) {
         try {
             $pdo = getDBConnection();
             $pdo->beginTransaction();
-            $walletStmt = $pdo->prepare("SELECT id, full_name, email, phone, profile_image, role, balance, account_status, referral_code, referral_unlocked, referred_by, referred_by_code, welcome_seen, admin_welcome_seen, created_at, updated_at FROM users WHERE id = ? FOR UPDATE");
+            $walletStmt = $pdo->prepare("SELECT id, firebase_uid, full_name, email, phone, profile_image, role, balance, account_status, referral_code, referral_unlocked, referred_by, referred_by_code, welcome_seen, admin_welcome_seen, created_at, updated_at FROM users WHERE id = ? FOR UPDATE");
             $walletStmt->execute([(int)$user['id']]);
             $wallet = $walletStmt->fetch(PDO::FETCH_ASSOC);
             if (!$wallet || ($wallet['account_status'] ?? '') !== 'active') {
