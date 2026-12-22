@@ -1420,9 +1420,14 @@ class Store {
     });
 
     if (!orderRes.success || !orderRes.data?.order_id) {
+      const providerError = String(orderRes.error || '');
+      const normalizedError = providerError.toLowerCase();
+      const supplierWalletUnavailable = /insufficient.{0,40}(balance|fund|credit)|(?:low|empty|not enough).{0,30}(balance|fund|credit)|(?:balance|wallet).{0,40}(insufficient|low|empty|not enough|exhausted)/i.test(normalizedError);
       return {
         success: false,
-        error: orderRes.error || 'Social media services are temporarily unavailable. Please try again later.'
+        error: supplierWalletUnavailable
+          ? 'Something went wrong. Please contact support ⚠️'
+          : (providerError || 'Something went wrong. Please contact support ⚠️')
       };
     }
 
