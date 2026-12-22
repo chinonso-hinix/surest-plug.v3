@@ -213,9 +213,10 @@ setBalanceLastUpdated(new Date());
           { id: '901', name: 'Telegram' },
           { id: '924', name: 'TikTok/Douyin' },
           { id: '902', name: 'Google/Gmail' },
+          { id: '903', name: 'Instagram' },
           { id: '904', name: 'Facebook' },
-          { id: '905', name: 'Instagram' },
-          { id: '907', name: 'Twitter / X' }
+          { id: '905', name: 'Twitter / X' },
+          { id: '907', name: 'Netflix' }
         ];
         setServices(fallback);
       }
