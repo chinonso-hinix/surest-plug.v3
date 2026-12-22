@@ -297,18 +297,24 @@ function intl_extract_data($result) {
 }
 
 function intl_extract_cost($result) {
-    // InstantNums' quote response places the selected service's quote in the
-    // top-level data object. Read only that quote; recursively walking arbitrary
-    // nested arrays can accidentally pick a different catalogue item's price.
+    // Prefer explicitly USD-denominated wholesale fields. Only inspect the
+    // selected quote/activation object; do not recursively pick a different
+    // product's price from an unrelated nested catalogue array.
     $d = intl_extract_data($result);
-    foreach (['price_usd','cost_usd','price','cost'] as $key) {
-        if (isset($d[$key]) && is_numeric($d[$key]) && (float)$d[$key] > 0) {
-            return (float)$d[$key];
+    $usdKeys = ['price_usd','priceUsd','cost_usd','costUsd','wholesale_price_usd','wholesalePriceUsd','wholesale_cost_usd'];
+    $genericKeys = ['price','cost'];
+    foreach ([$usdKeys, $genericKeys] as $keys) {
+        foreach ($keys as $key) {
+            if (isset($d[$key]) && is_numeric($d[$key]) && is_finite((float)$d[$key]) && (float)$d[$key] > 0) {
+                return (float)$d[$key];
+            }
         }
     }
-    foreach (['price_usd','cost_usd','price','cost'] as $key) {
-        if (isset($result[$key]) && is_numeric($result[$key]) && (float)$result[$key] > 0) {
-            return (float)$result[$key];
+    foreach ([$usdKeys, $genericKeys] as $keys) {
+        foreach ($keys as $key) {
+            if (isset($result[$key]) && is_numeric($result[$key]) && is_finite((float)$result[$key]) && (float)$result[$key] > 0) {
+                return (float)$result[$key];
+            }
         }
     }
     return null;
