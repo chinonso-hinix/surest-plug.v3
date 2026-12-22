@@ -123,16 +123,7 @@ if (data.success && typeof balance.balance_usd !== 'undefined') {
     currency: balance.currency || 'USD',
     wallets: balance.wallets
   });
-fetch('/api/auth.php?action=login', {
-  method: 'POST',
-  credentials: 'include',
-  headers: {'Content-Type': 'application/json'},
-  body: JSON.stringify({
-    email: 'test@example.com',
-    password: 'wrong-password'
-  })
-}).then(async r => console.log(r.status, await r.text()))
-  setBalanceLastUpdated(new Date());
+setBalanceLastUpdated(new Date());
 } else {
   setBalanceInfo(null);
   setBalanceError(
@@ -149,13 +140,21 @@ fetch('/api/auth.php?action=login', {
 
   const fetchPricingConfig = async () => {
     try {
-      const res = await fetch('/api/international-numbers/admin/pricing-config');
+      const res = await fetch('/api/international-numbers/admin/pricing-config', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
       const data = await res.json();
-      if (data.success && data.data) {
-        setPricingConfig(data.data);
+      if (res.ok && data.success && data.data) {
+        setPricingConfig({
+          usd_to_ngn_rate: Number(data.data.usd_to_ngn_rate),
+          markup_below_1000_ngn: Number(data.data.markup_below_1000_ngn),
+          markup_1000_and_above_ngn: Number(data.data.markup_1000_and_above_ngn)
+        });
       }
     } catch {
-      // Ignore
+      // Keep the existing defaults if the settings endpoint is temporarily unavailable.
     }
   };
 
@@ -245,11 +244,20 @@ fetch('/api/auth.php?action=login', {
     try {
       const res = await fetch('/api/international-numbers/admin/pricing-config', {
         method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(pricingConfig)
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        if (data.data) {
+          setPricingConfig({
+            usd_to_ngn_rate: Number(data.data.usd_to_ngn_rate),
+            markup_below_1000_ngn: Number(data.data.markup_below_1000_ngn),
+            markup_1000_and_above_ngn: Number(data.data.markup_1000_and_above_ngn)
+          });
+        }
         setConfigMessage('Pricing config updated successfully!');
       } else {
         setConfigMessage(data.error || 'Failed to update config.');
