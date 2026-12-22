@@ -37,25 +37,32 @@ function intl_user() {
 
 function intl_canonical_country($value) {
     $raw = trim((string)$value);
-    if ($raw === '') return 'US';
+    if ($raw === '') return '1';
     $str = strtolower(trim(preg_replace('/\\s+/', ' ', preg_replace('/\\(.*?\\)/', '', $raw))));
+    // InstantNums uses numeric country IDs (for example USA=1, UK=2).
+    // Keep these supplier IDs intact; ISO labels are aliases only.
     $map = [
-        'usa'=>'US','us'=>'US','united states'=>'US','united states of america'=>'US','america'=>'US','1'=>'US',
-        'uk'=>'GB','gb'=>'GB','united kingdom'=>'GB','great britain'=>'GB','england'=>'GB','2'=>'GB',
-        'netherlands'=>'NL','holland'=>'NL','nl'=>'NL','3'=>'NL','latvia'=>'LV','lv'=>'LV','5'=>'LV',
-        'sweden'=>'SE','se'=>'SE','6'=>'SE','russia'=>'RU','ru'=>'RU','7'=>'RU','kazakhstan'=>'KZ','kz'=>'KZ',
-        'portugal'=>'PT','pt'=>'PT','8'=>'PT','indonesia'=>'ID','id'=>'ID','9'=>'ID','estonia'=>'EE','ee'=>'EE','10'=>'EE',
-        'vietnam'=>'VN','vn'=>'VN','11'=>'VN','philippines'=>'PH','ph'=>'PH','12'=>'PH','romania'=>'RO','ro'=>'RO','13'=>'RO',
-        'nigeria'=>'NG','ng'=>'NG','14'=>'NG','india'=>'IN','in'=>'IN','15'=>'IN','kenya'=>'KE','ke'=>'KE','16'=>'KE',
-        'denmark'=>'DK','dk'=>'DK','19'=>'DK','malaysia'=>'MY','my'=>'MY','20'=>'MY','poland'=>'PL','pl'=>'PL','21'=>'PL',
-        'france'=>'FR','fr'=>'FR','23'=>'FR','germany'=>'DE','de'=>'DE','24'=>'DE','ukraine'=>'UA','ua'=>'UA','25'=>'UA',
-        'egypt'=>'EG','eg'=>'EG','31'=>'EG','ireland'=>'IE','ie'=>'IE','32'=>'IE','canada'=>'CA','ca'=>'CA','36'=>'CA',
-        'ghana'=>'GH','gh'=>'GH','42'=>'GH','argentina'=>'AR','ar'=>'AR','43'=>'AR','cameroon'=>'CM','cm'=>'CM','45'=>'CM',
-        'mexico'=>'MX','mx'=>'MX','53'=>'MX','spain'=>'ES','es'=>'ES','55'=>'ES','turkey'=>'TR','tr'=>'TR','60'=>'TR',
-        'brazil'=>'BR','br'=>'BR','68'=>'BR','italy'=>'IT','it'=>'IT','79'=>'IT','south africa'=>'ZA','za'=>'ZA','153'=>'ZA',
-        'australia'=>'AU','au'=>'AU','159'=>'AU'
+        'usa'=>'1','us'=>'1','united states'=>'1','united states of america'=>'1','america'=>'1','1'=>'1',
+        'uk'=>'2','gb'=>'2','united kingdom'=>'2','great britain'=>'2','england'=>'2','2'=>'2',
+        'netherlands'=>'3','holland'=>'3','nl'=>'3','3'=>'3',
+        'latvia'=>'5','lv'=>'5','5'=>'5','sweden'=>'6','se'=>'6','6'=>'6',
+        'russia'=>'7','ru'=>'7','7'=>'7','kazakhstan'=>'7','kz'=>'7',
+        'portugal'=>'8','pt'=>'8','8'=>'8','indonesia'=>'9','id'=>'9','9'=>'9',
+        'estonia'=>'10','ee'=>'10','10'=>'10','vietnam'=>'11','vn'=>'11','11'=>'11',
+        'philippines'=>'12','ph'=>'12','12'=>'12','romania'=>'13','ro'=>'13','13'=>'13',
+        'nigeria'=>'14','ng'=>'14','14'=>'14','india'=>'15','in'=>'15','15'=>'15',
+        'kenya'=>'16','ke'=>'16','16'=>'16','denmark'=>'19','dk'=>'19','19'=>'19',
+        'malaysia'=>'20','my'=>'20','20'=>'20','poland'=>'21','pl'=>'21','21'=>'21',
+        'france'=>'23','fr'=>'23','23'=>'23','germany'=>'24','de'=>'24','24'=>'24',
+        'ukraine'=>'25','ua'=>'25','25'=>'25','egypt'=>'31','eg'=>'31','31'=>'31',
+        'ireland'=>'32','ie'=>'32','32'=>'32','canada'=>'36','ca'=>'36','36'=>'36',
+        'ghana'=>'42','gh'=>'42','42'=>'42','argentina'=>'43','ar'=>'43','43'=>'43',
+        'cameroon'=>'45','cm'=>'45','45'=>'45','mexico'=>'53','mx'=>'53','53'=>'53',
+        'spain'=>'55','es'=>'55','55'=>'55','turkey'=>'60','tr'=>'60','60'=>'60',
+        'brazil'=>'68','br'=>'68','68'=>'68','italy'=>'79','it'=>'79','79'=>'79',
+        'south africa'=>'153','za'=>'153','153'=>'153','australia'=>'159','au'=>'159','159'=>'159'
     ];
-    return strtoupper($map[$str] ?? $raw);
+    return $map[$str] ?? $raw;
 }
 
 function intl_services() {
@@ -364,7 +371,7 @@ if ($route === 'countries') {
             foreach ($d as $c) {
                 if (!is_array($c)) continue;
                 $code = $c['code'] ?? $c['iso2'] ?? $c['country_code'] ?? null;
-                $id = $code ?? ($c['id'] ?? $c['country_id'] ?? null);
+                $id = $c['id'] ?? $c['country_id'] ?? $c['country'] ?? $code;
                 $name = $c['name'] ?? $c['country_name'] ?? null;
                 if ($id !== null && $name) $out[]=[
                     'id'=>(string)$id,'code'=>$code !== null ? strtoupper((string)$code) : null,
@@ -383,10 +390,23 @@ if ($route === 'services') {
     $r = intl_provider('services','GET',['country'=>$country]);
     if (!empty($r['success'])) {
         $d = intl_extract_data($r);
-        if (isset($d['services']) && is_array($d['services'])) $d=$d['services'];
-        if (is_array($d) && array_is_list($d) && count($d)) intl_json(['success'=>true,'data'=>$d]);
+        foreach (['services','apps','applications','items','records'] as $key) {
+            if (isset($d[$key]) && is_array($d[$key])) { $d = $d[$key]; break; }
+        }
+        if (is_array($d) && array_is_list($d) && count($d)) {
+            $services = [];
+            foreach ($d as $item) {
+                if (!is_array($item)) continue;
+                $id = $item['id'] ?? $item['service_id'] ?? $item['service'] ?? $item['code'] ?? null;
+                $name = $item['name'] ?? $item['service_name'] ?? $item['title'] ?? $item['label'] ?? null;
+                if ($id !== null && $name) $services[] = array_merge($item, ['id'=>(string)$id, 'name'=>(string)$name]);
+            }
+            if ($services) intl_json(['success'=>true,'data'=>$services]);
+        }
     }
-    intl_json(['success'=>false,'error'=>'InstantNums service catalogue is temporarily unavailable. Please try again later.'],503);
+    // Keep the established InstantNums service IDs available as choices if its
+    // catalogue endpoint is temporarily unavailable; price/stock are still checked live.
+    intl_json(['success'=>true,'data'=>intl_services(),'catalogue_fallback'=>true]);
 }
 
 if ($route === 'stock') {
