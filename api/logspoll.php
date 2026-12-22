@@ -76,9 +76,18 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
     $body = json_decode($raw, true);
     if (!is_array($body)) return ['ok' => false, 'status' => $status, 'ambiguous' => $payload !== null || $status >= 500 || $status === 0, 'error' => 'LogsPoll returned an unreadable response.'];
     if ($status < 200 || $status >= 300 || (($body['success'] ?? true) === false) || (($body['ok'] ?? true) === false)) {
-        // A non-2xx POST response does not, by itself, prove that no supplier order was created.
-        // Keep the reservation pending reconciliation unless LogsPoll provides a documented definitive rejection contract.
-        return ['ok' => false, 'status' => $status, 'ambiguous' => $payload !== null || $status >= 500, 'error' => (string)($body['message'] ?? $body['error'] ?? 'LogsPoll request failed.'), 'body' => $body];
+        $providerMessage = strtolower((string)($body['message'] ?? $body['error'] ?? $body['detail'] ?? 'LogsPoll request failed.'));
+        // An explicit supplier-wallet/insufficient-funds rejection means no order was accepted:
+        // refund the customer reservation immediately, including when LogsPoll responds HTTP 200.
+        $definitiveBalanceRejection = (bool)preg_match('/insufficient.{0,40}(balance|fund|credit)|(?:low|empty|not enough).{0,30}(balance|fund|credit)|(?:balance|wallet).{0,40}(insufficient|low|empty|not enough|exhausted)/i', $providerMessage);
+        return [
+            'ok' => false,
+            'status' => $status,
+            'ambiguous' => $definitiveBalanceRejection ? false : ($payload !== null || $status >= 500),
+            'definitive_rejection' => $definitiveBalanceRejection,
+            'error' => (string)($body['message'] ?? $body['error'] ?? $body['detail'] ?? 'LogsPoll request failed.'),
+            'body' => $body
+        ];
     }
     return ['ok' => true, 'status' => $status, 'body' => $body];
 }
@@ -478,7 +487,7 @@ try {
         // LogsPoll confirms supplier-side idempotency. A retry with the same key cannot double-submit.
         $provider = lpRequest('/orders', true, $payload, $idempotencyKey);
         if (!$provider['ok']) {
-            if (!empty($provider['ambiguous']) || in_array((int)$provider['status'], [0, 408, 409, 425, 429], true) || (int)$provider['status'] >= 500) {
+            if (empty($provider['definitive_rejection']) && (!empty($provider['ambiguous']) || in_array((int)$provider['status'], [0, 408, 409, 425, 429], true) || (int)$provider['status'] >= 500)) {
                 $pdo->prepare("UPDATE accounts_logs_orders SET status = 'unknown', failure_reason = ?, updated_at = NOW() WHERE id = ?")
                     ->execute([substr((string)$provider['error'], 0, 2000), $ledgerId]);
                 lpJson(['success' => false, 'code' => 'ORDER_STATUS_UNKNOWN', 'order_reference' => $orderReference, 'error' => 'The supplier response is uncertain. Your wallet debit is safely recorded; do not submit another order. Check this order status.'], 202);
@@ -486,7 +495,7 @@ try {
             $pdo->prepare("UPDATE accounts_logs_orders SET status = 'failed', failure_reason = ?, updated_at = NOW() WHERE id = ?")
                 ->execute([substr((string)$provider['error'], 0, 2000), $ledgerId]);
             $refunded = lpRefundReservation($pdo, $ledgerId, (string)$provider['error']);
-            lpJson(['success' => false, 'code' => $refunded ? 'ORDER_FAILED_REFUNDED' : 'ORDER_FAILED_REFUND_PENDING', 'order_reference' => $orderReference, 'error' => $refunded ? 'LogsPoll rejected the order. Your wallet has been refunded.' : 'The order failed and the refund needs reconciliation.'], $refunded ? 400 : 202);
+            lpJson(['success' => false, 'code' => $refunded ? 'ORDER_FAILED_REFUNDED' : 'ORDER_FAILED_REFUND_PENDING', 'order_reference' => $orderReference, 'error' => 'Something went wrong. Please contact support ⚠️', 'refunded' => $refunded], $refunded ? 400 : 202);
         }
 
         $providerResult = lpPersistProviderResult($pdo, ['id' => $ledgerId, 'product_id' => $productId, 'order_reference' => $orderReference], $provider['body']);
