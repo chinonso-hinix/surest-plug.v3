@@ -18,6 +18,8 @@ export interface LogsPollProduct {
   id: string;
   title: string;
   category: string;
+  category_id?: string;
+  category_slug?: string;
   description: string;
   price: number;
   stock: number;
