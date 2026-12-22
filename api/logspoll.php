@@ -220,14 +220,14 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 try {
     if ($action === 'categories' && $method === 'GET') {
         $r = lpRequest('/categories');
-        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
+        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
         $categoryData = lpData($r['body']);
         $hasCategoryRows = $categoryData === []
             || isset($categoryData[0])
             || (isset($categoryData['records']) && is_array($categoryData['records']))
             || (isset($categoryData['categories']) && is_array($categoryData['categories']));
         if (!$hasCategoryRows) {
-            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid categories response.'], 503);
+            lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
         }
         $rows = $categoryData['records'] ?? $categoryData['categories'] ?? (isset($categoryData[0]) ? $categoryData : []);
         $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
@@ -266,7 +266,7 @@ try {
             $pageData = $candidateData;
             if (count($candidateRows) > 0 || $categoryValue === end($categoryCandidates)) break;
         }
-        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => $r['error'] ?? 'LogsPoll catalogue is temporarily unavailable.'], 503);
+        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
@@ -275,7 +275,7 @@ try {
             || (isset($pageData['products']) && is_array($pageData['products']))
             || (isset($pageData[0]) && is_array($pageData[0]));
         if (!$hasProductRows) {
-            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
+            lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
         }
         $out = [];
         foreach ($allRows as $p) {
@@ -423,7 +423,7 @@ try {
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'Please sign in before purchasing.'], 401);
         if (($user['account_status'] ?? '') !== 'active') lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
-        if (lpKey() === '') lpJson(['success' => false, 'error' => 'LogsPoll API key is not configured on the server.'], 503);
+        if (lpKey() === '') lpJson(['success' => false, 'error' => 'Account ordering is temporarily unavailable. Please contact support.'], 503);
 
         $input = json_decode(file_get_contents('php://input'), true);
         if (!is_array($input)) lpJson(['success' => false, 'error' => 'A valid JSON order request is required.'], 400);
@@ -716,7 +716,7 @@ try {
         lpJson(['success' => true, 'data' => $response]);
     }
 
-    lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
+    lpJson(['success' => false, 'error' => 'This Accounts & Logs request is not available.'], 404);
 } catch (Throwable $e) {
     error_log('LogsPoll API error: ' . $e->getMessage());
     lpJson(['success' => false, 'error' => 'LogsPoll request could not be completed. Please try again later.'], 500);
