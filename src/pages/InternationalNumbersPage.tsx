@@ -288,7 +288,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     status: 'idle',
     available: false,
     stock: null,
-    price: 1352,
+    price: 0,
     loading: false,
     error: null
   });
@@ -425,7 +425,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       status: 'loading',
       available: false,
       stock: null, // Wipe stock during loading (Requirement 2 & 7)
-      price: 1352,
+      price: 0,
       loading: true,
       error: null
     });
@@ -451,7 +451,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
             status: 'invalid_response',
             available: false,
             stock: null,
-            price: Number(d.price || 1352),
+            price: Number(d.price || 0),
             loading: false,
             error: 'Provider returned an unverified stock value.'
           });
@@ -469,7 +469,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
           status: hasStock ? 'available' : 'out_of_stock',
           available: hasStock,
           stock: verifiedStock,
-          price: Number(d.price || 1352),
+          price: Number(d.price || 0),
           loading: false,
           error: hasStock ? null : 'Numbers are temporarily out of stock for this selection.'
         });
@@ -493,7 +493,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
           status,
           available: false,
           stock: isConfirmedZero ? 0 : null,
-          price: 1352,
+          price: 0,
           loading: false,
           error: res.error || (status === 'invalid_response'
             ? 'Invalid response received from provider.'
@@ -512,7 +512,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         status: 'provider_unavailable',
         available: false,
         stock: null,
-        price: 1352,
+        price: 0,
         loading: false,
         error: 'Network error verifying live stock from provider.'
       });
@@ -535,7 +535,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       status: 'idle',
       available: false,
       stock: null,
-      price: 1352,
+      price: 0,
       loading: false,
       error: null
     });
@@ -555,7 +555,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       status: 'idle',
       available: false,
       stock: null,
-      price: 1352,
+      price: 0,
       loading: false,
       error: null
     });
@@ -1326,7 +1326,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                   <div>
                     <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Total Price (NGN)</div>
                     <div className="text-2xl font-black text-slate-900 mt-0.5">
-                      ₦{availability.price > 0 ? availability.price.toLocaleString('en-US') : '1,352'}
+                      ₦{availability.price > 0 ? availability.price.toLocaleString('en-US') : '—'}
                     </div>
                   </div>
                   <div className="text-right">
