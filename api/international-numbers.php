@@ -42,8 +42,33 @@ function intl_canonical_country($value) {
     $raw = trim((string)$value);
     if ($raw === '') return 'US';
     $str = strtolower(trim(preg_replace('/\\s+/', ' ', preg_replace('/\\(.*?\\)/', '', $raw))));
-    // InstantNums expects ISO-3166 alpha-2 country codes. The frontend keeps
-    // its existing legacy numeric IDs; translate them only at this API boundary.
+
+    // Resolve numeric legacy country IDs against the supplier's live country
+    // catalogue first. This avoids ambiguous/stale hardcoded ID-to-country maps.
+    if (ctype_digit($raw)) {
+        $response = intl_provider('countries');
+        if (!empty($response['success'])) {
+            $data = isset($response['data']) && is_array($response['data']) ? $response['data'] : $response;
+            foreach (['countries', 'items', 'records'] as $wrapper) {
+                if (isset($data[$wrapper]) && is_array($data[$wrapper])) { $data = $data[$wrapper]; break; }
+            }
+            if (is_array($data)) {
+                foreach ($data as $countryRow) {
+                    if (!is_array($countryRow)) continue;
+                    $id = (string)($countryRow['id'] ?? $countryRow['country_id'] ?? $countryRow['country'] ?? '');
+                    if ($id !== $raw) continue;
+                    $code = strtoupper(trim((string)($countryRow['code'] ?? $countryRow['iso2'] ?? $countryRow['country_code'] ?? $countryRow['country_iso2'] ?? '')));
+                    if (preg_match('/^[A-Z]{2}$/', $code)) return $code;
+                    $name = strtolower(trim((string)($countryRow['name'] ?? $countryRow['country_name'] ?? '')));
+                    if ($name !== '') $str = $name;
+                    break;
+                }
+            }
+        }
+    }
+
+    // InstantNums expects ISO-3166 alpha-2 country codes. Keep the frontend's
+    // existing numeric IDs in the UI/database and translate only for requests.
     $map = [
         'usa'=>'US','us'=>'US','united states'=>'US','united states of america'=>'US','america'=>'US','1'=>'US',
         'uk'=>'GB','gb'=>'GB','united kingdom'=>'GB','great britain'=>'GB','england'=>'GB','2'=>'GB',
