@@ -104,6 +104,7 @@ function paystack_initialize(
         'purpose' => 'wallet_funding',
         'site' => 'Surest Plug',
         'reference' => $reference,
+        'wallet_credit_amount' => $amountInNairaInt,
         'custom_fields' => [
             [
                 'display_name' => 'Customer Name',
@@ -245,6 +246,8 @@ function paystack_verify(
                             'verified' => true,
                             'reference' => $cleanRef,
                             'amount' => $paidNaira,
+                            'paidAmount' => $paidNaira,
+                            'metadata' => is_array($txData['metadata'] ?? null) ? $txData['metadata'] : [],
                             'amountInKobo' => $paidKobo,
                             'currency' => $txData['currency'] ?? 'NGN',
                             'paidAt' => $txData['paid_at'] ?? date('c'),
