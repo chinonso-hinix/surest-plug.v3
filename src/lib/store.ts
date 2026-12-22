@@ -1760,7 +1760,7 @@ class Store {
         };
       }
 
-      // The LogsPoll PHP checkout has already reserved and debited the MySQL wallet.
+      // The server checkout has already reserved and debited the MySQL wallet.
       // Refresh the authenticated MySQL user and ledger before returning success so the
       // balance card changes immediately instead of waiting for a full page reload.
       try {
@@ -1780,7 +1780,7 @@ class Store {
         console.warn('Wallet refresh after Accounts & Logs purchase failed:', syncError);
       }
 
-      // LogsPoll checkout has already debited the authoritative MySQL wallet.
+      // The Accounts & Logs checkout has already debited the authoritative MySQL wallet.
       // Refresh the authenticated account and transaction ledger before showing success.
       try {
         const userResponse = await fetch('/api/auth.php?action=me', {
@@ -1817,7 +1817,6 @@ class Store {
         status,
         payment_status: 'paid',
         customer_details: {
-          supplier: 'logspoll',
           fulfillment_status: data.fulfillment_status || status,
           payment_status: data.payment_status || 'paid',
           ...(credentials ? { credentials } : {})
@@ -1825,7 +1824,7 @@ class Store {
         created_at: data.created_at || new Date().toISOString()
       };
       if (!order.order_reference) {
-        return { success: false, error: 'LogsPoll accepted the request but did not return an order reference. Check your Orders page before trying again.' };
+        return { success: false, error: 'Your order request was received but its reference is not yet available. Check your Orders page before trying again.' };
       }
       return { success: true, order };
     } catch {
