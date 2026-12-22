@@ -122,7 +122,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     }
     loadPage();
     return () => { active = false; };
-  }, [selectedCategory, catalogPage, catalogSearch]);
+  }, [catalogSearch]);
 
   // Filter locally against the category label/slug so supplier UUID-vs-slug
   // differences never produce an empty page for a category that has products.
