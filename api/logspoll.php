@@ -167,32 +167,12 @@ function lpSlugifyCategory(string $value): string {
 function lpResolveCategorySlug(string $category): string {
     $category = trim($category);
     if ($category === '' || strtolower($category) === 'all') return '';
-
-    // Live LogsPoll diagnostics confirm that main_category accepts the exact
-    // category name, while its slug and ID return empty product pages. Resolve
-    // any UI id/slug/name to the supplier's canonical display name.
     $response = lpRequest('/categories');
-    if ($response['ok']) {
-        $data = lpData($response['body']);
-        $rows = lpRecords($data, ['records', 'categories']);
-        $needle = lpNormalizeCategoryKey($category);
-        foreach ($rows as $row) {
-            if (!is_array($row)) continue;
-            $id = trim((string)($row['id'] ?? ''));
-            $slug = trim((string)($row['slug'] ?? ''));
-            $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
-            if (($id !== '' && lpNormalizeCategoryKey($id) === $needle)
-                || ($slug !== '' && lpNormalizeCategoryKey($slug) === $needle)
-                || ($name !== '' && lpNormalizeCategoryKey($name) === $needle)) {
-                if ($name !== '') return $name;
-                if ($slug !== '') return $slug;
-            }
-        }
-    }
-
-    // If categories cannot be fetched, preserve the caller's value rather than
-    // converting a potentially valid category name into a non-matching slug.
-    return $category;
+    if (!$response['ok']) return $category;
+    $parsed = lpc_categories($response['body']);
+    if (!$parsed['valid']) return $category;
+    $resolved = lpc_resolve_category($parsed['categories'], $category);
+    return is_array($resolved) ? (string)$resolved['name'] : $category;
 }
 function lpPrice(array $p): float {
     // LogsPoll's published catalogue uses price_minor (NGN minor units), while
@@ -214,6 +194,7 @@ function lpSellingPrice(float $supplierPrice): float {
 }
 
 require_once __DIR__ . '/../includes/logspoll_helpers.php';
+require_once __DIR__ . '/../includes/logspoll_catalog.php';
 
 function lpJson(array $data, int $status = 200): void {
     http_response_code($status);
@@ -260,113 +241,51 @@ try {
     }
 
     if ($action === 'categories' && $method === 'GET') {
-        $r = lpRequest('/categories');
-        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
-        $categoryData = lpData($r['body']);
-        $hasCategoryRows = $categoryData === []
-            || isset($categoryData[0])
-            || (isset($categoryData['records']) && is_array($categoryData['records']))
-            || (isset($categoryData['categories']) && is_array($categoryData['categories']));
-        if (!$hasCategoryRows) {
-            lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
-        }
-        $rows = $categoryData['records'] ?? $categoryData['categories'] ?? (isset($categoryData[0]) ? $categoryData : []);
-        $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
-            if (!is_array($c)) return false;
-            $label = strtolower((string)($c['name'] ?? $c['slug'] ?? ''));
-            return !preg_match('/smm|boost|follower|likes|views|subscriber/', $label);
-        }));
-        $out = array_map(function($c) {
-            return ['id' => (string)($c['id'] ?? $c['slug'] ?? ''), 'name' => (string)($c['name'] ?? $c['short_name'] ?? $c['slug'] ?? 'Accounts'), 'slug' => (string)($c['slug'] ?? $c['id'] ?? ''), 'product_count' => (int)($c['product_count'] ?? 0)];
-        }, $rows);
-        lpJson(['success' => true, 'data' => $out]);
+        $response = lpRequest('/categories');
+        if (!$response['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
+        $parsed = lpc_categories($response['body']);
+        if (!$parsed['valid']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 502);
+        lpJson(['success' => true, 'data' => $parsed['categories']]);
     }
 
     if ($action === 'products' && $method === 'GET') {
-        $pageValue = isset($_GET['page']) && is_numeric($_GET['page']) ? (float)$_GET['page'] : 1.0;
-        $page = is_finite($pageValue) && $pageValue > 0 && floor($pageValue) === $pageValue && $pageValue <= PHP_INT_MAX
-            ? (int)$pageValue
-            : 1;
-        $category = trim((string)($_GET['category'] ?? $_GET['main_category'] ?? ''));
+        $pageValue = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+        $page = $pageValue !== false && $pageValue > 0 ? $pageValue : 1;
+        $selectedCategory = trim((string)($_GET['category'] ?? $_GET['main_category'] ?? ''));
         $search = substr(trim((string)($_GET['q'] ?? '')), 0, 120);
-        $categorySlug = lpResolveCategorySlug($category);
-        $query = '/products?page=' . $page;
-        if ($categorySlug !== '') $query .= '&main_category=' . rawurlencode($categorySlug);
-        if ($search !== '') $query .= '&q=' . rawurlencode($search);
-        $r = lpRequest($query);
-        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
-        $pageData = lpData($r['body']);
-        // Match the Node catalogue mapper: accept either products or records wrappers,
-        // including a direct list, without mistaking pagination metadata for products.
-        $allRows = lpRecords($pageData, ['records', 'products']);
-        $hasProductRows = $pageData === [] || lpHasRecords($pageData, ['records', 'products']);
-        if (!$hasProductRows) {
-            lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
+
+        // Resolve the storefront's category id/slug to LogsPoll's exact display name.
+        $supplierCategory = '';
+        if ($selectedCategory !== '' && strtolower($selectedCategory) !== 'all') {
+            $categoryResponse = lpRequest('/categories');
+            if (!$categoryResponse['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
+            $categoryResult = lpc_categories($categoryResponse['body']);
+            if (!$categoryResult['valid']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 502);
+            $resolved = lpc_resolve_category($categoryResult['categories'], $selectedCategory);
+            if (!$resolved) lpJson(['success' => false, 'error' => 'The selected account category could not be found. Please refresh the categories.'], 404);
+            $supplierCategory = (string)$resolved['name'];
         }
-        $out = [];
-        foreach ($allRows as $p) {
-            if (!is_array($p)) continue;
-            // Match the Node mapper's non-empty name/category fallbacks exactly.
-            $productName = trim((string)($p['name'] ?? ''));
-            if ($productName === '') $productName = trim((string)($p['title'] ?? ''));
-            $categoryObject = is_array($p['category'] ?? null) ? $p['category'] : [];
-            $productCategory = trim((string)($p['category_name'] ?? $categoryObject['name'] ?? (is_scalar($p['category'] ?? null) ? $p['category'] : '')));
-            if ($productCategory === '') $productCategory = 'Accounts & Logs';
-            $productCategoryId = trim((string)($p['category_id'] ?? $categoryObject['id'] ?? ''));
-            $productCategorySlug = trim((string)($p['category_slug'] ?? $categoryObject['slug'] ?? ''));
-            // Some legacy supplier responses put a server tier (e.g. "server1") in
-            // the category field. Never display that internal routing label as a category.
-            if (preg_match('/^server\\d+$/i', $productCategory)) $productCategory = 'Accounts & Logs';
-            $label = strtolower(($productName !== '' ? $productName : 'Account') . ' ' . $productCategory . ' ' . $productCategorySlug);
-            if (preg_match('/smm|boost|follower|likes|views|subscriber/i', $label)) continue;
-            $productId = trim((string)($p['id'] ?? ''));
-            if ($productId === '') $productId = trim((string)($p['slug'] ?? ''));
-            if ($productId === '') continue;
-            $stock = (int)($p['available_quantity'] ?? $p['stock'] ?? 0);
-            $supplierPrice = lpPrice($p);
-            $sellingPrice = lpSellingPrice($supplierPrice);
-            if ($supplierPrice <= 0 || $sellingPrice <= 0) continue;
-            $out[] = [
-                'id' => $productId,
-                'title' => $productName !== '' ? $productName : 'Account',
-                'category' => $productCategory,
-                'category_id' => $productCategoryId,
-                'category_slug' => $productCategorySlug,
-                'description' => (string)($p['description'] ?? ''),
-                'price' => $sellingPrice,
-                'stock' => $stock,
-                'in_stock' => $stock > 0,
-                'features' => []
-            ];
-        }
-        $meta = is_array($pageData['meta'] ?? null) ? $pageData['meta'] : [];
-        $nestedMeta = is_array($meta['pagination'] ?? null) ? $meta['pagination'] : [];
-        $paginationMeta = is_array($pageData['pagination'] ?? null) ? $pageData['pagination'] : $nestedMeta;
-        $pagesValue = $pageData['pages'] ?? $pageData['total_pages'] ?? $pageData['totalPages']
-            ?? $paginationMeta['pages'] ?? $paginationMeta['last_page'] ?? $paginationMeta['total_pages'] ?? $paginationMeta['totalPages']
-            ?? $meta['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $meta['totalPages'] ?? null;
-        $totalValue = $pageData['total'] ?? $paginationMeta['total'] ?? $meta['total'] ?? null;
-        $perPageValue = $pageData['per_page'] ?? $pageData['perPage'] ?? $paginationMeta['per_page'] ?? $paginationMeta['perPage'] ?? $meta['per_page'] ?? 20;
-        $perPage = is_numeric($perPageValue) && (int)$perPageValue > 0 ? (int)$perPageValue : 20;
-        $pages = is_numeric($pagesValue) && (int)$pagesValue > 0 ? (int)$pagesValue : null;
-        $total = is_numeric($totalValue) && (int)$totalValue >= 0 ? (int)$totalValue : null;
-        $hasNextValue = $pageData['has_next'] ?? $pageData['has_more']
-            ?? $paginationMeta['has_next'] ?? $paginationMeta['has_more']
-            ?? $meta['has_next'] ?? $meta['has_more'] ?? null;
-        if (is_bool($hasNextValue)) {
-            $hasNext = $hasNextValue;
-        } elseif ($hasNextValue !== null && in_array(strtolower((string)$hasNextValue), ['true', 'false', '1', '0'], true)) {
-            $hasNext = filter_var($hasNextValue, FILTER_VALIDATE_BOOLEAN);
-        } elseif ($pages !== null) {
-            $hasNext = $page < $pages;
-        } elseif ($total !== null) {
-            $hasNext = ($page * $perPage) < $total;
-        } else {
-            // Use the supplier's unfiltered raw page size, not the number of
-            // records retained after storefront validation.
-            $hasNext = count($allRows) >= $perPage;
-        }
-        lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total, 'has_next' => $hasNext]]);
+
+        $query = '/products?' . http_build_query(array_filter([
+            'page' => $page,
+            'main_category' => $supplierCategory !== '' ? $supplierCategory : null,
+            'q' => $search !== '' ? $search : null
+        ], static fn($value) => $value !== null));
+        $response = lpRequest($query);
+        if (!$response['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
+        $parsed = lpc_products($response['body'], 'lpSellingPrice', $page);
+        if (!$parsed['valid']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 502);
+
+        lpJson([
+            'success' => true,
+            'data' => $parsed['products'],
+            'pagination' => [
+                'page' => $page,
+                'pages' => $parsed['pagination']['pages'],
+                'total' => $parsed['pagination']['total'],
+                'has_next' => $parsed['pagination']['has_next']
+            ]
+        ]);
     }
 
     if ($action === 'test' && $method === 'GET') {
