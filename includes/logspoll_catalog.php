@@ -95,7 +95,7 @@ function lpc_price(array $product): float {
     return 0.0;
 }
 
-function lpc_products(array $body, callable $sellingPrice): array {
+function lpc_products(array $body, callable $sellingPrice, int $currentPage = 1): array {
     $rows = lpc_find_list($body, ['products', 'records', 'items', 'results', 'listings']);
     if ($rows === null) return ['valid' => false, 'products' => [], 'pagination' => []];
     $data = lpc_unwrap_data($body);
@@ -112,8 +112,8 @@ function lpc_products(array $body, callable $sellingPrice): array {
     $hasNextValue = $data['has_next'] ?? $data['has_more'] ?? $pagination['has_next'] ?? $pagination['has_more'] ?? $meta['has_next'] ?? $meta['has_more'] ?? null;
     if (is_bool($hasNextValue)) $hasNext = $hasNextValue;
     elseif ($hasNextValue !== null && in_array(strtolower((string)$hasNextValue), ['true','false','1','0'], true)) $hasNext = filter_var($hasNextValue, FILTER_VALIDATE_BOOLEAN);
-    elseif ($pages !== null) $hasNext = (int)($data['page'] ?? $pagination['current_page'] ?? 1) < $pages;
-    elseif ($total !== null) $hasNext = ((int)($data['page'] ?? $pagination['current_page'] ?? 1) * $perPage) < $total;
+    elseif ($pages !== null) $hasNext = (int)($data['page'] ?? $pagination['current_page'] ?? $currentPage) < $pages;
+    elseif ($total !== null) $hasNext = ((int)($data['page'] ?? $pagination['current_page'] ?? $currentPage) * $perPage) < $total;
     else $hasNext = count($rows) >= $perPage;
 
     $products = [];
