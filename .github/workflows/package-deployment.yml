@@ -6,6 +6,7 @@ on:
       - fix/logspoll-accounts-logs
       - fix/accounts-logs-pagination-category-followup
       - fix/facebook-catalog-and-international-pricing
+      - rebuild/logspoll-accounts-logs-clean
 jobs:
   build-and-package:
     runs-on: ubuntu-latest
@@ -39,6 +40,8 @@ jobs:
         run: npm run build
       - name: PHP syntax checks
         run: find api config includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: LogsPoll catalogue adapter tests
+        run: php tests/logspoll-catalog.unit.php
       - name: LogsPoll MySQL ledger integration tests
         env:
           MYSQL_HOST: 127.0.0.1
@@ -61,5 +64,4 @@ jobs:
           path: surest-plug-infinityfree-final.zip
           if-no-files-found: error
           retention-days: 14
-# Re-run CI for the latest targeted Accounts & Logs and InstantNums fixes.
-# Packaging also runs after the category-name filter correction.
+# Clean LogsPoll Accounts & Logs rebuild branch.
