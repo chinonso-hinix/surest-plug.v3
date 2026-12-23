@@ -65,3 +65,5 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 # Clean LogsPoll Accounts & Logs rebuild branch.
+
+# Trigger clean LogsPoll catalogue adapter verification.
