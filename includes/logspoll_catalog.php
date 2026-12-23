@@ -38,16 +38,20 @@ function lpc_find_list($value, array $preferredKeys, int $depth = 0): ?array {
 
 function lpc_unwrap_data(array $body): array {
     $value = $body;
+    $metadataKeys = ['meta','pagination','pages','total','total_pages','totalPages','page','per_page','perPage','has_next','has_more'];
+    $metadata = [];
     for ($i = 0; $i < 5; $i++) {
+        foreach ($metadataKeys as $key) if (array_key_exists($key, $value) && !array_key_exists($key, $metadata)) $metadata[$key] = $value[$key];
         if (isset($value['data']) && is_array($value['data'])) { $value = $value['data']; continue; }
         if (isset($value['result']) && is_array($value['result']) && !isset($value['records'], $value['products'], $value['categories'])) { $value = $value['result']; continue; }
         break;
     }
+    foreach ($metadata as $key => $item) if (!array_key_exists($key, $value)) $value[$key] = $item;
     return $value;
 }
 
 function lpc_categories(array $body): array {
-    $rows = lpc_find_list($body, ['categories', 'records', 'items', 'results']);
+    $rows = lpc_find_list($body, ['records', 'categories', 'items', 'results']);
     if ($rows === null) return ['valid' => false, 'categories' => []];
     $out = [];
     foreach ($rows as $row) {
@@ -96,7 +100,7 @@ function lpc_price(array $product): float {
 }
 
 function lpc_products(array $body, callable $sellingPrice, int $currentPage = 1): array {
-    $rows = lpc_find_list($body, ['products', 'records', 'items', 'results', 'listings']);
+    $rows = lpc_find_list($body, ['records', 'products', 'items', 'results', 'listings']);
     if ($rows === null) return ['valid' => false, 'products' => [], 'pagination' => []];
     $data = lpc_unwrap_data($body);
     $meta = is_array($data['meta'] ?? null) ? $data['meta'] : [];
