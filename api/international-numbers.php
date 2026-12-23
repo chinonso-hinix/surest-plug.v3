@@ -552,6 +552,44 @@ if ($route === 'admin/pricing-config') {
     }
 }
 
+if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
+    $admin = getCurrentUser();
+    if (!$admin) intl_json(['success'=>false,'error'=>'Authentication required.'],401);
+    if (($admin['role'] ?? '') !== 'admin') intl_json(['success'=>false,'error'=>'Admin access required.'],403);
+
+    $countryInput = trim((string)($_GET['country'] ?? '1'));
+    $serviceInput = trim((string)($_GET['service'] ?? ''));
+    if ($serviceInput === '') intl_json(['success'=>false,'error'=>'Service is required.'],400);
+    $country = intl_canonical_country($countryInput);
+    $service = intl_canonical_service($serviceInput,$country);
+
+    $summarize = function(array $result): array {
+        $body = isset($result['data']) && is_array($result['data']) ? $result['data'] : $result;
+        $message = (string)($result['error'] ?? $body['message'] ?? $body['error'] ?? '');
+        return [
+            'ok' => !empty($result['success']),
+            'http_status' => (int)($result['_http_code'] ?? $result['http_code'] ?? 0),
+            'error_code' => (string)($result['errorCode'] ?? $result['error_code'] ?? ''),
+            'message' => $message !== '' ? substr($message,0,240) : null,
+            'response_fields' => array_slice(array_keys($body),0,20)
+        ];
+    };
+
+    $stockResult = intl_provider('stock','GET',['service'=>$service,'country'=>$country]);
+    $priceResult = intl_provider('price','GET',['service'=>$service,'country'=>$country]);
+    $stock = !empty($stockResult['success']) ? intl_extract_stock($stockResult) : null;
+    $cost = !empty($priceResult['success']) ? intl_extract_cost($priceResult) : null;
+    intl_json([
+        'success'=>true,
+        'selection'=>['country'=>$country,'service'=>$service],
+        'stock_check'=>$summarize($stockResult),
+        'price_check'=>$summarize($priceResult),
+        'verified_stock'=>$stock,
+        'price_available'=>is_numeric($cost) && (float)$cost > 0,
+        'note'=>'Admin-only diagnostics. No API key or raw response body is returned.'
+    ]);
+}
+
 if ($route === 'countries') {
     $r = intl_provider('countries');
     if (!empty($r['success'])) {
