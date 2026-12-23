@@ -1247,7 +1247,7 @@ class Store {
 
   // FollowSPanel Live Services Fetch
   public async fetchSmmServices(): Promise<{ success: boolean; services?: FollowSPanelServiceItem[]; error?: string }> {
-    const res = await this.safeApiFetch<FollowSPanelServiceItem[]>('/api/smm.php?action=services');
+    const res = await this.safeApiFetch<{ services?: FollowSPanelServiceItem[] }>('/api/smm.php?action=services');
     if (res.success && Array.isArray(res.data?.services)) {
       return { success: true, services: res.data.services };
     }
