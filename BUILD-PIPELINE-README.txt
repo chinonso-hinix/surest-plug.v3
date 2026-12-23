@@ -1,0 +1,1 @@
+This branch adds a reproducible GitHub Actions build verification workflow. The generated frontend artifact is validation-only and must not be deployed until the backend source parity review is complete.
