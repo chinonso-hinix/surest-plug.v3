@@ -1,0 +1,62 @@
+name: Surest Plug Vite Build Verification
+
+on:
+  push:
+    branches:
+      - "ci/verified-vite-build"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: surest-plug-vite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install exact locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Build Vite and server bundle
+        run: npm run build
+
+      - name: Verify build output
+        shell: bash
+        run: |
+          test -s dist/index.html
+          test -s dist/server.cjs
+          test -d dist/assets
+          echo "Vite build output verified."
+
+      - name: Prepare non-deployment build artifact
+        shell: bash
+        run: |
+          mkdir -p build-check
+          cp -a dist/index.html dist/assets build-check/
+          if [ -d dist/developers ]; then cp -a dist/developers build-check/; fi
+          printf 'Commit: %s\n' "$GITHUB_SHA" > build-check/BUILD-INFO.txt
+          printf 'This artifact contains frontend build output only. It is NOT a production deployment package.\n' >> build-check/BUILD-INFO.txt
+
+      - name: Upload frontend build check
+        uses: actions/upload-artifact@v4
+        with:
+          name: surest-plug-vite-build-check
+          path: build-check/
+          if-no-files-found: error
+          retention-days: 7
