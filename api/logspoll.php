@@ -245,7 +245,18 @@ try {
                 if ($value !== '') $categoryProbes[$kind] = $probe('/products?page=1&main_category=' . rawurlencode($value));
             }
         }
-        lpJson(['success' => true, 'checks' => ['categories' => $probe('/categories'), 'all_products_page_1' => $probe('/products?page=1'), 'facebook_category_found' => is_array($target), 'facebook_category_probes' => $categoryProbes], 'note' => 'Sanitized diagnostics only; no API keys, credentials, or raw product records are returned.']);
+        $facebookName = is_array($target) ? trim((string)($target['name'] ?? '')) : '';
+        $facebookPage1 = $facebookName !== '' ? $probe('/products?page=1&main_category=' . rawurlencode($facebookName)) : null;
+        $facebookPage2 = $facebookName !== '' ? $probe('/products?page=2&main_category=' . rawurlencode($facebookName)) : null;
+        lpJson(['success' => true, 'checks' => [
+            'categories' => $probe('/categories'),
+            'all_products_page_1' => $probe('/products?page=1'),
+            'all_products_page_2' => $probe('/products?page=2'),
+            'facebook_category_found' => is_array($target),
+            'facebook_category_probes' => $categoryProbes,
+            'facebook_category_page_1' => $facebookPage1,
+            'facebook_category_page_2' => $facebookPage2
+        ], 'note' => 'Sanitized diagnostics only; no API keys, credentials, or raw product records are returned.']);
     }
 
     if ($action === 'categories' && $method === 'GET') {
