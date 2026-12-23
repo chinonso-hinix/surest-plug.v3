@@ -287,7 +287,7 @@ setBalanceLastUpdated(new Date());
 
     try {
       const res = await fetch(
-        `/api/international-numbers/availability?country=${encodeURIComponent(finalCountryId)}&service=${encodeURIComponent(finalServiceId)}`
+        `/api/international-numbers/admin/availability-diagnostic?country=${encodeURIComponent(finalCountryId)}&service=${encodeURIComponent(finalServiceId)}`
       );
       const data = await res.json();
 
@@ -297,24 +297,28 @@ setBalanceLastUpdated(new Date());
         second: '2-digit'
       });
 
-      let status = 'OUT_OF_STOCK';
-      if (data.available && Number(data.stock) > 0) {
-        status = 'AVAILABLE';
-      } else if (data.status) {
-        status = data.status;
-      } else if (!data.success) {
-        status = 'API_ERROR';
-      }
+      const stockOk = Boolean(data.stock_check?.ok);
+      const priceOk = Boolean(data.price_check?.ok && data.price_available);
+      const status = !stockOk
+        ? 'STOCK_API_ERROR'
+        : !priceOk
+          ? 'PRICE_API_ERROR'
+          : Number(data.verified_stock) > 0 ? 'AVAILABLE' : 'OUT_OF_STOCK';
+      const diagnosticNote = [
+        `Stock HTTP: ${data.stock_check?.http_status ?? 'unknown'}${data.stock_check?.message ? ` — ${data.stock_check.message}` : ''}`,
+        `Price HTTP: ${data.price_check?.http_status ?? 'unknown'}${data.price_check?.message ? ` — ${data.price_check.message}` : ''}`,
+        data.selection?.country && data.selection?.service ? `Provider selection: ${data.selection.country} / ${data.selection.service}` : ''
+      ].filter(Boolean).join(' | ');
 
       setTestResult({
         countryName: countryLabel,
         countryId: finalCountryId,
         serviceName: serviceLabel,
         serviceId: finalServiceId,
-        stock: Number(data.stock || 0),
-        price: Number(data.price || 0),
+        stock: Number(data.verified_stock || 0),
+        price: 0,
         status,
-        error: data.error,
+        error: diagnosticNote,
         checkedAt,
         raw: data
       });
