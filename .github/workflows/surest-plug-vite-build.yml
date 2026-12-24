@@ -1,4 +1,4 @@
-name: Surest Plug Vite Build Verification
+name: Surest Plug Source Build and InfinityFree Package
 
 on:
   push:
@@ -10,16 +10,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: surest-plug-vite-${{ github.ref }}
+  group: surest-plug-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - name: Check out source
+      - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Apply uploaded safe source archive
+        shell: bash
+        run: |
+          shopt -s nullglob
+          archives=(surest-plug-source-sync-safe*.zip)
+          if [ "${#archives[@]}" -eq 0 ]; then
+            echo "No surest-plug-source-sync-safe ZIP found at repository root."
+            exit 1
+          fi
+          SOURCE_ZIP="${archives[0]}"
+          echo "Using source archive: $SOURCE_ZIP"
+          mkdir -p /tmp/surest-source
+          unzip -q "$SOURCE_ZIP" -d /tmp/surest-source
+          test -s /tmp/surest-source/package.json
+          test -s /tmp/surest-source/package-lock.json
+          cp -a /tmp/surest-source/. .
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -36,27 +53,39 @@ jobs:
       - name: Build Vite and server bundle
         run: npm run build
 
-      - name: Verify build output
+      - name: Verify and sanitize InfinityFree package
         shell: bash
         run: |
+          set -euo pipefail
           test -s dist/index.html
           test -s dist/server.cjs
+          test -s dist/api/accounts-logs.php
+          test -s dist/api/cartlogs.php
+          test -s dist/api/wallet.php
+          test -s dist/includes/logspoll_helpers.php
+          test -s dist/config/accounts_logs.php
+          test -s dist/.htaccess
+          test -s dist/robots.txt
+          test -s dist/sitemap.xml
           test -d dist/assets
-          echo "Vite build output verified."
+          test -s dist/config/accounts_logs.php
+          find dist/config -maxdepth 1 -type f ! -name 'accounts_logs.php' ! -name 'server_config.example.php' -delete
+          find dist/config -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+          if find dist/config -type f | grep -E '(suppliers|server_config\.php|\.env)' ; then
+            echo "A sensitive config file was found in the release package."
+            exit 1
+          fi
+          printf 'Commit: %s\n' "$GITHUB_SHA" > dist/BUILD-INFO.txt
+          printf 'Accounts & Logs checkout remains disabled pending supplier order and delivery verification.\n' >> dist/BUILD-INFO.txt
+          mkdir -p release
+          (cd dist && zip -qr ../release/surest-plug-infinityfree-release.zip .)
+          unzip -l release/surest-plug-infinityfree-release.zip | tail -n 5
+          test -s release/surest-plug-infinityfree-release.zip
 
-      - name: Prepare non-deployment build artifact
-        shell: bash
-        run: |
-          mkdir -p build-check
-          cp -a dist/index.html dist/assets build-check/
-          if [ -d dist/developers ]; then cp -a dist/developers build-check/; fi
-          printf 'Commit: %s\n' "$GITHUB_SHA" > build-check/BUILD-INFO.txt
-          printf 'This artifact contains frontend build output only. It is NOT a production deployment package.\n' >> build-check/BUILD-INFO.txt
-
-      - name: Upload frontend build check
+      - name: Upload InfinityFree release package
         uses: actions/upload-artifact@v4
         with:
-          name: surest-plug-vite-build-check
-          path: build-check/
+          name: surest-plug-infinityfree-release
+          path: release/surest-plug-infinityfree-release.zip
           if-no-files-found: error
           retention-days: 7
