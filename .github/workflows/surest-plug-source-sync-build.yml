@@ -39,7 +39,7 @@ jobs:
           p = Path("index.html")
           html = p.read_text()
           html, count = re.subn(
-              r'<script\\b(?=[^>]*\\btype=["\\']module["\\'])(?=[^>]*\\bsrc=["\\']/assets/[^"\\']+\\.js["\\'])[^>]*>\\s*</script>',
+              r'<script\b(?=[^>]*\btype=["\']module["\'])(?=[^>]*\bsrc=["\']/assets/[^"\']+\.js["\'])[^>]*>\s*</script>',
               '<script type="module" src="/src/main.tsx"></script>',
               html,
               count=1,
@@ -48,7 +48,7 @@ jobs:
           if count != 1:
               raise SystemExit("Expected exactly one stale Vite module script in uploaded index.html")
           html = re.sub(
-              r'<link\\b(?=[^>]*\\brel=["\\']stylesheet["\\'])(?=[^>]*\\bhref=["\\']/assets/[^"\\']+\\.css["\\'])[^>]*>',
+              r'<link\b(?=[^>]*\brel=["\']stylesheet["\'])(?=[^>]*\bhref=["\']/assets/[^"\']+\.css["\'])[^>]*>',
               '',
               html,
               flags=re.I,
