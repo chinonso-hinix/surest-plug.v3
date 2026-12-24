@@ -38,6 +38,29 @@ jobs:
           test -s /tmp/surest-source/package-lock.json
           cp -a /tmp/surest-source/. .
 
+      - name: Normalize HTML entry points for Vite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('index.html')
+          s = p.read_text()
+          s = re.sub(r'<script\\b[^>]*src="/assets/[^" ]+\\.js"[^>]*></script>', '<script type="module" src="/src/main.tsx"></script>', s, count=1)
+          s = re.sub(r'\\s*<link\\b[^>]*href="/assets/[^" ]+\\.css"[^>]*>', '', s, count=1)
+          if '/src/main.tsx' not in s:
+              raise SystemExit('Could not normalize the main Vite entry in index.html')
+          p.write_text(s)
+          p = Path('developers/index.html')
+          if p.exists():
+              s = p.read_text()
+              s = re.sub(r'<script\\b[^>]*src="/assets/[^" ]+\\.js"[^>]*></script>', '', s)
+              s = re.sub(r'<link\\b[^>]*href="/assets/[^" ]+\\.css"[^>]*>', '', s)
+              s = re.sub(r'<link\\b[^>]*href="/assets/surestplug-pages\\.css"[^>]*>', '', s)
+              p.write_text(s)
+          PY
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
