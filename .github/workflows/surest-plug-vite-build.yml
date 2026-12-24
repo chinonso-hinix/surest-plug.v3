@@ -38,6 +38,20 @@ jobs:
           test -s /tmp/surest-source/package-lock.json
           cp -a /tmp/surest-source/. .
 
+      - name: Apply strict TypeScript inference fix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("src/lib/store.ts")
+          s = p.read_text()
+          old = "this.siteUpdates = updates\\n      .map((u) => ({"
+          new = "this.siteUpdates = updates\\n      .map((u): SiteUpdate => ({"
+          if old not in s:
+              raise SystemExit("Expected SiteUpdate mapping was not found; refusing an unsafe patch.")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
