@@ -42,21 +42,18 @@ jobs:
               if not p.is_file():
                   continue
               html = p.read_text()
+              script_pattern = r"""<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["']/assets/[^"']+\.js["'])[^>]*>\s*</script>"""
               html, count = re.subn(
-                  r'<script\\b(?=[^>]*\\btype=["\\']module["\\'])(?=[^>]*\\bsrc=["\\']/assets/[^"\\']+\\.js["\\'])[^>]*>\\s*</script>',
+                  script_pattern,
                   '<script type="module" src="/src/main.tsx"></script>',
                   html,
                   count=1,
                   flags=re.I,
               )
-              if count == 0 and not re.search(r'<script[^>]+src=["\\']/src/main\\.tsx["\\']', html, re.I):
+              if count == 0 and not re.search(r"""<script[^>]+src=["']/src/main\.tsx["']""", html, re.I):
                   raise SystemExit(f"No Vite module entry found in {name}")
-              html = re.sub(
-                  r'<link\\b(?=[^>]*\\brel=["\\']stylesheet["\\'])(?=[^>]*\\bhref=["\\']/assets/[^"\\']+\\.css["\\'])[^>]*>',
-                  '',
-                  html,
-                  flags=re.I,
-              )
+              css_pattern = r"""<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["']/assets/[^"']+\.css["'])[^>]*>"""
+              html = re.sub(css_pattern, '', html, flags=re.I)
               p.write_text(html)
           PY
           grep -q 'src="/src/main.tsx"' index.html
