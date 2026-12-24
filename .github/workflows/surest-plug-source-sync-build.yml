@@ -30,30 +30,34 @@ jobs:
           test -s api/accounts-logs.php
           test -s config/accounts_logs.php
 
-      - name: Normalize Vite source entry point
+      - name: Normalize Vite source entry points
         run: |
           test -s src/main.tsx
           python3 - <<'PY'
           from pathlib import Path
           import re
-          p = Path("index.html")
-          html = p.read_text()
-          html, count = re.subn(
-              r'<script\b(?=[^>]*\btype=["\']module["\'])(?=[^>]*\bsrc=["\']/assets/[^"\']+\.js["\'])[^>]*>\s*</script>',
-              '<script type="module" src="/src/main.tsx"></script>',
-              html,
-              count=1,
-              flags=re.I,
-          )
-          if count != 1:
-              raise SystemExit("Expected exactly one stale Vite module script in uploaded index.html")
-          html = re.sub(
-              r'<link\b(?=[^>]*\brel=["\']stylesheet["\'])(?=[^>]*\bhref=["\']/assets/[^"\']+\.css["\'])[^>]*>',
-              '',
-              html,
-              flags=re.I,
-          )
-          p.write_text(html)
+
+          for name in ("index.html", "developers/index.html"):
+              p = Path(name)
+              if not p.is_file():
+                  continue
+              html = p.read_text()
+              html, count = re.subn(
+                  r'<script\\b(?=[^>]*\\btype=["\\']module["\\'])(?=[^>]*\\bsrc=["\\']/assets/[^"\\']+\\.js["\\'])[^>]*>\\s*</script>',
+                  '<script type="module" src="/src/main.tsx"></script>',
+                  html,
+                  count=1,
+                  flags=re.I,
+              )
+              if count == 0 and not re.search(r'<script[^>]+src=["\\']/src/main\\.tsx["\\']', html, re.I):
+                  raise SystemExit(f"No Vite module entry found in {name}")
+              html = re.sub(
+                  r'<link\\b(?=[^>]*\\brel=["\\']stylesheet["\\'])(?=[^>]*\\bhref=["\\']/assets/[^"\\']+\\.css["\\'])[^>]*>',
+                  '',
+                  html,
+                  flags=re.I,
+              )
+              p.write_text(html)
           PY
           grep -q 'src="/src/main.tsx"' index.html
 
