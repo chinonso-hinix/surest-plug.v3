@@ -89,10 +89,13 @@ jobs:
           test -s dist/sitemap.xml
           grep -q 'accounts-logs.php' dist/api/index.php
           # Never package live API keys, database credentials, or deployment secrets.
-          rm -f dist/config/server_config.php dist/config/suppliers.php
-          find dist/config -maxdepth 1 -type f ! -name 'accounts_logs.php' ! -name 'server_config.example.php' -delete
+          find dist/config -type f ! -name 'accounts_logs.php' ! -name 'server_config.example.php' -delete
+          find dist/config -mindepth 1 -type d -empty -delete
+          rm -rf dist/api/htdocs
+          find dist/api -maxdepth 1 -type f \( -name '*.backup*' -o -name '*.bak' -o -name 'STAGE6-INSTRUCTIONS.txt' \) -delete
           test ! -e dist/config/server_config.php
           test ! -e dist/config/suppliers.php
+          test -s dist/api/wallet.php
           rm -f dist/server.cjs.map
 
       - name: Create complete InfinityFree deployment ZIP
