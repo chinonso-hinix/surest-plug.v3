@@ -47,17 +47,19 @@ jobs:
           import re
           p = Path('index.html')
           s = p.read_text()
-          s = re.sub(r'<script\\b[^>]*src="/assets/[^" ]+\\.js"[^>]*></script>', '<script type="module" src="/src/main.tsx"></script>', s, count=1)
-          s = re.sub(r'\\s*<link\\b[^>]*href="/assets/[^" ]+\\.css"[^>]*>', '', s, count=1)
           if '/src/main.tsx' not in s:
-              raise SystemExit('Could not normalize the main Vite entry in index.html')
+              s, n = re.subn(r'<script\b[^>]*src=["\']/assets/[^"\']+\.js["\'][^>]*></script>', '<script type="module" src="/src/main.tsx"></script>', s, count=1)
+              if n == 0:
+                  s = s.replace('</body>', '    <script type="module" src="/src/main.tsx"></script>\n  </body>')
+          s = re.sub(r'<link\b[^>]*href=["\']/assets/[^"\']+\.css["\'][^>]*>', '', s)
+          if '/src/main.tsx' not in s:
+              raise SystemExit('Unable to add Vite entry to index.html')
           p.write_text(s)
           p = Path('developers/index.html')
           if p.exists():
               s = p.read_text()
-              s = re.sub(r'<script\\b[^>]*src="/assets/[^" ]+\\.js"[^>]*></script>', '', s)
-              s = re.sub(r'<link\\b[^>]*href="/assets/[^" ]+\\.css"[^>]*>', '', s)
-              s = re.sub(r'<link\\b[^>]*href="/assets/surestplug-pages\\.css"[^>]*>', '', s)
+              s = re.sub(r'<script\b[^>]*src=["\']/assets/[^"\']+\.js["\'][^>]*></script>', '', s)
+              s = re.sub(r'<link\b[^>]*href=["\']/assets/[^"\']+\.css["\'][^>]*>', '', s)
               p.write_text(s)
           PY
 
