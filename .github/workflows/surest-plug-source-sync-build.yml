@@ -1,0 +1,73 @@
+name: Surest Plug Uploaded Source Rebuild
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "surest-plug-source-sync-safe.zip"
+      - ".github/workflows/surest-plug-source-sync-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Require sanitised source snapshot
+        run: test -s surest-plug-source-sync-safe.zip
+
+      - name: Overlay uploaded source snapshot
+        run: |
+          unzip -oq surest-plug-source-sync-safe.zip -d .
+          test -s package-lock.json
+          test -s package.json
+          test -s api/accounts-logs.php
+          test -s config/accounts_logs.php
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Build Vite and server bundle
+        run: npm run build
+
+      - name: Verify rebuilt application
+        run: |
+          test -s dist/index.html
+          test -s dist/server.cjs
+          test -s dist/api/accounts-logs.php
+          test -s dist/api/index.php
+          test -s dist/includes/logspoll_helpers.php
+          test -d dist/assets
+          grep -q 'accounts-logs.php' dist/api/index.php
+
+      - name: Create source-synchronised build artifact
+        run: |
+          mkdir -p build-check
+          cp -a dist/index.html dist/assets dist/api dist/includes build-check/
+          if [ -d dist/developers ]; then cp -a dist/developers build-check/; fi
+          printf 'Commit: %s\n' "$GITHUB_SHA" > build-check/BUILD-INFO.txt
+          printf 'Source snapshot: surest-plug-source-sync-safe.zip\n' >> build-check/BUILD-INFO.txt
+          printf 'Validation artifact only; not an approved production deployment package.\n' >> build-check/BUILD-INFO.txt
+
+      - name: Upload source-synchronised build
+        uses: actions/upload-artifact@v4
+        with:
+          name: surest-plug-source-synced-build
+          path: build-check/
+          if-no-files-found: error
+          retention-days: 7
