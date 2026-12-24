@@ -29,6 +29,8 @@ jobs:
           test -s package.json
           test -s api/accounts-logs.php
           test -s config/accounts_logs.php
+          test -s api/wallet.php
+          test -s includes/logspoll_helpers.php
 
       - name: Normalize Vite source entry points
         run: |
@@ -73,29 +75,41 @@ jobs:
       - name: Build Vite and server bundle
         run: npm run build
 
-      - name: Verify rebuilt application
+      - name: Verify rebuilt application and protect live configuration
         run: |
           test -s dist/index.html
           test -s dist/server.cjs
           test -s dist/api/accounts-logs.php
           test -s dist/api/index.php
+          test -s dist/api/wallet.php
           test -s dist/includes/logspoll_helpers.php
-          test -d dist/assets
+          test -s dist/config/accounts_logs.php
+          test -s dist/.htaccess
+          test -s dist/robots.txt
+          test -s dist/sitemap.xml
           grep -q 'accounts-logs.php' dist/api/index.php
+          # Never package live API keys, database credentials, or deployment secrets.
+          rm -f dist/config/server_config.php dist/config/suppliers.php
+          find dist/config -maxdepth 1 -type f ! -name 'accounts_logs.php' ! -name 'server_config.example.php' -delete
+          test ! -e dist/config/server_config.php
+          test ! -e dist/config/suppliers.php
+          rm -f dist/server.cjs.map
 
-      - name: Create source-synchronised build artifact
+      - name: Create complete InfinityFree deployment ZIP
         run: |
           mkdir -p build-check
-          cp -a dist/index.html dist/assets dist/api dist/includes build-check/
-          if [ -d dist/developers ]; then cp -a dist/developers build-check/; fi
+          (cd dist && zip -qr ../surest-plug-infinityfree-release.zip .)
+          test -s surest-plug-infinityfree-release.zip
+          cp surest-plug-infinityfree-release.zip build-check/
           printf 'Commit: %s\n' "$GITHUB_SHA" > build-check/BUILD-INFO.txt
           printf 'Source snapshot: surest-plug-source-sync-safe.zip\n' >> build-check/BUILD-INFO.txt
-          printf 'Validation artifact only; not an approved production deployment package.\n' >> build-check/BUILD-INFO.txt
+          printf 'Contains a full Vite/PHP deployment package. Existing live config keys are intentionally excluded and must remain on the server.\n' >> build-check/BUILD-INFO.txt
+          printf 'Accounts & Logs checkout remains paused by default until real supplier delivery and reconciliation tests are approved.\n' >> build-check/BUILD-INFO.txt
 
-      - name: Upload source-synchronised build
+      - name: Upload production deployment artifact
         uses: actions/upload-artifact@v4
         with:
-          name: surest-plug-source-synced-build
+          name: surest-plug-infinityfree-release
           path: build-check/
           if-no-files-found: error
           retention-days: 7
