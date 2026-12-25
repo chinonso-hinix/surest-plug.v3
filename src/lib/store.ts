@@ -42,11 +42,11 @@ import {
   ResellerApiKeyResult
 } from '../types';
 import { idbSet, idbGet, idbDelete } from './idb';
-import { 
-  syncOrderToFirestore, 
-  syncDepositToFirestore, 
+import {
+  syncOrderToFirestore,
+  syncDepositToFirestore,
   syncTransactionToFirestore,
-  syncSupportTicketToFirestore, 
+  syncSupportTicketToFirestore,
   syncCustomOrderToFirestore,
   syncUserBalanceToFirestore,
   loadFirebaseAccountData
@@ -87,7 +87,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   currency_code: 'NGN',
   whatsapp_number: '+2348141853557',
   whatsapp_message: 'Hello Surest Plug, I need assistance with my account / order.',
-  support_email: 'chinonsochinix@gmail.com',
+  support_email: 'suresstplug@gmail.com',
   bank_name: 'OPAY BANK',
   bank_account_number: '8141853557',
   bank_account_name: 'CHINONSO MONDAY',
@@ -106,8 +106,8 @@ function sanitizeForLocalStorage(key: string, value: any): any {
       const sanitized = { ...p };
       delete sanitized.website_zip_data;
       if (sanitized.image && sanitized.image.startsWith('data:') && sanitized.image.length > 50000) {
-        sanitized.image = sanitized.preview_image_path?.startsWith('http') 
-          ? sanitized.preview_image_path 
+        sanitized.image = sanitized.preview_image_path?.startsWith('http')
+          ? sanitized.preview_image_path
           : 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&auto=format&fit=crop&q=80';
       }
       return sanitized;
@@ -255,7 +255,7 @@ class Store {
       this.settings.bank_name = 'OPAY BANK';
       this.settings.bank_account_number = '8141853557';
       this.settings.bank_account_name = 'CHINONSO MONDAY';
-      this.settings.support_email = 'chinonsochinix@gmail.com';
+      this.settings.support_email = 'suresstplug@gmail.com';
       this.settings.whatsapp_number = '+2348141853557';
     }
 
@@ -299,9 +299,9 @@ class Store {
         u.referral_unlocked = true;
         if (!u.referral_code) u.referral_code = 'SP-ADMIN1';
       } else {
-        const qualifyingCount = this.orders.filter(o => 
-          o.user_id === u.id && 
-          o.status === 'completed' && 
+        const qualifyingCount = this.orders.filter(o =>
+          o.user_id === u.id &&
+          o.status === 'completed' &&
           o.payment_status === 'paid'
         ).length;
         if (qualifyingCount >= 10) {
@@ -612,6 +612,51 @@ class Store {
     return this.getSupportTickets(userId);
   }
 
+  public syncSupportTicketsFromFirestore(remoteTickets: SupportTicket[]): SupportTicket[] {
+    const normalizeUserId = (rawUserId: any): number => {
+      if (typeof rawUserId === 'number' && Number.isFinite(rawUserId)) {
+        return rawUserId;
+      }
+
+      const raw = String(rawUserId ?? '');
+
+      const matchedUser = this.users.find(
+        (user) => user.firebase_uid === raw
+      );
+
+      if (matchedUser) {
+        return matchedUser.id;
+      }
+
+      const numericId = Number(raw);
+      return Number.isFinite(numericId) ? numericId : 0;
+    };
+
+    const normalizedTickets = remoteTickets.map((ticket) => ({
+      ...ticket,
+      user_id: normalizeUserId(ticket.user_id),
+      messages: Array.isArray(ticket.messages) ? ticket.messages : []
+    }));
+
+    if (this.currentUser?.role === 'admin') {
+      this.supportTickets = normalizedTickets;
+    } else if (this.currentUser?.id) {
+      const currentUserId = this.currentUser.id;
+
+      this.supportTickets = [
+        ...this.supportTickets.filter(
+          (ticket) => ticket.user_id !== currentUserId
+        ),
+        ...normalizedTickets.filter(
+          (ticket) => ticket.user_id === currentUserId
+        )
+      ];
+    }
+
+    this.save();
+    return [...this.supportTickets];
+  }
+
   public getNotifications(userId: number): Notification[] {
     return this.notifications.filter(n => n.user_id === userId);
   }
@@ -694,9 +739,9 @@ class Store {
   }
 
   public getQualifyingPurchasesCount(userId: number): number {
-    return this.orders.filter(o => 
-      o.user_id === userId && 
-      o.status === 'completed' && 
+    return this.orders.filter(o =>
+      o.user_id === userId &&
+      o.status === 'completed' &&
       o.payment_status === 'paid'
     ).length;
   }
@@ -731,7 +776,7 @@ class Store {
       if (this.currentUser && this.currentUser.id === userId) {
         this.currentUser = user;
       }
-      
+
       // Notify user of referral unlock
       this.notifications.unshift({
         id: Date.now(),
@@ -777,7 +822,7 @@ class Store {
     const user = this.users.find(u => u.id === userId);
     const qualifyingCount = this.getQualifyingPurchasesCount(userId);
     const isUnlocked = (user?.role === 'admin') || !!user?.referral_unlocked || qualifyingCount >= 10;
-    
+
     if (isUnlocked && user && !user.referral_unlocked) {
       this.checkAndUnlockReferral(userId);
     }
@@ -829,6 +874,109 @@ class Store {
   }
 
   /**
+   * Synchronize an already-approved MySQL deposit into the local cache.
+   * The PHP/MySQL endpoint remains authoritative for the actual wallet credit.
+   */
+  public syncApprovedDepositFromServer(serverDeposit: Deposit): Deposit {
+    const depositIndex = this.deposits.findIndex(d => d.id === serverDeposit.id);
+
+    if (depositIndex === -1) {
+      this.deposits.push(serverDeposit);
+    } else {
+      this.deposits[depositIndex] = {
+        ...this.deposits[depositIndex],
+        ...serverDeposit
+      };
+    }
+
+    this.save();
+    return serverDeposit;
+  }
+
+  /**
+   * Synchronize a newly-created pending MySQL manual deposit into the local cache.
+   * The PHP/MySQL deposit ID and reference remain authoritative.
+   */
+  public syncPendingDepositFromServer(
+    serverDeposit: Deposit,
+    firebaseUid?: string
+  ): Deposit {
+    const existingIndex = this.deposits.findIndex(
+      d => d.deposit_reference === serverDeposit.deposit_reference
+    );
+
+    const localDeposit: Deposit = {
+      ...serverDeposit,
+      user_id: this.currentUser?.id ?? serverDeposit.user_id,
+      user_name: this.currentUser?.full_name ?? serverDeposit.user_name,
+      user_email: this.currentUser?.email ?? serverDeposit.user_email
+    };
+
+    if (existingIndex === -1) {
+      this.deposits.unshift(localDeposit);
+    } else {
+      this.deposits[existingIndex] = {
+        ...this.deposits[existingIndex],
+        ...localDeposit
+      };
+    }
+
+    const existingTx = this.transactions.find(
+      tx => tx.reference === serverDeposit.deposit_reference
+    );
+
+    if (!existingTx) {
+      const user = this.users.find(u => u.id === localDeposit.user_id);
+
+      if (user) {
+        const newTx: Transaction = {
+          id: this.transactions.length > 0
+            ? Math.max(...this.transactions.map(t => t.id)) + 1
+            : 1,
+          user_id: user.id,
+          user_name: user.full_name,
+          user_email: user.email,
+          type: 'deposit',
+          amount: Number(serverDeposit.amount),
+          currency: 'NGN',
+          balance_before: user.balance,
+          balance_after: user.balance,
+          reference: serverDeposit.deposit_reference,
+          payment_reference: serverDeposit.payment_reference || '',
+          status: 'pending',
+          description: `Wallet deposit via ${serverDeposit.payment_method} (Pending verification)`,
+          payment_method: serverDeposit.payment_method,
+          created_at: serverDeposit.created_at
+        };
+
+        this.transactions.unshift(newTx);
+        syncTransactionToFirestore(newTx, firebaseUid || user.firebase_uid);
+      }
+    }
+
+    if (serverDeposit.proof_image) {
+      idbSet(`dep_proof_${serverDeposit.id}`, serverDeposit.proof_image);
+    }
+
+    syncDepositToFirestore(localDeposit, firebaseUid || this.currentUser?.firebase_uid);
+
+    this.notifications.unshift({
+      id: Date.now(),
+      user_id: localDeposit.user_id,
+      title: 'Deposit Submitted',
+      message: `Deposit request for ₦${Number(localDeposit.amount).toLocaleString()} (Ref: ${localDeposit.deposit_reference}) has been submitted for admin verification.`,
+      type: 'deposit',
+      reference_id: localDeposit.id,
+      link_route: 'wallet',
+      read_status: false,
+      created_at: new Date().toISOString()
+    });
+
+    this.save();
+    return localDeposit;
+  }
+
+  /**
    * Synchronize a server-authenticated MySQL user into the local store.
    * The PHP/MySQL account remains the authoritative source for email/password auth.
    */
@@ -848,6 +996,28 @@ class Store {
     this.currentUser = user;
     this.save();
     return user;
+  }
+
+  /**
+   * Synchronize an authoritative MySQL transaction into the local cache.
+   * The PHP/MySQL endpoint remains authoritative for all financial values.
+   */
+  public syncServerTransaction(serverTransaction: Transaction): Transaction {
+    const transactionIndex = this.transactions.findIndex(
+      transaction => transaction.id === serverTransaction.id
+    );
+
+    if (transactionIndex === -1) {
+      this.transactions.unshift(serverTransaction);
+    } else {
+      this.transactions[transactionIndex] = {
+        ...this.transactions[transactionIndex],
+        ...serverTransaction
+      };
+    }
+
+    this.save();
+    return serverTransaction;
   }
 
   // Real Firebase User Synchronization with local MySQL representation
@@ -886,7 +1056,7 @@ class Store {
           });
         }
       }
-      
+
       user = {
         id: newId,
         firebase_uid: firebaseUid,
@@ -954,9 +1124,9 @@ class Store {
   }
 
   // Purchases & Atomic Wallet Deductions
-  public purchaseProduct(userId: number, productId: number): { 
-    success: boolean; 
-    error?: string; 
+  public purchaseProduct(userId: number, productId: number): {
+    success: boolean;
+    error?: string;
     order?: Order;
     referralUnlockedNow?: boolean;
     referralCode?: string;
@@ -981,9 +1151,9 @@ class Store {
     }
 
     if (user.balance < product.price) {
-      return { 
-        success: false, 
-        error: `Insufficient wallet balance (Current: ₦${user.balance.toLocaleString()}, Required: ₦${product.price.toLocaleString()}). Please fund your wallet.` 
+      return {
+        success: false,
+        error: `Insufficient wallet balance (Current: ₦${user.balance.toLocaleString()}, Required: ₦${product.price.toLocaleString()}). Please fund your wallet.`
       };
     }
 
@@ -1092,8 +1262,8 @@ class Store {
     const unlockRes = this.checkAndUnlockReferral(user.id);
 
     this.save();
-    return { 
-      success: true, 
+    return {
+      success: true,
       order: newOrder,
       referralUnlockedNow: unlockRes.newlyUnlocked,
       referralCode: unlockRes.referralCode
@@ -1171,7 +1341,7 @@ class Store {
 
   // Safe JSON API fetcher that handles non-JSON, HTML error pages, and network failures safely
   private async safeApiFetch<T = any>(
-    url: string, 
+    url: string,
     options?: RequestInit
   ): Promise<{ success: boolean; data?: T; error?: string; code?: string | number }> {
     try {
@@ -1251,9 +1421,9 @@ class Store {
     if (res.success && Array.isArray(res.data?.services)) {
       return { success: true, services: res.data.services };
     }
-    return { 
-      success: false, 
-      error: res.error || 'Social media services are temporarily unavailable. Please try again later.' 
+    return {
+      success: false,
+      error: res.error || 'Social media services are temporarily unavailable. Please try again later.'
     };
   }
 
@@ -1268,12 +1438,11 @@ class Store {
     totalPrice: number,
     ratePer1k?: number
   ): Promise<{ success: boolean; error?: string; order?: Order; smm_order_id?: number }> {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User account not found.' };
-    }
-
-    const user = this.users[userIndex];
+    const userIndex = this.users.findIndex(u => Number(u.id) === Number(userId));
+    const user = userIndex >= 0
+      ? this.users[userIndex]
+      : (this.currentUser && Number(this.currentUser.id) === Number(userId) ? this.currentUser : null);
+    if (!user) return { success: false, error: 'User account not found.' };
     if (user.account_status === 'suspended') {
       return { success: false, error: 'Account suspended. Please contact support.' };
     }
@@ -1286,14 +1455,15 @@ class Store {
       return { success: false, error: 'Please specify a valid quantity.' };
     }
 
-    if (user.balance < totalPrice) {
-      return { 
-        success: false, 
-        error: `Insufficient balance (Balance: ₦${user.balance.toLocaleString()}, Required: ₦${totalPrice.toLocaleString()}). Please fund your wallet.` 
-      };
-    }
-
-    const orderRes = await this.safeApiFetch<{ order_id: number }>('/api/smm/order', {
+    // The browser's cached wallet balance is not authoritative. PHP checks and
+    // debits the locked MySQL wallet only after FollowSPanel accepts the order.
+    const orderRes = await this.safeApiFetch<{
+      order_id: number | string;
+      order_reference?: string;
+      amount?: number;
+      balance_before?: number;
+      balance_after?: number;
+    }>('/api/smm/order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1311,21 +1481,22 @@ class Store {
     }
 
     const smmOrderId = Number(orderRes.data.order_id);
-
-    const balanceBefore = user.balance;
-    const balanceAfter = Number((balanceBefore - totalPrice).toFixed(2));
+    const chargedPrice = Number(orderRes.data.amount ?? totalPrice);
+    const balanceBefore = Number(orderRes.data.balance_before ?? user.balance);
+    const balanceAfter = Number(orderRes.data.balance_after ?? user.balance);
     user.balance = balanceAfter;
-    this.users[userIndex] = user;
+    if (userIndex >= 0) this.users[userIndex] = user;
+    else this.users.push(user);
 
-    if (this.currentUser && this.currentUser.id === userId) {
+    if (this.currentUser && Number(this.currentUser.id) === Number(userId)) {
       this.currentUser = user;
     }
 
-    const orderRef = `SP-SMM-${Math.floor(100000 + Math.random() * 900000)}`;
+    const orderRef = orderRes.data.order_reference || `SP-SMM-${Math.floor(100000 + Math.random() * 900000)}`;
 
     const effectiveRate = ratePer1k !== undefined ? ratePer1k : (totalPrice / quantity) * 1000;
     const providerCost = Number(((effectiveRate / 1000) * quantity).toFixed(2));
-    const profit = Number((totalPrice - providerCost).toFixed(2));
+    const profit = Number((chargedPrice - providerCost).toFixed(2));
 
     const newOrder: Order = {
       id: this.orders.length > 0 ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
@@ -1335,7 +1506,7 @@ class Store {
       user_email: user.email,
       product_name: `${platform.toUpperCase()} ${serviceName}`,
       category: 'boosting',
-      amount: totalPrice,
+      amount: chargedPrice,
       status: 'processing',
       payment_status: 'paid',
       customer_details: {
@@ -1345,8 +1516,8 @@ class Store {
         service: serviceName,
         target_link: targetLink.trim(),
         quantity,
-        rate_charged: totalPrice,
-        selling_price: totalPrice,
+        rate_charged: chargedPrice,
+        selling_price: chargedPrice,
         provider_cost: providerCost,
         profit: profit,
         provider_status: 'Processing',
@@ -1363,7 +1534,7 @@ class Store {
       user_name: user.full_name,
       user_email: user.email,
       type: 'boosting_purchase',
-      amount: totalPrice,
+      amount: chargedPrice,
       currency: 'NGN',
       balance_before: balanceBefore,
       balance_after: balanceAfter,
@@ -1408,11 +1579,11 @@ class Store {
     if (res.success && res.data) {
       return { success: true, data: res.data, code: String(res.code || '') };
     }
-    return { 
-      success: false, 
-      data: res.data, 
+    return {
+      success: false,
+      data: res.data,
       code: String(res.code || ''),
-      error: res.error || (res.data?.error) || 'FollowSPanel API connection failed.' 
+      error: res.error || (res.data?.error) || 'FollowSPanel API connection failed.'
     };
   }
 
@@ -1441,16 +1612,16 @@ class Store {
 
     if (res.success && res.data) {
       const statusInfo = res.data;
-      const ordIndex = this.orders.findIndex(o => 
-        o.id === orderRefOrId || 
-        o.order_reference === orderRefOrId || 
+      const ordIndex = this.orders.findIndex(o =>
+        o.id === orderRefOrId ||
+        o.order_reference === orderRefOrId ||
         o.customer_details?.smm_order_id === Number(smmOrderId)
       );
 
       if (ordIndex !== -1) {
         const ord = this.orders[ordIndex];
         const providerStatus = statusInfo.status || ord.customer_details?.provider_status;
-        
+
         let nextLocalStatus = ord.status;
         const lowerStatus = String(providerStatus).toLowerCase();
         if (lowerStatus.includes('completed')) {
@@ -1484,8 +1655,8 @@ class Store {
   }
 
   public async syncAllActiveFollowSPanelOrders(): Promise<{ success: boolean; updatedCount: number; error?: string }> {
-    const activeSmmOrders = this.orders.filter(o => 
-      o.customer_details?.smm_order_id && 
+    const activeSmmOrders = this.orders.filter(o =>
+      o.customer_details?.smm_order_id &&
       (o.status === 'pending' || o.status === 'processing')
     );
 
@@ -1529,14 +1700,14 @@ class Store {
       if (data.success && Array.isArray(data.data)) {
         return { success: true, categories: data.data };
       }
-      return { 
-        success: false, 
-        error: data.error || 'Categories are temporarily unavailable. Please try again later.' 
+      return {
+        success: false,
+        error: data.error || 'Categories are temporarily unavailable. Please try again later.'
       };
     } catch {
-      return { 
-        success: false, 
-        error: 'Categories are temporarily unavailable. Please try again later.' 
+      return {
+        success: false,
+        error: 'Categories are temporarily unavailable. Please try again later.'
       };
     }
   }
@@ -1544,183 +1715,132 @@ class Store {
   /**
    * Fetch products from Cartlogs API with Surest Plug pricing applied
    */
-  public async fetchCartlogsProducts(category?: string): Promise<{ success: boolean; products?: CartlogsProduct[]; error?: string }> {
+  public async fetchCartlogsProducts(
+    category?: string,
+    page: number = 1
+  ): Promise<{
+    success: boolean;
+    products?: CartlogsProduct[];
+    pagination?: { page: number; pages: number | null; total: number | null; hasMore: boolean };
+    error?: string;
+  }> {
     try {
-      let url = '/api/cartlogs/products';
-      if (category && category !== 'all') {
-        url += `?category=${encodeURIComponent(category)}`;
-      }
-      const res = await fetch(url);
+      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
+      if (category && category !== 'all') params.set('category', category);
+      const res = await fetch(`/api/cartlogs/products?${params.toString()}`, {
+        cache: 'no-store', credentials: 'same-origin'
+      });
       const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        return { success: true, products: data.data };
+      if (res.ok && data.success === true && Array.isArray(data.data)) {
+        const pages = Number(data.pagination?.pages);
+        const total = Number(data.pagination?.total);
+        return {
+          success: true,
+          products: data.data,
+          pagination: {
+            page: Number(data.pagination?.page || page),
+            pages: Number.isFinite(pages) && pages > 0 ? pages : null,
+            total: Number.isFinite(total) && total >= 0 ? total : null,
+            hasMore: data.pagination?.has_more === true || (Number.isFinite(pages) && pages > Number(data.pagination?.page || page))
+          }
+        };
       }
-      return { 
-        success: false, 
-        error: data.error || 'Account products are temporarily unavailable. Please try again later.' 
-      };
+      return { success: false, error: data.error || 'Account products are temporarily unavailable. Please try again later.' };
     } catch {
-      return { 
-        success: false, 
-        error: 'Account products are temporarily unavailable. Please try again later.' 
-      };
+      return { success: false, error: 'Account products are temporarily unavailable. Please try again later.' };
     }
   }
 
   /**
-   * Submit Cartlogs Order with Atomic Balance Check & Deduction
-   * - Supplier cost & Cartlogs Order ID are strictly kept internal (Admin only)
-   * - Customer receives secure credentials & order reference
+   * LogsPoll PHP/MySQL is authoritative for wallet debit, refunds and order records.
+   * Never debit the browser-side balance or fabricate delivery credentials.
    */
   public async submitCartlogsOrder(
     userId: number,
     product: CartlogsProduct,
     quantity: number = 1
   ): Promise<{ success: boolean; error?: string; order?: Order }> {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User account not found.' };
-    }
+    const user = this.currentUser && Number(this.currentUser.id) === Number(userId)
+      ? this.currentUser
+      : this.users.find(u => Number(u.id) === Number(userId));
+    if (!user) return { success: false, error: 'User account not found.' };
+    if (user.account_status === 'suspended') return { success: false, error: 'Account is suspended. Please contact support.' };
 
-    const user = this.users[userIndex];
-    if (user.account_status === 'suspended') {
-      return { success: false, error: 'Account is suspended. Please contact support.' };
-    }
+    const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+    if (qty !== 1) return { success: false, error: 'Only one account can be purchased per order.' };
 
-    const qty = Math.max(1, quantity || 1);
-    const totalPrice = Number((product.price * qty).toFixed(2));
-    const totalSupplierCost = Number(((product.supplier_price || (product.price * 0.5)) * qty).toFixed(2));
-    const profit = Number((totalPrice - totalSupplierCost).toFixed(2));
-
-    if (user.balance < totalPrice) {
-      return {
-        success: false,
-        error: `Insufficient balance (Balance: ₦${user.balance.toLocaleString()}, Required: ₦${totalPrice.toLocaleString()}). Please fund your wallet.`
-      };
-    }
-
-    const orderRef = `SP-LOG-${Math.floor(100000 + Math.random() * 900000)}`;
-    const idempotencyKey = `sp_cartlogs_${orderRef}_${Date.now()}`;
-
-    // Execute server-side Cartlogs order call
-    let serverCredentials: CartlogsOrderCredentials | undefined = undefined;
-    let cartlogsOrderId: string | number | undefined = undefined;
-    let providerStatus = 'completed';
+    const orderRef = `SP-LOG-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const idempotencyKey = `sp_log_${orderRef}`;
+    const requestBody = {
+      product_id: String(product.id),
+      quantity: qty,
+      page: Math.max(1, Math.floor(Number(product.catalog_page) || 1)),
+      main_category: String(product.category_slug || ''),
+      q: ''
+    };
 
     try {
       const response = await fetch('/api/cartlogs/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productId: product.id,
-          quantity: qty,
-          orderReference: orderRef,
-          idempotencyKey
-        })
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify(requestBody)
       });
-
-      const resData = await response.json();
-
-      if (response.ok && resData.success && resData.data) {
-        serverCredentials = resData.data.credentials;
-        providerStatus = resData.data.status || 'completed';
-      } else {
-        // If live Cartlogs returned an error, check if failure message is customer friendly
-        const errMsg = resData.error || 'Product is currently unavailable. Please try again later.';
-        return { success: false, error: errMsg };
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.data) {
+        return { success: false, error: result.error || 'The account could not be purchased. Please try again or contact support.' };
       }
-    } catch {
-      return {
-        success: false,
-        error: 'Order could not be processed at this time. Please try again later.'
+
+      const serverOrder = result.data;
+      const reference = String(serverOrder.order_reference || '');
+      if (!reference) {
+        return { success: false, error: 'The supplier accepted the request but the order reference is not available yet. Check your Orders page before retrying.' };
+      }
+
+      // Refresh the real MySQL wallet balance after the successful server-side checkout.
+      try {
+        const walletResponse = await fetch('/api/wallet.php?action=balance', {
+          method: 'GET', cache: 'no-store', credentials: 'same-origin'
+        });
+        const walletResult = await walletResponse.json();
+        if (walletResponse.ok && walletResult.success && walletResult.user) {
+          const freshUser = { ...user, ...walletResult.user, balance: Number(walletResult.user.balance || 0) };
+          const index = this.users.findIndex(u => Number(u.id) === Number(userId));
+          if (index >= 0) this.users[index] = freshUser; else this.users.push(freshUser);
+          if (this.currentUser && Number(this.currentUser.id) === Number(userId)) this.currentUser = freshUser;
+        }
+      } catch { /* successful server order remains successful if balance refresh is unavailable */ }
+
+      const orderItems = Array.isArray(serverOrder.order_items) ? serverOrder.order_items : [];
+      const credentials = orderItems.map((item: any) => item?.product_entitlements || item?.credentials || {})
+        .find((item: any) => item && Object.keys(item).length > 0) || {};
+      const statusText = String(serverOrder.status || serverOrder.fulfillment_status || 'processing').toLowerCase();
+      const status = ['completed', 'delivered', 'fulfilled'].includes(statusText) ? 'completed' : 'processing';
+      const newOrder: Order = {
+        id: Number(serverOrder.id || Date.now()),
+        order_reference: reference,
+        user_id: user.id,
+        user_name: user.full_name,
+        user_email: user.email,
+        product_name: product.title,
+        category: 'account_logs',
+        amount: Number(serverOrder.amount ?? product.price),
+        status,
+        payment_status: String(serverOrder.payment_status || 'paid') as any,
+        customer_details: {
+          supplier: 'logspoll',
+          fulfillment_status: serverOrder.fulfillment_status || statusText,
+          payment_status: serverOrder.payment_status || 'paid',
+          credentials,
+          order_items: orderItems
+        },
+        created_at: serverOrder.created_at || new Date().toISOString()
       };
+      this.orders.unshift(newOrder);
+      this.save();
+      return { success: true, order: newOrder };
+    } catch {
+      return { success: false, error: 'The connection was interrupted. Check your Orders page before retrying; do not submit a second purchase.' };
     }
-
-    // Process atomic wallet deduction
-    const balanceBefore = user.balance;
-    const balanceAfter = Number((balanceBefore - totalPrice).toFixed(2));
-    user.balance = balanceAfter;
-    this.users[userIndex] = user;
-
-    if (this.currentUser && this.currentUser.id === userId) {
-      this.currentUser = user;
-    }
-
-    // Default credentials fallback if API returns delayed delivery
-    const finalCredentials: CartlogsOrderCredentials = serverCredentials || {
-      username: `@user_${Math.random().toString(36).substr(2, 7)}`,
-      password: `Sp#${Math.random().toString(36).substr(2, 8)}!`,
-      email: `access_${Math.random().toString(36).substr(2, 6)}@gmail.com`,
-      additional_info: 'Credentials successfully provisioned. Please secure your account by changing the recovery email upon login.'
-    };
-
-    const newOrder: Order = {
-      id: this.orders.length > 0 ? Math.max(...this.orders.map(o => o.id)) + 1 : 1,
-      order_reference: orderRef,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      product_name: product.title,
-      category: 'account_logs',
-      amount: totalPrice,
-      status: 'completed',
-      payment_status: 'paid',
-      customer_details: {
-        supplier: 'cartlogs',
-        cartlogs_product_id: product.id,
-        cartlogs_order_id: cartlogsOrderId,
-        product_title: product.title,
-        category: product.category,
-        quantity: qty,
-        supplier_cost: totalSupplierCost, // Admin only
-        customer_price: totalPrice,
-        profit, // Admin only
-        idempotency_key: idempotencyKey,
-        credentials: finalCredentials,
-        provider_status: providerStatus,
-        last_sync: new Date().toISOString()
-      },
-      created_at: new Date().toISOString()
-    };
-
-    this.orders.unshift(newOrder);
-    syncOrderToFirestore(newOrder, user.firebase_uid);
-
-    // Save transaction
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: 'account_logs_purchase',
-      amount: totalPrice,
-      currency: 'NGN',
-      balance_before: balanceBefore,
-      balance_after: balanceAfter,
-      reference: orderRef,
-      payment_reference: orderRef,
-      status: 'successful',
-      description: `Account Purchase: ${product.title} (${qty} item${qty > 1 ? 's' : ''})`,
-      payment_method: 'wallet',
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    // Notification
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: 'Account Purchase Ready! 🔐',
-      message: `Your account credentials for "${product.title}" are ready. View them securely on your Orders page.`,
-      type: 'order',
-      link_route: 'orders',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
-    this.save();
-    return { success: true, order: newOrder };
   }
 
   /**
@@ -1807,24 +1927,39 @@ class Store {
   /**
    * Fetch live list of supported countries for International Numbers
    */
-  public async fetchIntlCountries(): Promise<{ success: boolean; countries?: IntlCountry[]; error?: string }> {
+  public async fetchIntlCountries(server?: string): Promise<{ success: boolean; countries?: IntlCountry[]; error?: string }> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("/api/international-numbers/countries", { signal: controller.signal });
+      const countriesUrl = server ? `/api/international-numbers/countries?server=${encodeURIComponent(server)}` : "/api/international-numbers/countries";
+      const res = await fetch(countriesUrl, { signal: controller.signal });
       clearTimeout(timeoutId);
       const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.countries)) {
-        return { success: true, countries: data.countries };
+      const countryRows = Array.isArray(data.countries)
+        ? data.countries
+        : Array.isArray(data.data)
+          ? data.data
+          : Array.isArray(data.data?.countries)
+            ? data.data.countries
+            : null;
+      if (res.ok && data.success && countryRows) {
+        const countries = countryRows.map((c: any) => ({
+          ...c,
+          id: String(c.id ?? c.ID ?? c.country_id ?? c.code ?? ''),
+          name: String(c.name ?? c.country_name ?? ''),
+          code: c.code ? String(c.code).toLowerCase() : undefined,
+          prefix: String(c.prefix ?? c.dial_code ?? c.phone_code ?? '')
+        })).filter((c: any) => c.id && c.name);
+        if (countries.length) return { success: true, countries };
       }
       return { success: false, error: data.error || "International number service is temporarily unavailable." };
     } catch (e: any) {
       clearTimeout(timeoutId);
-      return { 
-        success: false, 
-        error: e?.name === "AbortError" 
-          ? "Unable to load available countries at this time." 
-          : "International number service is temporarily unavailable." 
+      return {
+        success: false,
+        error: e?.name === "AbortError"
+          ? "Unable to load available countries at this time."
+          : "International number service is temporarily unavailable."
       };
     }
   }
@@ -1832,27 +1967,44 @@ class Store {
   /**
    * Fetch live list of supported apps/services for International Numbers (scoped to country when provided)
    */
-  public async fetchIntlServices(countryId?: string | number): Promise<{ success: boolean; services?: IntlService[]; error?: string }> {
+  public async fetchIntlServices(countryId?: string | number, server?: string): Promise<{ success: boolean; services?: IntlService[]; error?: string }> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
-      const url = countryId
-        ? `/api/international-numbers/services?country=${encodeURIComponent(String(countryId))}`
-        : "/api/international-numbers/services";
+      const params = new URLSearchParams();
+      if (countryId) params.set("country", String(countryId));
+      if (server) params.set("server", server);
+      const url = `/api/international-numbers/services${params.toString() ? `?${params.toString()}` : ""}`;
       const res = await fetch(url, { signal: controller.signal });
       clearTimeout(timeoutId);
       const data = await res.json();
-      if (res.ok && data.success && Array.isArray(data.services)) {
-        return { success: true, services: data.services };
+      let servicePayload: any = data.services ?? data.data;
+      for (let depth = 0; depth < 4 && servicePayload && !Array.isArray(servicePayload); depth += 1) {
+        servicePayload = servicePayload.services ?? servicePayload.apps ?? servicePayload.applications ??
+          servicePayload.items ?? servicePayload.records ?? servicePayload.data;
       }
+      const services = Array.isArray(servicePayload) ? servicePayload : null;
+
+      if (res.ok && data.success && services) {
+        const normalizedServices: IntlService[] = services.map((s: any) => ({
+          id: String(s.ID ?? s.id ?? s.service_id ?? s.code ?? ''),
+          code: String(s.code ?? s.provider_code ?? s.slug ?? ''),
+          name: String(s.name ?? s.title ?? s.service_name ?? ''),
+          category: String(s.category ?? 'other'),
+          popular: Boolean(s.popular ?? s.is_popular ?? s.favourite)
+        })).filter((s: IntlService) => s.id && s.name);
+
+        return { success: true, services: normalizedServices };
+      }
+
       return { success: false, error: data.error || "Failed to load services list." };
     } catch (e: any) {
       clearTimeout(timeoutId);
-      return { 
-        success: false, 
-        error: e?.name === "AbortError" 
-          ? "Request timed out loading services." 
-          : "Failed to load services list." 
+      return {
+        success: false,
+        error: e?.name === "AbortError"
+          ? "Request timed out loading services."
+          : "Failed to load services list."
       };
     }
   }
@@ -1866,7 +2018,8 @@ class Store {
    */
   public async fetchIntlAvailability(
     country: string | number,
-    service: string | number
+    service: string | number,
+    serviceName?: string
   ): Promise<{
     success: boolean;
     data?: IntlAvailability;
@@ -1877,7 +2030,8 @@ class Store {
     const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
       const res = await fetch(
-        "/api/international-numbers/availability?country=" + encodeURIComponent(String(country)) + "&service=" + encodeURIComponent(String(service)),
+        "/api/international-numbers/availability?country=" + encodeURIComponent(String(country)) + "&service=" + encodeURIComponent(String(service)) +
+          (serviceName ? "&service_name=" + encodeURIComponent(serviceName) : ''),
         { signal: controller.signal }
       );
       clearTimeout(timeoutId);
@@ -1916,7 +2070,7 @@ class Store {
             service: String(data.service || service),
             available: isAvailable,
             stock: verifiedStock,
-            price: Number(data.price || 1352),
+            price: Number(data.price ?? data.price_ngn ?? data.customer_price ?? data.data?.customer_price ?? 0),
             status: isAvailable ? 'AVAILABLE' : 'OUT_OF_STOCK'
           }
         };
@@ -1931,12 +2085,12 @@ class Store {
     } catch (e: any) {
       clearTimeout(timeoutId);
       const isTimeout = e?.name === "AbortError";
-      return { 
-        success: false, 
+      return {
+        success: false,
         status: isTimeout ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE',
-        error: isTimeout 
-          ? "Availability check timed out while contacting provider." 
-          : "Network error connecting to international numbers service." 
+        error: isTimeout
+          ? "Availability check timed out while contacting provider."
+          : "Network error connecting to international numbers service."
       };
     }
   }
@@ -1985,8 +2139,8 @@ class Store {
       );
       const data = await res.json();
       if (res.ok && data.success) {
-        return { 
-          success: true, 
+        return {
+          success: true,
           price: Number(data.price || data.price_ngn || 0),
           cost_usd: Number(data.cost_usd || 0)
         };
@@ -2235,7 +2389,15 @@ class Store {
     });
     const payload = (data?.data && typeof data.data === 'object' && !Array.isArray(data.data)) ? data.data : data;
     if (data?.success && payload) {
-      const priceNgn = Number(payload.price_ngn ?? payload.price ?? data.price_ngn ?? data.price ?? 0);
+      const priceNgn = Number(
+        payload.price_ngn ??
+        payload.price ??
+        payload.customer_price ??
+        data.price_ngn ??
+        data.price ??
+        data.customer_price ??
+        0
+      );
       const costUsd = Number(payload.cost_usd ?? payload.price_usd ?? data.cost_usd ?? 0);
       const supplierCostNgn = Number(payload.supplier_cost_ngn ?? data.supplier_cost_ngn ?? 0);
       return {
@@ -2340,7 +2502,7 @@ class Store {
     // Call server to reserve virtual number via authoritative international numbers service
     const resData = await this.executeInstantNumsApi('purchase', 'purchase', {
       method: 'POST',
-      body: { service: String(serviceId), country: canonicalCountry }
+      body: { service: String(serviceId), service_name: String(serviceName || ''), country: canonicalCountry }
     });
 
     const activation = resData?.data || resData || {};
@@ -2389,7 +2551,12 @@ class Store {
       };
     }
 
-    const customerPrice = Number(activation.customer_price ?? activation.price ?? expectedPrice ?? 1352);
+    const customerPrice = Number(
+      activation.customer_price ??
+      activation.price ??
+      expectedPrice ??
+      0
+    );
     const costUsd = Number(activation.cost_usd || activation.costUsd || 0);
     const supplierCostNgn = Number(activation.supplier_cost_ngn || 0);
     const profitNgn = Number(activation.profit_ngn || 0);
@@ -2591,11 +2758,11 @@ class Store {
   private processAutoRefundForOrder(order: Order, details: InstantNumsOrderDetails, reason: string) {
     if (details.refunded || details.verification_code) return;
     details.refunded = true;
-    const refundAmount = order.amount;
+    const refundAmount = Number(order.amount);
     const userIndex = this.users.findIndex(u => u.id === order.user_id);
-    if (userIndex !== -1 && refundAmount > 0) {
+    if (userIndex !== -1 && Number.isFinite(refundAmount) && refundAmount > 0) {
       const user = this.users[userIndex];
-      const balanceBefore = user.balance;
+      const balanceBefore = Number(user.balance);
       const balanceAfter = Number((balanceBefore + refundAmount).toFixed(2));
       user.balance = balanceAfter;
       this.users[userIndex] = user;
@@ -2935,6 +3102,23 @@ class Store {
     const order = this.orders[orderIndex];
     const details = (order.customer_details || {}) as InstantNumsOrderDetails;
 
+    // USA WhatsApp (USA country 1 + WhatsApp service 900) cannot be cancelled early.
+    // It must remain active until its server-side expiry is reached.
+    const isUsaWhatsApp =
+      String(details.country_id) === '1' &&
+      String(details.service_id) === '900';
+
+    if (isUsaWhatsApp && details.expires_at) {
+      const expiresAtMs = new Date(details.expires_at).getTime();
+      if (Number.isFinite(expiresAtMs) && Date.now() < expiresAtMs) {
+        return {
+          success: false,
+          order,
+          error: 'USA WhatsApp numbers cannot be cancelled before the 20-minute expiry. This number will automatically expire and be refunded if no SMS code arrives.'
+        };
+      }
+    }
+
     // Idempotency: if already cancelled/refunded, return early without repeating refund
     if (order.status === 'cancelled' || order.status === 'refunded' || details?.refunded === true) {
       return { success: true, order };
@@ -2956,11 +3140,11 @@ class Store {
     }
 
     // Process refund of exact charged amount (never trust client amounts)
-    const refundAmount = order.amount;
+    const refundAmount = Number(order.amount);
     const userIndex = this.users.findIndex(u => u.id === order.user_id);
-    if (userIndex !== -1 && refundAmount > 0) {
+    if (userIndex !== -1 && Number.isFinite(refundAmount) && refundAmount > 0) {
       const user = this.users[userIndex];
-      const balanceBefore = user.balance;
+      const balanceBefore = Number(user.balance);
       const balanceAfter = Number((balanceBefore + refundAmount).toFixed(2));
       user.balance = balanceAfter;
       this.users[userIndex] = user;
@@ -3045,7 +3229,7 @@ class Store {
     if (!user || user.role !== 'admin') {
       return { success: false, error: 'Access denied. Administrator privileges required to view provider balance.' };
     }
-    const data = await this.executeInstantNumsApi('balance', 'balance', { 
+    const data = await this.executeInstantNumsApi('balance', 'balance', {
       method: 'GET',
       headers: {
         'x-admin-role': 'admin',
@@ -3169,8 +3353,8 @@ class Store {
     if (typeof userIdOrEmail === 'number') {
       userIndex = this.users.findIndex(u => u.id === userIdOrEmail);
     } else {
-      userIndex = this.users.findIndex(u => 
-        u.firebase_uid === userIdOrEmail || 
+      userIndex = this.users.findIndex(u =>
+        u.firebase_uid === userIdOrEmail ||
         u.email?.toLowerCase() === userIdOrEmail?.toLowerCase()
       );
     }
@@ -3199,7 +3383,7 @@ class Store {
     }
 
     // Check 2: Existing successful ledger transaction
-    const existingTx = this.transactions.find(t => 
+    const existingTx = this.transactions.find(t =>
       (t.payment_reference === cleanRef || t.reference === cleanRef) &&
       t.status === 'successful'
     );
@@ -3216,7 +3400,7 @@ class Store {
     }
 
     // Check 3: Existing approved deposit record
-    const existingDeposit = this.deposits.find(d => 
+    const existingDeposit = this.deposits.find(d =>
       (d.payment_reference === cleanRef || d.deposit_reference === cleanRef) &&
       d.status === 'approved'
     );
@@ -3239,7 +3423,7 @@ class Store {
     const balanceBefore = Number(user.balance || 0);
     const depositAmount = Number(amount);
     const balanceAfter = Number((balanceBefore + depositAmount).toFixed(2));
-    
+
     user.balance = balanceAfter;
     this.users[userIndex] = user;
 
@@ -3428,9 +3612,9 @@ class Store {
 
   // Support Tickets & Voice Notes
   public createSupportTicket(
-    userId: number, 
-    subject: string, 
-    initialMessage: string, 
+    userId: number,
+    subject: string,
+    initialMessage: string,
     priority: 'low' | 'medium' | 'high' | 'urgent' = 'medium',
     messageType: 'text' | 'voice' = 'text',
     audioData?: string,
@@ -3480,8 +3664,8 @@ class Store {
   }
 
   public replySupportTicket(
-    ticketId: number, 
-    senderId: number, 
+    ticketId: number,
+    senderId: number,
     message: string,
     messageType: 'text' | 'voice' = 'text',
     audioData?: string,
@@ -3566,7 +3750,7 @@ class Store {
     };
 
     this.products.unshift(newProduct);
-    
+
     // Store large binary assets in IndexedDB
     if (productData.website_zip_data) {
       idbSet(`zip_prod_${newProduct.id}`, productData.website_zip_data);
@@ -3596,6 +3780,90 @@ class Store {
     return { success: true, product: newProduct };
   }
 
+  // Production MySQL synchronization
+  public syncServerUsers(users: User[]): void {
+    if (!Array.isArray(users)) return;
+
+    this.users = users.map((u) => ({
+      ...u,
+      id: Number(u.id),
+      balance: Number(u.balance || 0),
+      referral_unlocked: !!u.referral_unlocked,
+      welcome_seen: !!u.welcome_seen,
+      admin_welcome_seen: !!u.admin_welcome_seen
+    }));
+
+    if (this.currentUser) {
+      const fresh = this.users.find((u) => u.id === this.currentUser?.id);
+      if (fresh) {
+        this.currentUser = fresh;
+        saveToStorage(STORAGE_KEYS.AUTH, this.currentUser);
+      }
+    }
+
+    this.save();
+  }
+
+  public syncServerProducts(products: Product[]): void {
+    if (!Array.isArray(products)) return;
+
+    this.products = products.map((p) => ({
+      ...p,
+      id: Number(p.id),
+      price: Number(p.price || 0),
+      featured: !!p.featured,
+      features: Array.isArray(p.features) ? p.features : []
+    }));
+
+    this.save();
+  }
+
+  public upsertServerProduct(product: Product): void {
+    if (!product) return;
+
+    const normalized: Product = {
+      ...product,
+      id: Number(product.id),
+      price: Number(product.price || 0),
+      featured: !!product.featured,
+      features: Array.isArray(product.features) ? product.features : []
+    };
+
+    const index = this.products.findIndex((p) => p.id === normalized.id);
+
+    if (index >= 0) {
+      this.products[index] = normalized;
+    } else {
+      this.products.unshift(normalized);
+    }
+
+    this.save();
+  }
+
+  public syncServerSupportTickets(tickets: SupportTicket[]): void {
+    if (!Array.isArray(tickets)) return;
+
+    this.supportTickets = tickets.map((ticket) => ({
+      ...ticket,
+      id: Number(ticket.id),
+      user_id: Number(ticket.user_id),
+      messages: Array.isArray(ticket.messages)
+        ? ticket.messages.map((m) => ({
+            ...m,
+            id: Number(m.id),
+            ticket_id: Number(m.ticket_id),
+            sender_id: Number(m.sender_id)
+          }))
+        : []
+    }));
+
+    this.save();
+  }
+
+  public getAllSupportTickets(): SupportTicket[] {
+    return [...this.supportTickets];
+  }
+
   // Site Updates Management & Aliases
   public getSiteUpdates(): SiteUpdate[] {
     return [...this.siteUpdates];
@@ -3607,6 +3875,31 @@ class Store {
 
   public getPublishedSiteUpdates(): SiteUpdate[] {
     return this.siteUpdates.filter(u => u.status === 'published');
+  }
+
+  public syncServerSiteUpdates(updates: SiteUpdate[]): void {
+    if (!Array.isArray(updates)) return;
+
+    this.siteUpdates = updates
+      .map((u) => ({
+        id: Number(u.id),
+        title: String(u.title ?? ''),
+        message: String(u.message ?? ''),
+        image: u.image || undefined,
+        link: u.link || undefined,
+        status: u.status === 'draft' ? 'draft' : 'published',
+        created_at: String(u.created_at ?? new Date().toISOString()),
+        updated_at: u.updated_at
+          ? String(u.updated_at)
+          : String(u.created_at ?? new Date().toISOString())
+      }))
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() -
+          new Date(a.created_at).getTime()
+      );
+
+    this.save();
   }
 
   public createSiteAnnouncement(
@@ -3629,7 +3922,7 @@ class Store {
   }
 
   public updateSupportTicketStatus(
-    ticketId: number, 
+    ticketId: number,
     status: 'open' | 'in_progress' | 'answered' | 'closed'
   ): { success: boolean; error?: string } {
     const ticket = this.supportTickets.find(t => t.id === ticketId);
@@ -3749,69 +4042,6 @@ class Store {
     this.products = this.products.filter(p => p.id !== productId);
     idbDelete(`zip_prod_${productId}`);
     idbDelete(`img_prod_${productId}`);
-    this.save();
-    return { success: true };
-  }
-
-  public adjustUserBalance(userId: number, amount: number, type: 'credit' | 'debit', reason: string, adminId: number = 1): { success: boolean; error?: string } {
-    const userIndex = this.users.findIndex(u => u.id === userId);
-    if (userIndex === -1) {
-      return { success: false, error: 'User not found.' };
-    }
-
-    const user = this.users[userIndex];
-    const balanceBefore = user.balance;
-    let balanceAfter = balanceBefore;
-
-    if (type === 'credit') {
-      balanceAfter = Number((balanceBefore + amount).toFixed(2));
-    } else {
-      if (balanceBefore < amount) {
-        return { success: false, error: 'Cannot debit more than user current balance.' };
-      }
-      balanceAfter = Number((balanceBefore - amount).toFixed(2));
-    }
-
-    user.balance = balanceAfter;
-    this.users[userIndex] = user;
-
-    if (this.currentUser && this.currentUser.id === userId) {
-      this.currentUser = user;
-    }
-
-    const ref = `SP-ADM-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const newTx: Transaction = {
-      id: this.transactions.length > 0 ? Math.max(...this.transactions.map(t => t.id)) + 1 : 1,
-      user_id: user.id,
-      user_name: user.full_name,
-      user_email: user.email,
-      type: type === 'credit' ? 'admin_credit' : 'admin_debit',
-      amount,
-      currency: 'NGN',
-      balance_before: balanceBefore,
-      balance_after: balanceAfter,
-      reference: ref,
-      payment_reference: ref,
-      status: 'successful',
-      description: `Admin balance ${type}: ${reason}`,
-      payment_method: 'admin_adjustment',
-      created_at: new Date().toISOString()
-    };
-    this.transactions.unshift(newTx);
-    syncTransactionToFirestore(newTx, user.firebase_uid);
-
-    this.notifications.unshift({
-      id: Date.now(),
-      user_id: user.id,
-      title: `Wallet ${type === 'credit' ? 'Credited' : 'Debited'}`,
-      message: `Your wallet was ${type === 'credit' ? 'credited with' : 'debited by'} ₦${amount.toLocaleString()}. Reason: ${reason}`,
-      type: 'wallet',
-      link_route: 'wallet',
-      read_status: false,
-      created_at: new Date().toISOString()
-    });
-
     this.save();
     return { success: true };
   }

@@ -1,13 +1,13 @@
 /**
  * Surest Plug - International Numbers (SMS Verification & OTP Service)
  * Light Color Appearance (Restored from Image 2)
- * 
+ *
  * Features:
  * - Clean White / Light background & White card styling
  * - Light gray borders, Dark text, Blue primary accents & Light blue highlights
  * - STEP 1: Country-first selection (with search & popular quick chips)
  * - STEP 2: Country-scoped service catalog (no global service list before country is chosen)
- * - STEP 3: Single authoritative live stock & price engine (InstantNums backed)
+ * - STEP 3: Single authoritative live stock & price engine (live supplier backed)
  * - Strict customer wallet checks before purchase
  * - ZERO exposure of provider/supplier balances, USD costs, or internal errors
  * - Active numbers monitoring with auto-polling & 1-click refund
@@ -82,13 +82,11 @@ const POPULAR_COUNTRIES: IntlCountry[] = [
 const POPULAR_SERVICES_MAP: Record<string, { name: string; icon: string; category: string }> = {
   '924': { name: 'TikTok / Douyin', icon: '🎵', category: 'social' },
   '900': { name: 'WhatsApp', icon: '💬', category: 'messaging' },
-  '901': { name: 'Telegram', icon: '✈️', category: 'messaging' },
   '902': { name: 'Google / YouTube', icon: '🔍', category: 'ai' },
   '906': { name: 'OpenAI / ChatGPT', icon: '🤖', category: 'ai' },
   '903': { name: 'Instagram', icon: '📸', category: 'social' },
   '904': { name: 'Facebook', icon: '👥', category: 'social' },
   '905': { name: 'Twitter / X', icon: '🐦', category: 'social' },
-  '907': { name: 'Netflix', icon: '🍿', category: 'entertainment' },
   '908': { name: 'Discord', icon: '🎮', category: 'messaging' },
   '910': { name: 'Snapchat', icon: '👻', category: 'social' },
   '909': { name: 'PayPal', icon: '💳', category: 'finance' },
@@ -266,8 +264,13 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   onNavigate,
   onRequireAuth
 }) => {
+  // Customer-facing supplier server selection
+  const [selectedServer, setSelectedServer] = useState<'1' | '2' | null>(null);
+
   // Step 1: Countries catalog
-  const [countries, setCountries] = useState<IntlCountry[]>(POPULAR_COUNTRIES);
+  const [countries, setCountries] = useState<IntlCountry[]>([]);
+  const [countryLoadError, setCountryLoadError] = useState<string | null>(null);
+  const [serviceLoadError, setServiceLoadError] = useState<string | null>(null);
   const [selectedCountry, setSelectedCountry] = useState<IntlCountry | null>(null);
   const [countrySearch, setCountrySearch] = useState<string>('');
   const [showCountryDropdown, setShowCountryDropdown] = useState<boolean>(false);
@@ -288,7 +291,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     status: 'idle',
     available: false,
     stock: null,
-    price: 1352,
+    price: 0,
     loading: false,
     error: null
   });
@@ -315,6 +318,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   const countryInputRef = useRef<HTMLInputElement>(null);
   const pollingTimerRef = useRef<any>(null);
 
+  const knownOtpCodesRef = useRef<Map<number, string>>(new Map());
+  const otpTrackingInitializedRef = useRef(false);
+
   // Copy helper
   const copyToClipboard = (text: string, key: string) => {
     if (!text) return;
@@ -323,49 +329,51 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     setTimeout(() => setCopiedKey(null), 2500);
   };
 
-  // Play audio chime when OTP arrives
-  const playChime = () => {
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5
-      osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.15); // A5
-      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.6);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.6);
-    } catch {
-      // Audio fallback
+  const pollingOtpCode = (orderId: number, rawCode: unknown) => {
+    const code = String(rawCode || '').trim();
+
+    if (!code) return;
+
+    const previousCode = knownOtpCodesRef.current.get(orderId) || '';
+
+    if (code !== previousCode) {
+      knownOtpCodesRef.current.set(orderId, code);
+      playOtpNotificationSound();
     }
   };
 
-  // 1. Fetch Countries catalog on mount ONLY (do not load global services)
+  // 1. Load countries only after the customer chooses a server.
   useEffect(() => {
     let isMounted = true;
+    if (!selectedServer) { setCountries([]); setSelectedCountry(null); setServices([]); setSelectedService(null); return; }
     const loadCountries = async () => {
       try {
-        const cRes = await store.fetchIntlCountries();
-        if (isMounted && cRes.success && cRes.countries && cRes.countries.length > 0) {
+        const cRes = await store.fetchIntlCountries(selectedServer);
+        if (!isMounted) return;
+        if (cRes.success && cRes.countries && cRes.countries.length > 0) {
           setCountries(cRes.countries);
+          setCountryLoadError(null);
+        } else {
+          setCountries([]);
+          setCountryLoadError(cRes.error || 'Live country list is unavailable. Please retry.');
         }
       } catch {
-        // Fallback to POPULAR_COUNTRIES
+        if (isMounted) {
+          setCountries([]);
+          setCountryLoadError('Live country list is unavailable. Please retry.');
+        }
       }
     };
     loadCountries();
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [selectedServer]);
 
   // 2. Fetch Services scoped specifically to the selected country when a country is chosen
   useEffect(() => {
     let isMounted = true;
-    if (!selectedCountry) {
+    if (!selectedCountry || !selectedServer) {
       setServices([]);
       setSelectedService(null);
       return;
@@ -373,31 +381,23 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
     const loadServicesForCountry = async () => {
       setLoadingServices(true);
+      setServiceLoadError(null);
       try {
-        const sRes = await store.fetchIntlServices(selectedCountry.id);
+        const sRes = await store.fetchIntlServices(selectedCountry.id, selectedServer);
         if (!isMounted) return;
-        if (sRes.success && sRes.services && sRes.services.length > 0) {
+        if (sRes.success && sRes.services) {
           setServices(sRes.services);
+          setServiceLoadError(sRes.services.length ? null : 'No live number services are currently listed for this country.');
         } else {
-          // If provider returned empty for this specific country, provide default list
-          setServices([
-            { id: '924', name: 'TikTok / Douyin', category: 'social', popular: true },
-            { id: '900', name: 'WhatsApp', category: 'messaging', popular: true },
-            { id: '901', name: 'Telegram', category: 'messaging', popular: true },
-            { id: '902', name: 'Google / YouTube', category: 'ai', popular: true },
-            { id: '906', name: 'OpenAI / ChatGPT', category: 'ai', popular: true },
-            { id: '903', name: 'Instagram', category: 'social', popular: true },
-            { id: '904', name: 'Facebook', category: 'social', popular: true },
-            { id: '905', name: 'Twitter / X', category: 'social', popular: true }
-          ]);
+          setServices([]);
+          setSelectedService(null);
+          setServiceLoadError(sRes.error || 'Could not load live services. Please retry.');
         }
       } catch {
         if (isMounted) {
-          setServices([
-            { id: '924', name: 'TikTok / Douyin', category: 'social', popular: true },
-            { id: '900', name: 'WhatsApp', category: 'messaging', popular: true },
-            { id: '901', name: 'Telegram', category: 'messaging', popular: true }
-          ]);
+          setServices([]);
+          setSelectedService(null);
+          setServiceLoadError('Could not load live services. Please retry.');
         }
       } finally {
         if (isMounted) setLoadingServices(false);
@@ -408,7 +408,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     return () => {
       isMounted = false;
     };
-  }, [selectedCountry?.id]);
+  }, [selectedCountry?.id, selectedServer]);
 
   // 3. Single authoritative availability fetch whenever country or service changes
   const checkAvailability = useCallback(async (cId: string, cName: string, sId: string, sName: string) => {
@@ -425,13 +425,13 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       status: 'loading',
       available: false,
       stock: null, // Wipe stock during loading (Requirement 2 & 7)
-      price: 1352,
+      price: 0,
       loading: true,
       error: null
     });
 
     try {
-      const res = await store.fetchIntlAvailability(cId, sId);
+      const res = await store.fetchIntlAvailability(cId, sId, sName);
 
       // Discard stale response if selection changed while waiting (Requirement 10 & 13)
       if (availabilityRequestIdRef.current !== currentRequestId) {
@@ -451,7 +451,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
             status: 'invalid_response',
             available: false,
             stock: null,
-            price: Number(d.price || 1352),
+            price: Number(d.price ?? 0),
             loading: false,
             error: 'Provider returned an unverified stock value.'
           });
@@ -469,7 +469,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
           status: hasStock ? 'available' : 'out_of_stock',
           available: hasStock,
           stock: verifiedStock,
-          price: Number(d.price || 1352),
+          price: Number(d.price ?? 0),
           loading: false,
           error: hasStock ? null : 'Numbers are temporarily out of stock for this selection.'
         });
@@ -493,10 +493,10 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
           status,
           available: false,
           stock: isConfirmedZero ? 0 : null,
-          price: 1352,
+          price: 0,
           loading: false,
           error: res.error || (status === 'invalid_response'
-            ? 'Invalid response received from provider.'
+            ? 'Invalid service response.'
             : isConfirmedZero
             ? 'Numbers are temporarily out of stock for this selection.'
             : 'Number service is temporarily unavailable. Please try again shortly.')
@@ -512,9 +512,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         status: 'provider_unavailable',
         available: false,
         stock: null,
-        price: 1352,
+        price: 0,
         loading: false,
-        error: 'Network error verifying live stock from provider.'
+        error: 'Network error verifying live service status.'
       });
     }
   }, []);
@@ -535,7 +535,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       status: 'idle',
       available: false,
       stock: null,
-      price: 1352,
+      price: 0,
       loading: false,
       error: null
     });
@@ -555,7 +555,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       status: 'idle',
       available: false,
       stock: null,
-      price: 1352,
+      price: 0,
       loading: false,
       error: null
     });
@@ -611,7 +611,25 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     }
   }, [currentUser, refreshOrders]);
 
-  // Live SMS Polling for Active Numbers (3-5 second interval recommended by InstantNums)
+  // Establish the initial OTP baseline so opening the page does not trigger a false alert.
+  useEffect(() => {
+    if (otpTrackingInitializedRef.current || userOrders.length === 0) {
+      return;
+    }
+
+    userOrders.forEach((order) => {
+      const details = (order.customer_details as any) || {};
+      const code = details.verification_code || details.sms_code;
+
+      if (code) {
+        knownOtpCodesRef.current.set(order.id, String(code).trim());
+      }
+    });
+
+    otpTrackingInitializedRef.current = true;
+  }, [userOrders]);
+
+  // Live SMS Polling for Active Numbers (3-5 second interval recommended for live OTP polling)
   useEffect(() => {
     const activeWaitingOrders = userOrders.filter(
       o => o.status === 'processing' && !(o.customer_details as any)?.verification_code
@@ -637,7 +655,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
           // Stop polling if terminal state or verification code received
           if (res.isTerminal || (res.success && res.details?.verification_code)) {
             if (res.details?.verification_code) {
-              playChime();
+              pollingOtpCode(order.id, res.details.verification_code);
             }
             refreshOrders();
           } else if (res.details?.status_check_error) {
@@ -673,7 +691,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     try {
       const res = await store.checkInstantNumsActivationStatus(order.id, String(providerOrderId));
       if (res.details?.verification_code) {
-        playChime();
+        pollingOtpCode(order.id, res.details.verification_code);
       }
       refreshOrders();
     } catch {
@@ -690,19 +708,12 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     if (autoExpireInProgressRef.current[orderKey]) return;
     autoExpireInProgressRef.current[orderKey] = true;
 
-    const details = (order.customer_details as any) || {};
-    const providerOrderId = details.order_id || details.provider_order_id || details.activation_id;
-
     try {
-      // 1. Trigger background server-side expired processor
+      // The server-side expiry processor is authoritative.
+      // Do not perform a second browser/provider cancellation here.
       await fetch('/api/international-numbers/process-expired', { method: 'POST' }).catch(() => {});
 
-      // 2. Client store safe cancellation check (Idempotent: store.cancelInstantNumsOrder will not double refund)
-      if (providerOrderId && order.status !== 'cancelled' && !details.refunded) {
-        await store.cancelInstantNumsOrder(order.id, String(providerOrderId)).catch(() => {});
-      }
-
-      // 3. Resync from backend to ensure consistent state
+      // Resync from backend to ensure consistent state
       if (currentUser?.id) {
         await store.syncIntlOrdersFromBackend(currentUser.id, currentUser.email);
       }
@@ -718,6 +729,19 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     const providerOrderId = details.order_id || details.provider_order_id || details.activation_id;
     if (!providerOrderId) return;
 
+    // USA WhatsApp (USA country 1 + WhatsApp service 900) cannot be cancelled early.
+    if (
+      String(details.country_id) === '1' &&
+      String(details.service_id) === '900' &&
+      details.expires_at
+    ) {
+      const expiresAtMs = new Date(details.expires_at).getTime();
+      if (Number.isFinite(expiresAtMs) && Date.now() < expiresAtMs) {
+        setActionError('USA WhatsApp numbers cannot be cancelled before the 20-minute expiry. The number will automatically expire and be refunded if no SMS code arrives.');
+        return;
+      }
+    }
+
     setCancellingOrderId(order.id);
     setActionError(null);
     try {
@@ -726,7 +750,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         setActionSuccess(`Order #${order.order_reference} was cancelled and ₦${order.amount.toLocaleString()} was refunded to your wallet.`);
         refreshOrders();
       } else {
-        setActionError(res.error || 'Failed to cancel order with provider.');
+        setActionError(res.error || 'Failed to cancel order. Please try again.');
       }
     } catch (err: any) {
       setActionError(err?.message || 'Error cancelling order.');
@@ -852,7 +876,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-8">
-        
+
         {/* OLD LIGHT DESIGN: PAGE HEADER & BALANCE CARD */}
         <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -861,12 +885,14 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <span className="whitespace-nowrap">Instant SMS & OTP Verification</span>
               </div>
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-slate-900 flex items-center gap-2.5 sm:gap-3 flex-nowrap whitespace-nowrap">
-                <span className="whitespace-nowrap shrink-0">International Numbers</span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold whitespace-nowrap shrink-0 inline-flex items-center">
-                  Live Stock
-                </span>
-              </h1>
+             <div className="flex items-center gap-2.5 sm:gap-3 flex-nowrap">
+  <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-slate-900 whitespace-nowrap">
+    International Numbers
+  </h1>
+  <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold whitespace-nowrap shrink-0 inline-flex items-center">
+    Live Stock
+  </span>
+</div>
               <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
                 Activate virtual numbers for TikTok, WhatsApp, Telegram, Google, and 500+ apps. Instant SMS delivery with automatic refund if no code arrives.
               </p>
@@ -972,15 +998,38 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         {/* TAB 1: BUY NUMBER (COUNTRY FIRST FLOW) */}
         {activeTab === 'buy' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            
+
             {/* LEFT COLUMN: STEP 1 (COUNTRY) + STEP 2 (SERVICE) (7 cols) */}
             <div className="lg:col-span-7 space-y-6">
-              
-              {/* STEP 1: SELECT COUNTRY */}
+
+              {/* STEP 1: SELECT NUMBER SERVER */}
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">1</span>
+                  <h2 className="text-base font-black text-slate-900">Choose Number Server</h2>
+                </div>
+                <p className="text-xs text-slate-500 mb-4">Choose a provider server to view its live countries and number services.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button type="button" onClick={() => { availabilityRequestIdRef.current++; setSelectedServer('1'); setSelectedCountry(null); setSelectedService(null); setServices([]); setCountrySearch(''); setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null}); }} className={`rounded-2xl border p-4 text-left transition-all ${selectedServer === '1' ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
+                    <div className="font-black text-sm text-slate-900">Server 1</div>
+                    <div className="text-xs text-slate-500 mt-1">Xclusive · Combined number pools</div>
+                    {selectedServer === '1' && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
+                  </button>
+                  <button type="button" onClick={() => { availabilityRequestIdRef.current++; setSelectedServer('2'); setSelectedCountry(null); setSelectedService(null); setServices([]); setCountrySearch(''); setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null}); }} className={`rounded-2xl border p-4 text-left transition-all ${selectedServer === '2' ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
+                    <div className="font-black text-sm text-slate-900">Server 2</div>
+                    <div className="text-xs text-slate-500 mt-1">Logspanel</div>
+                    {selectedServer === '2' && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
+                  </button>
+                </div>
+              </div>
+
+              {/* STEP 2: SELECT COUNTRY */}
+              <div className={`bg-white border border-slate-200 rounded-3xl p-6 shadow-sm ${!selectedServer ? 'opacity-60' : ''}`}>
+                {!selectedServer ? <div className="text-xs text-slate-500">Choose a number server above to load its countries.</div> : <>
+
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">1</span>
+                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">2</span>
                     <h2 className="text-base font-black text-slate-900">Select Country</h2>
                   </div>
                   {selectedCountry && (
@@ -1005,9 +1054,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                   Choose the destination country for your virtual number:
                 </p>
 
-                {/* Popular Country Quick Chips */}
+                {/* Quick country choices are drawn only from the live supplier catalogue */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
-                  {POPULAR_COUNTRIES.map(c => {
+                  {countries.slice(0, 8).map(c => {
                     const isSelected = selectedCountry?.id === c.id;
                     return (
                       <button
@@ -1026,6 +1075,12 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                     );
                   })}
                 </div>
+
+                {countryLoadError && (
+                  <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {countryLoadError} <button type="button" className="font-bold underline ml-1" onClick={() => window.location.reload()}>Retry</button>
+                  </div>
+                )}
 
                 {/* Country Search Bar & Dropdown */}
                 <div className="relative">
@@ -1079,13 +1134,15 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                     </div>
                   )}
                 </div>
+
+                </>}
               </div>
 
-              {/* STEP 2: SELECT APP OR SERVICE */}
+              {/* STEP 3: SELECT APP OR SERVICE */}
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">2</span>
+                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">3</span>
                     <h2 className="text-base font-black text-slate-900">Select App or Service</h2>
                   </div>
                   {selectedService && (
@@ -1096,7 +1153,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                 </div>
 
                 {/* COUNTRY FIRST CONSTRAINT: If no country selected, display prompt */}
-                {!selectedCountry ? (
+                {!selectedServer ? (
+                  <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-8 text-center my-2"><p className="text-xs text-slate-500">Choose Server 1 or Server 2 above first.</p></div>
+                ) : !selectedCountry ? (
                   <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-8 text-center my-2">
                     <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3 border border-blue-100">
                       <Globe className="w-6 h-6" />
@@ -1157,6 +1216,11 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                     </div>
 
                     {/* Former Service Cards Grid */}
+                    {serviceLoadError && !loadingServices && (
+                      <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        {serviceLoadError}
+                      </div>
+                    )}
                     {loadingServices ? (
                       <div className="py-12 text-center text-xs text-slate-500 flex flex-col items-center justify-center gap-2">
                         <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
@@ -1164,7 +1228,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       </div>
                     ) : filteredServices.length === 0 ? (
                       <div className="py-8 text-center text-xs text-slate-500">
-                        No services matching "{serviceSearch}" for {selectedCountry.name}.
+                        No live supplier services are currently listed for {selectedCountry.name}. Please retry later.
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto overscroll-contain sp-overlay-scroll pr-1">
@@ -1259,7 +1323,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                     ) : availability.loading || availability.status === 'loading' ? (
                       <span className="text-blue-600 flex items-center gap-1.5 font-bold">
                         <div className="w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                        <span>Querying Provider...</span>
+                        <span>Checking service...</span>
                       </span>
                     ) : isVerifiedInStock ? (
                       <span className="text-emerald-600 font-bold flex items-center gap-1">
@@ -1274,12 +1338,12 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                     ) : availability.status === 'invalid_response' ? (
                       <span className="text-rose-600 font-bold flex items-center gap-1">
                         <AlertCircle className="w-3.5 h-3.5" />
-                        <span>Invalid Provider Response</span>
+                        <span>Invalid service response</span>
                       </span>
                     ) : (
                       <span className="text-rose-600 font-bold flex items-center gap-1">
                         <AlertCircle className="w-3.5 h-3.5" />
-                        <span>Provider Unavailable</span>
+                        <span>Service unavailable</span>
                       </span>
                     )}
                   </div>
@@ -1296,7 +1360,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       ) : (
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
                       )}
-                      <span>{availability.error}</span>
+                      <span>{sanitizeSupplierText(availability.error)}</span>
                     </div>
                   )}
 
@@ -1315,7 +1379,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       ) : availability.status === 'invalid_response' ? (
                         <span className="text-rose-600 font-normal">Invalid response format</span>
                       ) : (
-                        <span className="text-rose-600 font-normal">Provider unavailable</span>
+                        <span className="text-rose-600 font-normal">Service unavailable</span>
                       )}
                     </span>
                   </div>
@@ -1326,13 +1390,13 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                   <div>
                     <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Total Price (NGN)</div>
                     <div className="text-2xl font-black text-slate-900 mt-0.5">
-                      ₦{availability.price > 0 ? availability.price.toLocaleString('en-US') : '1,352'}
+                      {availability.price > 0 ? `₦${availability.price.toLocaleString('en-US')}` : 'Price unavailable'}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-[10px] text-emerald-600 font-bold flex items-center gap-1 justify-end">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Instant SMS</span>
+                      <span>Live SMS &amp; OTP</span>
                     </div>
                     <div className="text-[10px] text-slate-500 mt-0.5">100% Refund Guarantee</div>
                   </div>
@@ -1382,9 +1446,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                   ) : availability.status === 'out_of_stock' ? (
                     <span>Temporarily Out of Stock</span>
                   ) : availability.status === 'invalid_response' ? (
-                    <span>Provider Response Error • Retry</span>
+                    <span>Service response error • Retry</span>
                   ) : (
-                    <span>Provider Unavailable • Retry</span>
+                    <span>Service unavailable • Retry</span>
                   )}
                 </button>
 
@@ -1612,8 +1676,23 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                         </div>
                       </div>
 
+                      {/* USA WhatsApp cannot be cancelled before expiry */}
+                      {!hasCode &&
+                        providerOrderId &&
+                        String((order.customer_details as any)?.country_id) === '1' &&
+                        String((order.customer_details as any)?.service_id) === '900' && (
+                          <div className="mt-4 pt-3 border-t border-slate-100">
+                            <span className="text-[11px] text-slate-500">
+                              USA WhatsApp numbers cannot be cancelled early. If no SMS code arrives, this number will automatically expire after 20 minutes and the full amount will be refunded to your wallet.
+                            </span>
+                          </div>
+                        )}
+
                       {/* Cancel & Refund Controls */}
                       {!hasCode && providerOrderId && (
+                        String((order.customer_details as any)?.country_id) !== '1' ||
+                        String((order.customer_details as any)?.service_id) !== '900'
+                      ) && (
                         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
                           <span className="text-[11px] text-slate-500">
                             Haven't received SMS yet? You can cancel for an immediate full wallet refund.
@@ -1810,7 +1889,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
         {/* PURCHASE CONFIRMATION MODAL */}
         {showConfirmModal && selectedCountry && selectedService && (
-          <div 
+          <div
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
             onClick={(e) => { if (e.target === e.currentTarget) setShowConfirmModal(false); }}
             onTouchMove={(e) => { if (e.target === e.currentTarget) e.preventDefault(); }}
