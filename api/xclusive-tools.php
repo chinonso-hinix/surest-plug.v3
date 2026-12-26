@@ -44,7 +44,7 @@ function xtFetchPage(string $key, int $page): array {
 /** Locate the actual product list even if the supplier adds another data envelope. */
 function xtFindProducts($node, int $depth=0): array {
     if ($depth>6 || !is_array($node)) return [];
-    if (array_is_list($node) && count($node)>0) {
+    if (isset($node[0]) && is_array($node[0])) {
         $first=$node[0]??null;
         if (is_array($first) && (isset($first['id']) || isset($first['product_id'])) && (isset($first['name']) || isset($first['title'])) && (isset($first['price']) || isset($first['amount']))) return $node;
     }
