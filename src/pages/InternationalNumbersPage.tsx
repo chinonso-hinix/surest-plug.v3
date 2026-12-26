@@ -1044,12 +1044,12 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button type="button" onClick={() => { availabilityRequestIdRef.current++; setSelectedServer('1'); setSelectedCountry(null); setSelectedService(null); setServices([]); setCountrySearch(''); setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null}); }} className={`rounded-2xl border p-4 text-left transition-all ${selectedServer === '1' ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
                     <div className="font-black text-sm text-slate-900">Server 1</div>
-                    <div className="text-xs text-slate-500 mt-1">Xclusive · Combined number pools</div>
+                    <div className="text-xs text-slate-500 mt-1">Combined number pools</div>
                     {selectedServer === '1' && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
                   </button>
                   <button type="button" onClick={() => { availabilityRequestIdRef.current++; setSelectedServer('2'); setSelectedCountry(null); setSelectedService(null); setServices([]); setCountrySearch(''); setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null}); }} className={`rounded-2xl border p-4 text-left transition-all ${selectedServer === '2' ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
                     <div className="font-black text-sm text-slate-900">Server 2</div>
-                    <div className="text-xs text-slate-500 mt-1">Logspanel</div>
+                    <div className="text-xs text-slate-500 mt-1">Additional number server</div>
                     {selectedServer === '2' && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
                   </button>
                 </div>
