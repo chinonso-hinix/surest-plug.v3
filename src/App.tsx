@@ -507,10 +507,14 @@ export const App: React.FC = () => {
   };
 
   const handleAdjustUserBalance = (userId: number, amount: number, type: 'credit' | 'debit', reason: string) => {
-    triggerLoading('Auditing balance adjustment....', () => {
-      store.adjustUserBalance(userId, amount, type, reason);
+    triggerLoading('Auditing balance adjustment....', async () => {
+      const result = await store.adjustUserBalance(userId, amount, type, reason);
       refreshData();
-      alert(`User balance ${type === 'credit' ? 'credited' : 'debited'} successfully with audit log!`);
+      if (result.success) {
+        alert(`User balance ${type === 'credit' ? 'credited' : 'debited'} successfully with audit log!`);
+      } else {
+        alert(result.error || 'Wallet adjustment failed. No balance was changed.');
+      }
     });
   };
 
