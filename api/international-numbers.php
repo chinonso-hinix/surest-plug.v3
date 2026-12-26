@@ -767,7 +767,9 @@ if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
 
 if ($route === 'countries') {
     $merged=[]; $successfulSources=0; $sourceFailures=[];
-    $sources=[['xclusive',1],['xclusive',2]];
+    $requestedServer=(int)($_GET['server']??1);
+    if (!in_array($requestedServer,[1,2],true)) intl_json(['success'=>false,'error'=>'Invalid number server selection.'],400);
+    $sources=[['xclusive',$requestedServer]];
     foreach ($sources as [$provider,$server]) {
         $path='numbers/countries';
         if ($provider==='xclusive' && $server===2) $path.='?server_id=2';
@@ -797,7 +799,9 @@ if ($route === 'services') {
     $slug=intl_country_selection_slug((string)($_GET['country']??''));
     if ($slug==='') intl_json(['success'=>false,'error'=>'Choose a country first.'],400);
     $out=[]; $successfulSources=0; $sourceFailures=[];
-    $sources=[['xclusive',1],['xclusive',2]];
+    $requestedServer=(int)($_GET['server']??1);
+    if (!in_array($requestedServer,[1,2],true)) intl_json(['success'=>false,'error'=>'Invalid number server selection.'],400);
+    $sources=[['xclusive',$requestedServer]];
     foreach ($sources as [$provider,$server]) {
         $countryPath='numbers/countries';
         if ($provider==='xclusive' && $server===2) $countryPath.='?server_id=2';
@@ -829,7 +833,7 @@ if ($route === 'services') {
         }
     }
     if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
-    // Merge duplicate services across Xclusive's internal pools, retaining the cheapest valid option.
+    // De-duplicate repeated service rows within the selected Xclusive server.
     $uniqueServices=[];
     foreach ($out as $serviceRow) {
         $key='xclusive|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
