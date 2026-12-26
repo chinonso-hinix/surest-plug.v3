@@ -27,7 +27,7 @@ interface DashboardPageProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   onNavigate: (route: string) => void;
-  onSubmitDeposit: (amount: number, method: string, reference?: string, proof?: string) => void;
+  onSubmitDeposit: (amount: number, method: string, reference?: string, proof?: string) => Promise<string>;
   onCreateSupportTicket: (subject: string, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onReplySupportTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onUpdateProfile: (updates: Partial<User>) => void;
@@ -191,7 +191,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setProofUploadError('');
   };
 
-  const handleDepositSubmit = (e: React.FormEvent) => {
+  const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setDepositErrorNotice(null);
     setDepositSuccessNotice(null);
@@ -211,24 +211,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setProofUploadError('Please upload a payment receipt image proof.');
       return;
     }
-    
-    onSubmitDeposit(amountNum, depositMethod, depositRef, depositProof);
-    
-    const submittedRef = depositRef || `SP-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
-    setDepositSuccessNotice({
-      reference: submittedRef,
-      amount: amountNum
-    });
 
-    setDepositRef('');
-    setDepositProof('');
-    setProofFileName('');
-    setProofFileSize('');
-    
-    // Smoothly switch tab to transactions so the user immediately sees their ledger entry
-    setTimeout(() => {
-      onTabChange('transactions');
-    }, 1500);
+    try {
+      const submittedRef = await onSubmitDeposit(amountNum, depositMethod, depositRef, depositProof);
+      setDepositSuccessNotice({ reference: submittedRef, amount: amountNum });
+      setDepositRef('');
+      setDepositProof('');
+      setProofFileName('');
+      setProofFileSize('');
+      setTimeout(() => onTabChange('transactions'), 1500);
+    } catch (error: any) {
+      setDepositErrorNotice(error?.message || 'Funding request could not be submitted. Please try again.');
+    }
   };
 
   const handlePaystackPayment = async (e?: React.FormEvent) => {
