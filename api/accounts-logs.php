@@ -10,6 +10,18 @@ header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, X-Requested-With, Idempotency-Key');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') { http_response_code(204); exit; }
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
+    if ($origin !== '') {
+        $originHost = strtolower((string)parse_url($origin, PHP_URL_HOST));
+        $requestHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+        if ($originHost === '' || ($originHost !== $requestHost && $originHost !== preg_replace('/:\\d+$/', '', $requestHost))) {
+            http_response_code(403);
+            echo json_encode(['success'=>false,'error'=>'Cross-origin order requests are not allowed.']);
+            exit;
+        }
+    }
+}
 
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/logspoll_helpers.php';
@@ -163,6 +175,11 @@ try {
             if (!empty($saved['provider_order_id'])) alJson(['success'=>true,'duplicate'=>true,'data'=>['order_reference'=>$saved['order_reference'],'status'=>$saved['status']]]);
             alJson(['success'=>false,'duplicate'=>true,'code'=>'ORDER_RECONCILIATION_REQUIRED','order_reference'=>$saved['order_reference'],'status'=>$saved['status'],'error'=>'This order request is already reserved. Check Orders before trying again.'],202);
         }
+        // Even if a browser retry accidentally creates a new key, never start a
+        // second purchase for the same product while an earlier supplier order is unresolved.
+        $active = $pdo->prepare("SELECT order_reference,status FROM accounts_logs_orders WHERE user_id=? AND product_id=? AND status IN ('reserved','submitted','unknown','processing') ORDER BY created_at DESC LIMIT 1");
+        $active->execute([$userId,$productId]); $activeOrder = $active->fetch(PDO::FETCH_ASSOC);
+        if ($activeOrder) alJson(['success'=>false,'duplicate'=>true,'code'=>'ORDER_ALREADY_PENDING','order_reference'=>$activeOrder['order_reference'],'status'=>$activeOrder['status'],'error'=>'You already have an order for this account awaiting supplier confirmation. Check Orders before purchasing again.'],202);
         $catalog = alCatalog($server);
         if (!$catalog['ok']) alJson(['success'=>false,'error'=>$catalog['error']],503);
         $supplierProduct = null;
