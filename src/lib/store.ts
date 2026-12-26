@@ -2595,6 +2595,8 @@ class Store {
     if (!Number.isFinite(serverBalance) || serverBalance < 0) {
       return { success: false, error: 'The number was reserved, but the updated wallet balance could not be confirmed. Please refresh your wallet before retrying.' };
     }
+    const balanceAfter = serverBalance;
+    const balanceBefore = serverBalance + customerPrice;
     user.balance = serverBalance;
     this.users[userIndex] = user;
     if (this.currentUser && this.currentUser.id === userId) {
