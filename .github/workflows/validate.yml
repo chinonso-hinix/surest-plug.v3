@@ -1,0 +1,54 @@
+name: Validate Surest Plug
+on:
+  push:
+    branches:
+      - main
+      - refactor/international-xclusive-accounts-suppliers
+  pull_request:
+    branches:
+      - main
+      - refactor/international-xclusive-accounts-suppliers
+
+jobs:
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  php-and-ledger:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: surestplug_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql
+      - name: PHP syntax checks
+        run: find api config includes tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Accounts & Logs ledger integration test
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_DATABASE: surestplug_test
+          MYSQL_USER: root
+          MYSQL_PASSWORD: root
+        run: php tests/logspoll-ledger.integration.php
