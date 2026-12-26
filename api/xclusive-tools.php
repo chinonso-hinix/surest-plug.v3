@@ -1,7 +1,7 @@
 <?php
 /**
  * Surest Plug - Xclusive Tools and Pictures catalogue proxy.
- * Read-only: this endpoint never creates supplier orders or touches wallets.
+ * Read-only: never creates supplier orders or touches customer wallets.
  */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -22,8 +22,7 @@ if ($key === '') xtJson(['success'=>false,'code'=>'XCLUSIVE_NOT_CONFIGURED','err
 if (!function_exists('curl_init')) xtJson(['success'=>false,'error'=>'Server HTTP client is unavailable.'],503);
 
 function xtFetchPage(string $key, int $page): array {
-    $url = 'https://api.xclusiveplugs.com/api/v1/tools?page=' . $page;
-    $ch = curl_init($url);
+    $ch = curl_init('https://api.xclusiveplugs.com/api/v1/tools?page=' . $page);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER=>true,
         CURLOPT_HTTPHEADER=>['Accept: application/json','Authorization: Bearer '.$key],
@@ -31,49 +30,82 @@ function xtFetchPage(string $key, int $page): array {
         CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2
     ]);
     $raw=curl_exec($ch); $error=curl_error($ch); $status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
-    if ($raw===false) { error_log('Xclusive tools catalogue transport error: '.$error); throw new RuntimeException('Could not reach the tools catalogue.'); }
+    if ($raw===false) { error_log('Xclusive tools transport error: '.$error); throw new RuntimeException('Could not reach the tools catalogue.'); }
     $body=json_decode($raw,true);
-    if (!is_array($body)) { error_log('Xclusive tools catalogue returned non-JSON response; HTTP '.$status); throw new RuntimeException('The tools catalogue returned an unreadable response.'); }
+    if (!is_array($body)) { error_log('Xclusive tools returned non-JSON; HTTP '.$status); throw new RuntimeException('The tools catalogue returned an unreadable response.'); }
     if ($status<200 || $status>=300 || ($body['success']??true)===false || ($body['ok']??true)===false) {
-        $message=(string)($body['message']??$body['error']??'The tools catalogue is temporarily unavailable.');
-        error_log('Xclusive tools catalogue HTTP '.$status.': '.$message);
+        $message=(string)($body['message']??$body['error']??'Supplier unavailable');
+        error_log('Xclusive tools HTTP '.$status.': '.$message);
         throw new RuntimeException('The tools catalogue is temporarily unavailable.');
     }
     return $body;
 }
+
+/** Locate the actual product list even if the supplier adds another data envelope. */
+function xtFindProducts($node, int $depth=0): array {
+    if ($depth>6 || !is_array($node)) return [];
+    if (array_is_list($node) && count($node)>0) {
+        $first=$node[0]??null;
+        if (is_array($first) && (isset($first['id']) || isset($first['product_id'])) && (isset($first['name']) || isset($first['title'])) && (isset($first['price']) || isset($first['amount']))) return $node;
+    }
+    foreach ($node as $value) {
+        if (is_array($value)) {
+            $found=xtFindProducts($value,$depth+1);
+            if ($found) return $found;
+        }
+    }
+    return [];
+}
+function xtFindLastPage($node, int $depth=0): int {
+    if ($depth>6 || !is_array($node)) return 1;
+    if (isset($node['last_page']) && is_numeric($node['last_page'])) return max(1,(int)$node['last_page']);
+    foreach ($node as $value) if (is_array($value)) {
+        $found=xtFindLastPage($value,$depth+1);
+        if ($found>1) return $found;
+    }
+    return 1;
+}
 try {
     $first=xtFetchPage($key,1);
-    $payload=$first['data']??[];
-    $items=is_array($payload['data']??null)?$payload['data']:[];
-    $meta=is_array($payload['meta']??null)?$payload['meta']:[];
-    $lastPage=max(1,min(20,(int)($meta['last_page']??1)));
+    $items=xtFindProducts($first);
+    $lastPage=min(20,xtFindLastPage($first));
     for ($page=2;$page<=$lastPage;$page++) {
         $next=xtFetchPage($key,$page);
-        $nextItems=$next['data']['data']??[];
-        if (!is_array($nextItems)) throw new RuntimeException('The tools catalogue returned an unexpected page format.');
+        $nextItems=xtFindProducts($next);
+        if (!$nextItems) throw new RuntimeException('The supplier returned an unexpected catalogue page format.');
         $items=array_merge($items,$nextItems);
     }
-    $tools=[]; $pictures=[];
+    $tools=[]; $pictures=[]; $typeCounts=[];
     foreach ($items as $item) {
-        if (!is_array($item) || !isset($item['id'],$item['name'],$item['price'])) continue;
-        $type=(string)($item['type']??'');
-        $image=(string)($item['image']??'');
+        if (!is_array($item)) continue;
+        $type=strtolower(trim((string)($item['type']??$item['product_type']??'')));
+        $typeCounts[$type]=($typeCounts[$type]??0)+1;
+        $price=$item['price']??$item['amount']??0;
+        $image=(string)($item['image']??$item['thumbnail']??'');
         if (preg_match('/\]\((https?:\/\/[^)]+)\)/',$image,$match)) $image=$match[1];
         $clean=[
-            'id'=>(int)$item['id'], 'type'=>$type, 'name'=>(string)$item['name'],
-            'description'=>isset($item['description'])?(string)$item['description']:'',
-            'image'=>$image, 'price'=>(float)$item['price'],
+            'id'=>(int)($item['id']??$item['product_id']??0),
+            'type'=>$type,
+            'name'=>(string)($item['name']??$item['title']??''),
+            'description'=>(string)($item['description']??''),
+            'image'=>$image,
+            'price'=>(float)$price,
             'currency'=>(string)($item['currency']??'NGN'),
             'number_of_pictures'=>(int)($item['number_of_pictures']??0),
             'number_of_videos'=>(int)($item['number_of_videos']??0),
-            'available'=>(bool)($item['available']??false)
+            'available'=>filter_var($item['available']??$item['is_available']??true,FILTER_VALIDATE_BOOLEAN)
         ];
-        if ($type==='tool') $tools[]=$clean;
-        elseif ($type==='picture') $pictures[]=$clean;
+        if ($type==='tool' || $type==='tools') $tools[]=$clean;
+        elseif ($type==='picture' || $type==='pictures') $pictures[]=$clean;
     }
     usort($tools,fn($a,$b)=>$a['price']<=>$b['price']);
     usort($pictures,fn($a,$b)=>$a['price']<=>$b['price']);
-    xtJson(['success'=>true,'data'=>['tools'=>$tools,'pictures'=>$pictures,'total'=>count($tools)+count($pictures),'pages_fetched'=>$lastPage]]);
+    if (!$items) {
+        $topKeys=array_slice(array_keys($first),0,20);
+        error_log('Xclusive tools empty catalogue parse; top-level keys: '.implode(',', $topKeys));
+        xtJson(['success'=>false,'code'=>'XCLUSIVE_CATALOGUE_FORMAT','error'=>'The supplier catalogue format could not be read.','diagnostic'=>['top_level_keys'=>$topKeys,'pages_detected'=>$lastPage]],502);
+    }
+    xtJson(['success'=>true,'data'=>['tools'=>$tools,'pictures'=>$pictures,'total'=>count($tools)+count($pictures),'pages_fetched'=>$lastPage,'type_counts'=>$typeCounts]]);
 } catch (Throwable $e) {
     error_log('Xclusive tools catalogue error: '.$e->getMessage());
     xtJson(['success'=>false,'error'=>$e->getMessage()],503);
