@@ -129,10 +129,12 @@ export const App: React.FC = () => {
       refreshData();
     });
 
-    getPHPCurrentUser().then((res) => {
+    getPHPCurrentUser().then(async (res) => {
     if (res.success && res.user) {
       const syncedUser = store.syncServerUser(res.user);
       setCurrentUser(syncedUser);
+      refreshData();
+      await store.syncAccountsLogsOrders(syncedUser.id);
       refreshData();
     }
   }).catch(() => {});
