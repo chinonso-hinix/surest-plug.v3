@@ -152,6 +152,8 @@ try {
         if ($action === 'products') {
             $category = trim((string)($_GET['category'] ?? ''));
             if ($category !== '' && strtolower($category) !== 'all') $mapped = array_values(array_filter($mapped, fn($p) => strcasecmp($p['category'], $category) === 0));
+            // Always present the cheapest accounts first, with stable title ordering for equal prices.
+            usort($mapped, static fn($a,$b) => ((float)$a['price'] <=> (float)$b['price']) ?: strcasecmp((string)$a['title'],(string)$b['title']));
             alJson(['success'=>true,'data'=>$mapped,'pagination'=>['page'=>1,'pages'=>1,'total'=>count($mapped),'has_more'=>false]]);
         }
         $groups = [];
