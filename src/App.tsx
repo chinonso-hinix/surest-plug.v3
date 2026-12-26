@@ -15,7 +15,7 @@ import {
   onFirebaseAuthStateChanged 
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser, logoutPHP } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, getPHPUsers, logoutPHP } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -221,6 +221,17 @@ export const App: React.FC = () => {
           const syncedUser = store.syncServerUser(res.user);
           setCurrentUser(syncedUser);
           refreshData();
+
+          // The MySQL users table is authoritative for the admin user list.
+          // Never rely on this device's cached/local user array for admin counts.
+          if (syncedUser.role === 'admin') {
+            const usersResult = await getPHPUsers();
+            if (!expired && usersResult.success && Array.isArray(usersResult.users)) {
+              store.syncServerUsers(usersResult.users);
+              refreshData();
+            }
+          }
+
           await store.syncAccountsLogsOrders(syncedUser.id);
           refreshData();
         }
