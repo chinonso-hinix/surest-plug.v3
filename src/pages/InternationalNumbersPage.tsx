@@ -36,6 +36,40 @@ import {
   Zap
 } from 'lucide-react';
 
+// Play a short, dependency-free alert when a new OTP arrives.
+function playOtpNotificationSound(): void {
+  try {
+    const AudioContextConstructor = window.AudioContext;
+    if (!AudioContextConstructor) return;
+    const context = new AudioContextConstructor();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(880, context.currentTime);
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.22);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.24);
+    oscillator.onended = () => { void context.close().catch(() => undefined); };
+  } catch {
+    // Audio is optional; OTP polling must continue if sound is unavailable.
+  }
+}
+
+// Keep supplier error messages readable and prevent markup/control characters
+// from leaking into the customer-facing status banner.
+function sanitizeSupplierText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\\u0000-\\u001F\\u007F]/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim()
+    .slice(0, 500);
+}
+
 interface InternationalNumbersPageProps {
   currentUser: User | null;
   onNavigate: (route: string, params?: any) => void;
