@@ -1929,7 +1929,7 @@ class Store {
    */
   public async fetchIntlCountries(server?: string): Promise<{ success: boolean; countries?: IntlCountry[]; error?: string }> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), 22000);
     try {
       const countriesUrl = server ? `/api/international-numbers/countries?server=${encodeURIComponent(server)}` : "/api/international-numbers/countries";
       const res = await fetch(countriesUrl, { signal: controller.signal });
