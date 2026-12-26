@@ -59,7 +59,7 @@ function alRequest(array $provider, string $path, ?array $payload = null, ?strin
     $balanceReject = (bool)preg_match('/insufficient.{0,40}(balance|fund|credit)|(?:low|empty|not enough).{0,30}(balance|fund|credit)/i', $message);
     if ($status < 200 || $status >= 300 || ($body['success'] ?? true) === false || ($body['ok'] ?? true) === false || $balanceReject) {
         // Both suppliers document 409 as a confirmed rejected order; other conflicts remain ambiguous.
-        $definitive = $balanceReject || ($status === 409 && $payload !== null);
+        $definitive = $balanceReject || ($status === 409 && $payload !== null && ($provider['name'] ?? '') === 'logspanel');
         return ['ok' => false, 'status' => $status, 'ambiguous' => !$definitive && ($payload !== null || $status >= 500 || $status === 0),
             'definitive_rejection' => $definitive, 'error' => (string)($body['message'] ?? $body['error'] ?? $body['detail'] ?? 'Supplier request failed.'), 'body' => $body];
     }
