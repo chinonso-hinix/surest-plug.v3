@@ -796,7 +796,12 @@ if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
 }
 
 if ($route === 'countries') {
-    $merged=[]; $successfulSources=0; $sourceFailures=[]; $availableServers=[];
+    // Site Server 1 lists countries with any live Xclusive pool. Site Server 2
+    // lists only countries available from at least two pools, so customers
+    // cannot select a country that has no second-cheapest option.
+    $requestedServer=(int)($_GET['server']??1);
+    if (!in_array($requestedServer,[1,2],true)) intl_json(['success'=>false,'error'=>'Invalid number server selection.'],400);
+    $merged=[]; $countryPools=[]; $successfulSources=0; $sourceFailures=[];
     $sources=intl_supplier_server_ids();
     foreach ($sources as $server) {
         $path='numbers/countries';
@@ -807,10 +812,10 @@ if ($route === 'countries') {
             continue;
         }
         $successfulSources++;
-        $availableServers[]=(string)$server;
         foreach (intl_supplier_rows($response) as $c) {
             $name=trim((string)($c['name']??$c['country_name']??'')); if ($name==='') continue;
             $slug=intl_supplier_country_slug($c); if ($slug==='') continue;
+            $countryPools[$slug][(int)$server]=true;
             if (!isset($merged[$slug])) $merged[$slug]=[
                 'id'=>'spn_country|'.$slug,'name'=>$name,
                 'code'=>strtoupper((string)($c['short']??$c['code']??$c['iso2']??'')),
@@ -819,8 +824,14 @@ if ($route === 'countries') {
             ];
         }
     }
+    $hasSecondServer=false;
+    foreach ($countryPools as $poolSet) if (count($poolSet)>=2) { $hasSecondServer=true; break; }
+    if ($requestedServer===2) {
+        $merged=array_filter($merged,fn($country,$slug)=>count($countryPools[$slug]??[])>=2,ARRAY_FILTER_USE_BOTH);
+    }
     $out=array_values($merged); usort($out,fn($a,$b)=>strcmp($a['name'],$b['name']));
-    if ($successfulSources===0 || !$out) intl_json(['success'=>false,'error'=>'The live number country catalogue could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
+    if ($successfulSources===0 || (!$out && $requestedServer===1)) intl_json(['success'=>false,'error'=>'The live number country catalogue could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
+    $availableServers=['1']; if ($hasSecondServer) $availableServers[]='2';
     intl_json(['success'=>true,'data'=>$out,'servers'=>$availableServers,'partial'=>count($sourceFailures)>0]);
 }
 
@@ -867,7 +878,10 @@ if ($route === 'services') {
     // Keep the cheapest row from each supplier pool, then rank pool options by live price.
     $servicePools=[];
     foreach ($out as $serviceRow) {
-        $key='xclusive|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
+        // Match pools by normalized service name. Supplier categories can differ
+        // between pools even when the underlying activation service is identical.
+        $serviceNameKey=preg_replace('/[^a-z0-9]+/','',strtolower(trim((string)$serviceRow['service_name'])));
+        $key='xclusive|'.$serviceNameKey;
         $parts=explode('|',(string)$serviceRow['id'],5);
         $pool=(int)($parts[2]??0);
         if (!in_array($pool,$sources,true)) continue;
