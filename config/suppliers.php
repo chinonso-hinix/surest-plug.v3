@@ -13,7 +13,17 @@ if (is_file($serverConfigPath)) {
     if (is_array($loaded)) $serverConfig = $loaded;
 }
 
-return [
+$defaults = [
     'XCLUSIVEPLUGS_API_KEY' => trim((string)($serverConfig['XCLUSIVEPLUGS_API_KEY'] ?? getenv('XCLUSIVEPLUGS_API_KEY') ?: '')),
     'LOGSPANEL_API_KEY' => trim((string)($serverConfig['LOGSPANEL_API_KEY'] ?? getenv('LOGSPANEL_API_KEY') ?: '')),
 ];
+ 
+// Production server_config.php takes precedence over repository defaults.
+// Environment variables are supported for hosts that configure secrets there.
+$environment = [];
+foreach (['XCLUSIVEPLUGS_API_KEY', 'LOGSPANEL_API_KEY'] as $name) {
+    $value = getenv($name);
+    if ($value !== false && trim((string)$value) !== '') $environment[$name] = trim((string)$value);
+}
+return array_merge($defaults, $environment, $serverConfig);
+
