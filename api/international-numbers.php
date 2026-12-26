@@ -954,7 +954,7 @@ if ($route === 'purchase' && $method === 'POST') {
     $prefix='x'.$server.'_';
     $providerOrderId=$prefix.$rawOrderId;
     $serviceName=trim((string)($pd['service_name']??$input['service_name']??'International Number'));
-    $serviceName=preg_replace('/\s*[·-]\s*Server [12].*$/u','',$serviceName);
+    $serviceName=preg_replace('/\s*[·-]\s*Server \d+.*$/u','',$serviceName);
     $countryName=trim((string)($pd['country_name']??''));
     if ($countryName==='') $countryName=intl_resolve_supplier_country_name($selection);
     if ($serviceName==='') $serviceName='International Number';
