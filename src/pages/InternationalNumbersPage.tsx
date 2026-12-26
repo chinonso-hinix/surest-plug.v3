@@ -429,8 +429,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         const sRes = await store.fetchIntlServices(selectedCountry.id, selectedServer);
         if (!isMounted) return;
         if (sRes.success && sRes.services) {
-          setServices(sRes.services);
-          setServiceLoadError(sRes.services.length ? null : 'No live number services are currently listed for this country.');
+          const uniqueServices = Array.from(new Map(sRes.services.map(service => [String(service.id), service])).values());
+          setServices(uniqueServices);
+          setServiceLoadError(uniqueServices.length ? null : 'No live number services are currently listed for this country.');
         } else {
           setServices([]);
           setSelectedService(null);
