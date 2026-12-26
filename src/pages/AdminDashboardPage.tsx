@@ -524,6 +524,22 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     [transactions]
   );
 
+  // Keep the Admin order queue newest-first even when an imported order has
+  // a missing or invalid timestamp; use the monotonically increasing order ID
+  // as a deterministic fallback without mutating the source array.
+  const sortedOrders = React.useMemo(
+    () => [...orders].sort((a, b) => {
+      const aTime = new Date(a.created_at || '').getTime();
+      const bTime = new Date(b.created_at || '').getTime();
+      const aValid = Number.isFinite(aTime);
+      const bValid = Number.isFinite(bTime);
+      if (aValid && bValid && aTime !== bTime) return bTime - aTime;
+      if (aValid !== bValid) return aValid ? -1 : 1;
+      return Number(b.id) - Number(a.id);
+    }),
+    [orders]
+  );
+
   // Metrics
   // Today's Total Sales: calculates all completed/paid sales made during CURRENT CALENDAR DAY in Africa/Lagos
   const isSaleTransaction = (t: Transaction) => {
@@ -1320,7 +1336,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 {orders.length === 0 ? (
                   <div className="p-12 text-center text-slate-400">No customer orders recorded yet.</div>
                 ) : (
-                  orders.map((o, oIdx) => {
+                  sortedOrders.map((o, oIdx) => {
                     const isSmm = o.category === 'boosting' || Boolean(o.customer_details?.smm_order_id);
                     const smmId = o.customer_details?.smm_order_id;
                     const providerCost = typeof o.customer_details?.provider_cost === 'number' ? o.customer_details.provider_cost : (isSmm ? o.amount * 0.7 : 0);
