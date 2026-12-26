@@ -148,9 +148,32 @@ export const App: React.FC = () => {
     }
   };
 
+  const refreshDepositsFromServer = async () => {
+    try {
+      const response = await fetch('/api/deposits.php', { cache: 'no-store', credentials: 'include' });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.deposits)) {
+        throw new Error(result.error || 'Unable to load funding requests.');
+      }
+      store.syncServerDeposits(result.deposits as Deposit[]);
+      setDeposits(store.getDeposits());
+      return true;
+    } catch (error) {
+      console.warn('[Deposits] MySQL funding request sync failed:', error);
+      return false;
+    }
+  };
+
   useEffect(() => {
-    if (currentUser?.id && (currentRoute === 'admin' || currentRoute === 'dashboard')) {
-      void refreshSupportTicketsFromServer();
+    if (!currentUser?.id || (currentRoute !== 'admin' && currentRoute !== 'dashboard')) return;
+    void Promise.all([refreshSupportTicketsFromServer(), refreshDepositsFromServer()]);
+
+    // Keep the Admin deposit queue current while the dashboard is open.
+    if (currentRoute === 'admin' && currentUser.role === 'admin') {
+      const refreshTimer = window.setInterval(() => {
+        void refreshDepositsFromServer();
+      }, 15000);
+      return () => window.clearInterval(refreshTimer);
     }
   }, [currentUser?.id, currentUser?.role, currentRoute]);
 
@@ -565,23 +588,39 @@ export const App: React.FC = () => {
     });
   };
 
-  // Deposit Submit Handler
-  const handleDepositSubmit = (amount: number, method: string, reference?: string, proof?: string) => {
-    if (!currentUser) return;
-    if (!amount || isNaN(amount) || amount < 1000) {
-      alert('Minimum funding amount is ₦1,000.');
-      return;
-    }
-    triggerLoading('Submitting deposit for review....', () => {
-      const res = store.createDeposit(currentUser.id, amount, method, reference, proof);
-      if (res && res.error) {
-        alert(res.error);
-        return;
+  // Manual bank funding requests are written to MySQL so every Admin session can review them.
+  const handleDepositSubmit = async (
+    amount: number, method: string, reference?: string, proof?: string
+  ): Promise<string> => {
+    if (!currentUser) throw new Error('Please sign in again before submitting a funding request.');
+    if (!amount || !Number.isFinite(amount) || amount < 1000) throw new Error('Minimum funding amount is ₦1,000.');
+    setLoadingMessage('Submitting deposit for review....');
+    setIsLoading(true);
+    try {
+      const response = await fetch('/api/deposits.php', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          payment_method: method,
+          payment_reference: reference || '',
+          proof_image: proof || ''
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !result.deposit) {
+        throw new Error(result.error || 'Funding request could not be submitted.');
       }
+      const savedDeposit = store.syncPendingDepositFromServer(result.deposit as Deposit, currentUser.firebase_uid);
       refreshData();
+      setDeposits(store.getDeposits());
       setDashboardTab('transactions');
       setCurrentRoute('dashboard');
-    });
+      return savedDeposit.deposit_reference;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Support Ticket Handlers
@@ -686,21 +725,46 @@ export const App: React.FC = () => {
   };
 
   const handleApproveDeposit = (depositId: number) => {
-    triggerLoading('Approving deposit and crediting user....', () => {
-      const res = store.approveDeposit(depositId);
-      refreshData();
-      if (res.success) {
+    triggerLoading('Approving deposit and crediting user....', async () => {
+      try {
+        const response = await fetch('/api/deposits.php?action=approve', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deposit_id: depositId })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true || !result.deposit) {
+          throw new Error(result.error || 'Failed to approve deposit.');
+        }
+        store.syncApprovedDepositFromServer(result.deposit as Deposit);
+        const usersResult = await getPHPUsers();
+        if (usersResult.success && Array.isArray(usersResult.users)) store.syncServerUsers(usersResult.users);
+        await refreshDepositsFromServer();
+        refreshData();
         alert('Deposit approved and user wallet balance credited!');
-      } else {
-        alert(res.error || 'Failed to approve deposit.');
+      } catch (error: any) {
+        alert(error?.message || 'Failed to approve deposit. No wallet balance was changed.');
       }
     });
   };
 
   const handleRejectDeposit = (depositId: number) => {
-    triggerLoading('Rejecting deposit....', () => {
-      store.rejectDeposit(depositId);
-      refreshData();
+    triggerLoading('Rejecting deposit....', async () => {
+      try {
+        const response = await fetch('/api/deposits.php?action=reject', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deposit_id: depositId })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.error || 'Failed to reject deposit.');
+        }
+        await refreshDepositsFromServer();
+        refreshData();
+      } catch (error: any) {
+        alert(error?.message || 'Failed to reject deposit.');
+      }
     });
   };
 

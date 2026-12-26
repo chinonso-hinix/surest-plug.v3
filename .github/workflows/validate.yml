@@ -6,6 +6,7 @@ on:
       - refactor/international-xclusive-accounts-suppliers
       - fix/international-number-server2-discovery
       - fix/admin-support-transactions-number-cancel
+      - fix/manual-funding-admin-visibility
   pull_request:
     branches:
       - main
