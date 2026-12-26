@@ -184,7 +184,6 @@ export const App: React.FC = () => {
 
     const unsubscribeStore = store.subscribe(() => {
       refreshData();
-      if (store.getCurrentUser()) markActivity();
     });
 
     let startupLastActivity = 0;
@@ -194,8 +193,7 @@ export const App: React.FC = () => {
 
     if (
       startupLastActivity > 0 &&
-      Date.now() - startupLastActivity >= SESSION_TIMEOUT_MS &&
-      store.getCurrentUser()
+      Date.now() - startupLastActivity >= SESSION_TIMEOUT_MS
     ) {
       void expireSession();
     } else {
