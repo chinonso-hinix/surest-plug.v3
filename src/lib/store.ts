@@ -3781,6 +3781,54 @@ class Store {
   }
 
   // Production MySQL synchronization
+  public async adjustUserBalance(
+    userId: number,
+    amount: number,
+    type: 'credit' | 'debit',
+    reason: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const result = await this.safeApiFetch<{
+      user?: { id: number; balance: number };
+      transaction?: Transaction;
+    }>('/api/admin-wallet-adjustment.php', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, amount, type, reason })
+    });
+
+    if (!result.success || !result.data?.user || !result.data?.transaction) {
+      return { success: false, error: result.error || 'Wallet adjustment was not confirmed by the server.' };
+    }
+
+    const updatedUser = result.data.user;
+    const userIndex = this.users.findIndex(user => user.id === Number(updatedUser.id));
+    if (userIndex !== -1) {
+      this.users[userIndex] = {
+        ...this.users[userIndex],
+        balance: Number(updatedUser.balance)
+      };
+    }
+    if (this.currentUser?.id === Number(updatedUser.id)) {
+      this.currentUser = { ...this.currentUser, balance: Number(updatedUser.balance) };
+      saveToStorage(STORAGE_KEYS.AUTH, this.currentUser);
+    }
+
+    this.transactions.unshift({
+      ...result.data.transaction,
+      id: Number(result.data.transaction.id),
+      user_id: Number(result.data.transaction.user_id),
+      amount: Number(result.data.transaction.amount),
+      balance_before: Number(result.data.transaction.balance_before),
+      balance_after: Number(result.data.transaction.balance_after),
+      status: 'successful'
+    });
+
+    this.save();
+    this.notify();
+    return { success: true };
+  }
+
   public syncServerUsers(users: User[]): void {
     if (!Array.isArray(users)) return;
 
