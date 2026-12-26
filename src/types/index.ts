@@ -322,6 +322,9 @@ export interface CartlogsProduct {
   features?: string[];
   created_at?: string;
   updated_at?: string;
+  /** Legacy CartLogs pagination metadata retained for existing order requests. */
+  catalog_page?: number;
+  category_slug?: string;
 }
 
 export interface CartlogsOrderCredentials {
