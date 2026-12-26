@@ -927,7 +927,7 @@ if ($route === 'purchase' && $method === 'POST') {
         if ($candidate!==false && $candidate>$purchasedTimestamp) $expiryTimestamp=$candidate;
     }
     if ($expiryTimestamp===null) {
-        foreach (['expires_in_seconds','expiry_seconds','ttl_seconds'] as $key) {
+        foreach (['expires_in_seconds','expiry_seconds','ttl_seconds','time_left','remaining_seconds'] as $key) {
             if (isset($pd[$key]) && is_numeric($pd[$key]) && (float)$pd[$key]>0) {
                 $expiryTimestamp=$purchasedTimestamp+(int)$pd[$key]; break;
             }
