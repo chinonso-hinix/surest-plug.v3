@@ -18,6 +18,26 @@ function assertSameValue($expected, $actual, string $message): void {
     }
 }
 
+// Both documented Accounts & Logs suppliers return credentials under "items".
+$xclusiveResponse = lpNormalizeProviderResponse([
+    'data' => ['order_id' => 'xclusive-order-100', 'status' => 'completed',
+        'items' => [['details' => ['email' => 'xclusive@example.test', 'password' => 'x-pass']]]]
+]);
+assertSameValue('xclusive-order-100', $xclusiveResponse['order_id'] ?? null, 'Xclusive order IDs must normalize.');
+assertSameValue('completed', $xclusiveResponse['fulfillment_status'] ?? null, 'Xclusive completion status must normalize.');
+assertSameValue('paid', $xclusiveResponse['payment_status'] ?? null, 'Completed supplier orders must normalize as paid.');
+assertSameValue('xclusive@example.test', lpCredentialsFromItems($xclusiveResponse['order_items'] ?? [])['email'] ?? null, 'Xclusive item details must reach the common credential parser.');
+
+$logsPanelResponse = lpNormalizeProviderResponse([
+    'order' => ['id' => 'logspanel-order-200', 'status' => 'processing',
+        'items' => [['credentials' => ['username' => 'panel-user', 'password' => 'panel-pass']]]]
+]);
+assertSameValue('logspanel-order-200', $logsPanelResponse['order_id'] ?? null, 'LogsPanel order IDs must normalize.');
+assertSameValue('processing', $logsPanelResponse['fulfillment_status'] ?? null, 'LogsPanel processing status must normalize.');
+assertSameValue('pending', $logsPanelResponse['payment_status'] ?? null, 'Non-completed supplier orders must not be marked paid.');
+assertSameValue('panel-user', lpCredentialsFromItems($logsPanelResponse['order_items'] ?? [])['username'] ?? null, 'LogsPanel credentials must reach the common credential parser.');
+
+
 $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
 $pdo->exec('DROP TABLE IF EXISTS accounts_logs_orders');
 $pdo->exec('DROP TABLE IF EXISTS transactions');
