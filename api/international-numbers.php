@@ -1042,8 +1042,8 @@ if ($route === 'cancel' && $method === 'POST') {
         intl_json(['success'=>true,'refunded'=>true,'data'=>intl_order_row($row)]);
     }
 
-    if (intl_is_usa_whatsapp($row) && !empty($row['expires_at']) && strtotime($row['expires_at']) > time()) {
-        intl_json(['success'=>false,'error'=>'USA WhatsApp numbers cannot be cancelled before the 20-minute expiry. The number will automatically expire and be refunded if no SMS code arrives.'],400);
+    if (intl_is_usa_whatsapp($row)) {
+        intl_json(['success'=>false,'error'=>'USA WhatsApp activations cannot be manually cancelled. They remain active until the supplier expires them and are refunded if no SMS code arrives.'],400);
     }
     if (in_array($row['normalized_status'],['received','completed'],true) || !empty($row['sms'])) {
         intl_json(['success'=>false,'error'=>'This number has already received a verification code and cannot be cancelled.'],400);
@@ -1112,9 +1112,33 @@ if ($route === 'process-expired' && $method === 'POST') {
     $processed=0;
     foreach ($rows as $row) {
         $provider=intl_supplier_order_request($row,'status');
+        $normalized=null;
         if (!empty($provider['success'])) {
             [$normalized,$label,$code,$fullSms]=intl_sync_status($pdo,$row,$provider);
             if ($code) continue;
+        }
+
+        // USA WhatsApp must never be cancelled by our timer. Wait for the
+        // supplier's own status to report expiry/cancellation, then refund.
+        if (intl_is_usa_whatsapp($row)) {
+            if (in_array($normalized,['cancelled','refunded','expired'],true)) {
+                try {
+                    $pdo->beginTransaction();
+                    $fresh=$pdo->prepare("SELECT * FROM international_number_orders WHERE id=? FOR UPDATE");
+                    $fresh->execute([(int)$row['id']]);
+                    $locked=$fresh->fetch();
+                    if ($locked && !$locked['refunded']) {
+                        $ref=intl_refund_locked($pdo,$locked,'International number expired');
+                        $pdo->prepare("UPDATE international_number_orders SET refunded=1,refund_transaction_reference=?,cancelled_at=IFNULL(cancelled_at,NOW()),cancellation_pending=0 WHERE id=?")
+                            ->execute([$ref,(int)$row['id']]);
+                    }
+                    $pdo->commit();
+                    $processed++;
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                }
+            }
+            continue;
         }
 
         $cancel=intl_supplier_order_request($row,'cancel');
