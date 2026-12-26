@@ -1,14 +1,14 @@
 <?php
 /**
  * Surest Plug - International Numbers API
- * Server-authoritative Xclusive + Logspanel integration for InfinityFree/PHP; legacy InstantNums orders remain supported.
+ * Server-authoritative Xclusive Plugs integration for new International Number orders; legacy supplier orders remain trackable.
  */
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/app_config.php';
 require_once __DIR__ . '/../includes/security.php';
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../config/instantnums.php'; // Legacy order-status compatibility only. New catalogues and purchases use Xclusive + Logspanel.
+require_once __DIR__ . '/../config/instantnums.php'; // Legacy order-status compatibility only. New catalogues and purchases use Xclusive Plugs.
 require_once __DIR__ . '/../config/suppliers.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -505,8 +505,8 @@ function intl_sync_status($pdo, $row, $provider) {
 
 
 /* -------------------------------------------------------------------------
- * International Numbers: Xclusive Server 1 (both internal pools) + Logspanel
- * Customer-facing labels: Server 1 = Xclusive; Server 2 = Logspanel.
+ * International Numbers: Xclusive Plugs only. Its two internal pools are merged
+ * behind one customer-facing catalogue; no supplier/server selector is exposed.
  * ------------------------------------------------------------------------- */
 function intl_supplier_request(string $provider, string $path, string $method='GET', array $payload=[]): array {
     $cfg = require __DIR__ . '/../config/suppliers.php';
@@ -590,7 +590,7 @@ function intl_parse_number_selection(string $id): ?array {
     $provider = $p[1] === 'x' ? 'xclusive' : '';
     $server = (int)$p[2];
     if (!$provider || !in_array($server,[1,2],true)) return null;
-    return ['provider'=>$provider,'internal_server'=>$server,'country_id'=>$p[3],'service_id'=>$p[4],'customer_server'=>$provider==='xclusive'?'Server 1':'Server 2'];
+    return ['provider'=>$provider,'internal_server'=>$server,'country_id'=>$p[3],'service_id'=>$p[4]];
 }
 function intl_supplier_service_rows(string $provider, int $serverId, string $countryId): array {
     $path='numbers/services?country_id='.rawurlencode($countryId);
@@ -619,16 +619,7 @@ function intl_supplier_quote(array $selection): array {
         if ($price===null) return ['success'=>false,'error'=>'Supplier returned no valid NGN quote.'];
         return ['success'=>true,'cost_ngn'=>$price,'stock'=>$stock,'raw'=>$d];
     }
-    $rows=intl_supplier_service_rows('logspanel',2,$countryId);
-    $cheapest=null; $cheapestPrice=null;
-    foreach ($rows as $row) {
-        if (intl_service_id($row)!==$serviceId) continue;
-        $price=intl_service_price($row);
-        if ($price===null) continue;
-        if ($cheapestPrice===null || $price<$cheapestPrice) { $cheapest=$row; $cheapestPrice=$price; }
-    }
-    if ($cheapest===null) return ['success'=>false,'error'=>'The selected number service is no longer available.'];
-    return ['success'=>true,'cost_ngn'=>$cheapestPrice,'stock'=>intl_service_stock($cheapest),'raw'=>$cheapest];
+    return ['success'=>false,'error'=>'Only Xclusive Plugs is enabled for new International Number purchases.'];
 }
 function intl_supplier_order_request(array $row, string $action): array {
     $key=(string)($row['provider_key']??'instantnums');
@@ -776,7 +767,6 @@ if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
 
 if ($route === 'countries') {
     $merged=[]; $successfulSources=0; $sourceFailures=[];
-    $customerServer=(string)($_GET['server']??'');
     $sources=[['xclusive',1],['xclusive',2]];
     foreach ($sources as [$provider,$server]) {
         $path='numbers/countries';
@@ -807,9 +797,8 @@ if ($route === 'services') {
     $slug=intl_country_selection_slug((string)($_GET['country']??''));
     if ($slug==='') intl_json(['success'=>false,'error'=>'Choose a country first.'],400);
     $out=[]; $successfulSources=0; $sourceFailures=[];
-    $customerServer=(string)($_GET['server']??'');
-    $sources=[['xclusive',1,''],['xclusive',2,'']];
-    foreach ($sources as [$provider,$server,$label]) {
+    $sources=[['xclusive',1],['xclusive',2]];
+    foreach ($sources as [$provider,$server]) {
         $countryPath='numbers/countries';
         if ($provider==='xclusive' && $server===2) $countryPath.='?server_id=2';
         $countryResponse=intl_supplier_request($provider,$countryPath);
@@ -833,18 +822,16 @@ if ($route === 'services') {
             $sid=intl_service_id($item); $name=intl_service_name($item); $cost=intl_service_price($item);
             if ($sid==='' || $name==='' || $cost===null) continue;
             $retail=round($cost+1500,2); $stock=intl_service_stock($item);
-            $providerCode=$provider==='xclusive'?'x':'l'; $internalServer=$provider==='xclusive'?(int)$server:2;
+            $providerCode='x'; $internalServer=(int)$server;
             $id='spn_sel|'.$providerCode.'|'.$internalServer.'|'.$countryId.'|'.$sid;
             $display=$name.' · ₦'.number_format($retail,2);
             $out[]=['id'=>$id,'name'=>$display,'service_name'=>$name,'category'=>(string)($item['category']??'other'),'price'=>$retail,'stock'=>$stock,'popular'=>(bool)($item['popular']??false)];
         }
     }
     if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
-    // For LogsPanel, collapse its multiple price variants to one cheapest option per service.
-    // Keep the selected supplier service ID from the cheapest row so checkout uses that option.
+    // Merge duplicate services across Xclusive's internal pools, retaining the cheapest valid option.
     $uniqueServices=[];
     foreach ($out as $serviceRow) {
-        $key=$serviceRow['id'];
         $key='xclusive|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
         if (!isset($uniqueServices[$key]) || (float)$serviceRow['price']<(float)$uniqueServices[$key]['price']) {
             $uniqueServices[$key]=$serviceRow;
