@@ -132,6 +132,28 @@ export const App: React.FC = () => {
     }
   };
 
+  const refreshSupportTicketsFromServer = async () => {
+    try {
+      const response = await fetch('/api/support.php', { cache: 'no-store', credentials: 'same-origin' });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.tickets)) {
+        throw new Error(result.error || 'Unable to load support tickets.');
+      }
+      store.syncServerSupportTickets(result.tickets as SupportTicket[]);
+      setSupportTickets(store.getSupportTickets());
+      return true;
+    } catch (error) {
+      console.warn('[Support] MySQL ticket sync failed:', error);
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser?.id && (currentRoute === 'admin' || currentRoute === 'dashboard')) {
+      void refreshSupportTicketsFromServer();
+    }
+  }, [currentUser?.id, currentUser?.role, currentRoute]);
+
   // Subscribe to store updates and enforce a 10-minute idle/away session timeout.
   useEffect(() => {
     const SESSION_TIMEOUT_MS = 10 * 60 * 1000;
@@ -571,10 +593,20 @@ export const App: React.FC = () => {
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Submitting support request....', () => {
-      store.createSupportTicket(currentUser.id, subject, message, 'medium', messageType, audioData, audioDuration);
-      refreshData();
-      alert('Support ticket submitted! An agent will respond promptly.');
+    triggerLoading('Submitting support request....', async () => {
+      try {
+        const response = await fetch('/api/support.php', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject, message, message_type: messageType, audio_data: audioData, audio_duration: audioDuration })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Support ticket could not be submitted.');
+        await refreshSupportTicketsFromServer();
+        alert('Support ticket submitted! An agent will respond promptly.');
+      } catch (error: any) {
+        alert(error?.message || 'Support ticket could not be submitted. Please try again.');
+      }
     });
   };
 
@@ -586,9 +618,19 @@ export const App: React.FC = () => {
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Sending response....', () => {
-      store.replySupportTicket(ticketId, currentUser.id, message, messageType, audioData, audioDuration);
-      refreshData();
+    triggerLoading('Sending response....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=reply', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket_id: ticketId, message, message_type: messageType, audio_data: audioData, audio_duration: audioDuration })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Reply could not be sent.');
+        await refreshSupportTicketsFromServer();
+      } catch (error: any) {
+        alert(error?.message || 'Reply could not be sent. Please try again.');
+      }
     });
   };
 
@@ -684,9 +726,19 @@ export const App: React.FC = () => {
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Submitting resolution....', () => {
-      store.replySupportTicket(ticketId, currentUser.id, message, messageType, audioData, audioDuration);
-      refreshData();
+    triggerLoading('Submitting resolution....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=reply', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket_id: ticketId, message, message_type: messageType, audio_data: audioData, audio_duration: audioDuration })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Support reply could not be sent.');
+        await refreshSupportTicketsFromServer();
+      } catch (error: any) {
+        alert(error?.message || 'Support reply could not be sent. Please try again.');
+      }
     });
   };
 

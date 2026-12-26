@@ -516,6 +516,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
+  const sortedTransactions = React.useMemo(
+    () => [...transactions].sort((a, b) => {
+      const dateDiff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : Number(b.id) - Number(a.id);
+    }),
+    [transactions]
+  );
+
   // Metrics
   // Today's Total Sales: calculates all completed/paid sales made during CURRENT CALENDAR DAY in Africa/Lagos
   const isSaleTransaction = (t: Transaction) => {
@@ -1732,7 +1740,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <>
                   {/* Mobile Cards for Transactions */}
                   <div className="block md:hidden divide-y divide-slate-800">
-                    {transactions.map((tx, txIdx) => (
+                    {sortedTransactions.map((tx, txIdx) => (
                       <div key={`admin-tx-mob-${tx.id}-${txIdx}`} className="p-4 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -1785,7 +1793,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800">
-                        {transactions.map((tx, txIdx) => (
+                        {sortedTransactions.map((tx, txIdx) => (
                           <tr key={`admin-tx-${tx.id}-${txIdx}`} className="hover:bg-slate-850">
                             <td className="p-4 pl-6 font-mono font-bold text-blue-400 whitespace-nowrap">{tx.reference}</td>
                             <td className="p-4 whitespace-nowrap">
