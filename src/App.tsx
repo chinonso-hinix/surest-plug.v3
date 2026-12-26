@@ -44,7 +44,15 @@ import { DeploymentZipPage } from './pages/DeploymentZipPage';
 
 export const App: React.FC = () => {
   // Navigation & UI State
-  const [currentRoute, setCurrentRoute] = useState<string>('home');
+  const [currentRoute, setCurrentRoute] = useState<string>(() => {
+    try {
+      if (sessionStorage.getItem('sp_force_login_after_timeout') === '1') {
+        sessionStorage.removeItem('sp_force_login_after_timeout');
+        return 'login';
+      }
+    } catch {}
+    return 'home';
+  });
   const [dashboardTab, setDashboardTab] = useState<string>('dashboard');
   const [adminTab, setAdminTab] = useState<string>('overview');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -143,6 +151,7 @@ export const App: React.FC = () => {
       setCurrentUser(null);
       setCurrentRoute('login');
       if (typeof window !== 'undefined') {
+        try { sessionStorage.setItem('sp_force_login_after_timeout', '1'); } catch {}
         window.history.replaceState(
           { route: 'login', dashboardTab: 'dashboard', adminTab: 'overview' },
           '',
