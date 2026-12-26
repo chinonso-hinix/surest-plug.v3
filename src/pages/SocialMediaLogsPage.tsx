@@ -39,6 +39,8 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   const [purchasing, setPurchasing] = useState<boolean>(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [purchaseSuccessOrder, setPurchaseSuccessOrder] = useState<Order | null>(null);
+  const [checkingOrderStatus, setCheckingOrderStatus] = useState<boolean>(false);
+  const [statusCheckMessage, setStatusCheckMessage] = useState<string | null>(null);
 
   // Lock body scroll when any modal is open on mobile/tablet
   useBodyScrollLock(Boolean(selectedProduct || detailsModalProduct || purchaseSuccessOrder));
@@ -122,6 +124,20 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     } finally {
       setPurchasing(false);
     }
+  };
+
+  const handleCheckOrderStatus = async () => {
+    if (!purchaseSuccessOrder || !currentUser || checkingOrderStatus) return;
+    setCheckingOrderStatus(true);
+    setStatusCheckMessage(null);
+    const result = await store.checkAccountsLogsOrderStatus(currentUser.id, purchaseSuccessOrder.order_reference);
+    if (result.success && result.order) {
+      setPurchaseSuccessOrder(result.order);
+      if (result.order.status !== 'completed') setStatusCheckMessage('The supplier is still processing this order. Check again shortly.');
+    } else {
+      setStatusCheckMessage(result.error || 'Unable to check this order yet.');
+    }
+    setCheckingOrderStatus(false);
   };
 
   return (
@@ -565,14 +581,14 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 </svg>
               </div>
               <h3 className="text-2xl font-extrabold text-slate-900">
-                Purchase Successful! 🎉
+                {purchaseSuccessOrder.status === 'completed' ? 'Purchase Successful! 🎉' : 'Order Received — Processing'}
               </h3>
               <p className="text-slate-500 text-xs">
                 Order Reference: <strong>{purchaseSuccessOrder.order_reference}</strong>
               </p>
             </div>
 
-            {/* Credentials Card */}
+            {purchaseSuccessOrder.status === 'completed' ? (
             <div className="p-5 bg-slate-900 text-white rounded-2xl space-y-3 font-mono text-xs border border-slate-800 shadow-inner">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-slate-400 font-sans">
                 <span className="font-bold text-[11px] uppercase tracking-wider text-emerald-400">Account Credentials</span>
@@ -606,9 +622,18 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
                 </div>
               )}
             </div>
+            ) : (
+              <div className="p-5 bg-amber-50 border border-amber-200 rounded-2xl text-center space-y-2">
+                <p className="text-sm font-bold text-amber-900">Your wallet reservation is saved.</p>
+                <p className="text-xs text-amber-800">The supplier has not confirmed delivery yet. Your credentials will appear here and in Orders once fulfillment is complete.</p>
+              </div>
+            )}
 
+            {statusCheckMessage && <p className="text-xs text-center text-amber-700">{statusCheckMessage}</p>}
             <p className="text-xs text-slate-500 text-center">
-              These credentials have been saved to your account and can be retrieved at any time from your <strong>Orders</strong> page.
+              {purchaseSuccessOrder.status === 'completed'
+                ? <>These credentials have been saved to your account and can be retrieved at any time from your <strong>Orders</strong> page.</>
+                : 'Your order is saved. You can check its status again or view it in your Orders page.'}
             </p>
 
             <div className="flex items-center gap-3">
@@ -622,13 +647,24 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
               >
                 View in Orders
               </button>
-              <button
-                type="button"
-                onClick={() => setPurchaseSuccessOrder(null)}
-                className="px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-              >
-                Continue Browsing
-              </button>
+              {purchaseSuccessOrder.status !== 'completed' ? (
+                <button
+                  type="button"
+                  onClick={handleCheckOrderStatus}
+                  disabled={checkingOrderStatus}
+                  className="px-6 py-3 bg-amber-100 hover:bg-amber-200 disabled:opacity-60 text-amber-900 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                >
+                  {checkingOrderStatus ? 'Checking…' : 'Check Status'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPurchaseSuccessOrder(null)}
+                  className="px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                >
+                  Continue Browsing
+                </button>
+              )}
             </div>
           </div>
         </div>
