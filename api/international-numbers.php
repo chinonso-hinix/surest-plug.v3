@@ -505,8 +505,8 @@ function intl_sync_status($pdo, $row, $provider) {
 
 
 /* -------------------------------------------------------------------------
- * International Numbers: Xclusive Plugs only. Its two internal pools are merged
- * behind one customer-facing catalogue; no supplier/server selector is exposed.
+ * New International Numbers catalogues, quotes and purchases use Xclusive Plugs only.
+ * LogsPanel is retained solely to check pre-existing LogsPanel orders.
  * ------------------------------------------------------------------------- */
 function intl_supplier_request(string $provider, string $path, string $method='GET', array $payload=[]): array {
     $cfg = require __DIR__ . '/../config/suppliers.php';
