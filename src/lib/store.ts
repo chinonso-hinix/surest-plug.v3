@@ -1817,7 +1817,7 @@ class Store {
         category: 'account_logs',
         amount: Number(serverOrder.amount ?? product.price),
         status,
-        payment_status: String(serverOrder.payment_status || 'paid') as any,
+        payment_status: (String(serverOrder.payment_status || 'paid') === 'refunded' ? 'refunded' : String(serverOrder.payment_status || 'paid') === 'unpaid' ? 'unpaid' : 'paid') as any,
         customer_details: {
           fulfillment_status: serverOrder.fulfillment_status || statusText,
           payment_status: serverOrder.payment_status || 'paid',
