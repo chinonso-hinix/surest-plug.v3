@@ -4,6 +4,7 @@ on:
     branches:
       - main
       - refactor/international-xclusive-accounts-suppliers
+      - fix/international-number-server2-discovery
   pull_request:
     branches:
       - main
