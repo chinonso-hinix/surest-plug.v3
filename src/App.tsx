@@ -15,7 +15,7 @@ import {
   onFirebaseAuthStateChanged 
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, logoutPHP } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -124,41 +124,142 @@ export const App: React.FC = () => {
     }
   };
 
-  // Subscribe to store updates and listen to Firebase auth changes
+  // Subscribe to store updates and enforce a 10-minute idle/away session timeout.
   useEffect(() => {
+    const SESSION_TIMEOUT_MS = 10 * 60 * 1000;
+    const LAST_ACTIVITY_KEY = 'sp_auth_last_activity';
+    let unsubscribeFirebase: (() => void) | null = null;
+    let expired = false;
+    let lastStorageWrite = 0;
+
+    const expireSession = async () => {
+      if (expired) return;
+      expired = true;
+      try {
+        localStorage.removeItem(LAST_ACTIVITY_KEY);
+      } catch {}
+      await Promise.allSettled([logoutPHP(), logoutFirebase()]);
+      store.logout();
+      setCurrentUser(null);
+      setCurrentRoute('login');
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(
+          { route: 'login', dashboardTab: 'dashboard', adminTab: 'overview' },
+          '',
+          window.location.pathname
+        );
+        window.location.reload();
+      }
+    };
+
+    const checkSessionAge = () => {
+      if (expired || !store.getCurrentUser()) return;
+      let lastActivity = 0;
+      try {
+        lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+      } catch {}
+      if (lastActivity > 0 && Date.now() - lastActivity >= SESSION_TIMEOUT_MS) {
+        void expireSession();
+      }
+    };
+
+    const markActivity = () => {
+      if (expired || !store.getCurrentUser()) return;
+      const now = Date.now();
+      let lastActivity = now;
+      try {
+        lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || now);
+      } catch {}
+      if (now - lastActivity >= SESSION_TIMEOUT_MS) {
+        void expireSession();
+        return;
+      }
+      if (now - lastStorageWrite >= 1000) {
+        try {
+          localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        } catch {}
+        lastStorageWrite = now;
+      }
+    };
+
     const unsubscribeStore = store.subscribe(() => {
       refreshData();
+      if (store.getCurrentUser()) markActivity();
     });
 
-    getPHPCurrentUser().then(async (res) => {
-    if (res.success && res.user) {
-      const syncedUser = store.syncServerUser(res.user);
-      setCurrentUser(syncedUser);
-      refreshData();
-      await store.syncAccountsLogsOrders(syncedUser.id);
-      refreshData();
-    }
-  }).catch(() => {});
+    let startupLastActivity = 0;
+    try {
+      startupLastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+    } catch {}
 
-  const unsubscribeFirebase = onFirebaseAuthStateChanged((fbUser) => {
-      if (fbUser && fbUser.email) {
-        const syncedUser = store.syncFirebaseUser(
-          fbUser.uid,
-          fbUser.email,
-          fbUser.displayName || 'Surest Plug User',
-          fbUser.photoURL || undefined
-        );
-        setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(fbUser.uid).then(() => refreshData());
+    if (
+      startupLastActivity > 0 &&
+      Date.now() - startupLastActivity >= SESSION_TIMEOUT_MS &&
+      store.getCurrentUser()
+    ) {
+      void expireSession();
+    } else {
+      if (store.getCurrentUser() && !startupLastActivity) {
+        try {
+          localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+        } catch {}
       }
-      refreshData();
+
+      getPHPCurrentUser().then(async (res) => {
+        if (expired) return;
+        if (res.success && res.user) {
+          try {
+            localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+          } catch {}
+          const syncedUser = store.syncServerUser(res.user);
+          setCurrentUser(syncedUser);
+          refreshData();
+          await store.syncAccountsLogsOrders(syncedUser.id);
+          refreshData();
+        }
+      }).catch(() => {});
+
+      unsubscribeFirebase = onFirebaseAuthStateChanged((fbUser) => {
+        if (expired) return;
+        if (fbUser && fbUser.email) {
+          try {
+            localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+          } catch {}
+          const syncedUser = store.syncFirebaseUser(
+            fbUser.uid,
+            fbUser.email,
+            fbUser.displayName || 'Surest Plug User',
+            fbUser.photoURL || undefined
+          );
+          setCurrentUser(syncedUser);
+          store.hydrateAuthenticatedUserFromFirestore(fbUser.uid).then(() => refreshData());
+        }
+        refreshData();
+      });
+    }
+
+    const activityEvents = ['pointerdown', 'keydown', 'touchstart', 'scroll', 'click'];
+    activityEvents.forEach((eventName) => {
+      window.addEventListener(eventName, markActivity, { passive: true });
     });
+    const interval = window.setInterval(checkSessionAge, 5000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkSessionAge();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', checkSessionAge);
 
     refreshData();
 
     return () => {
       unsubscribeStore();
-      unsubscribeFirebase();
+      if (unsubscribeFirebase) unsubscribeFirebase();
+      activityEvents.forEach((eventName) => {
+        window.removeEventListener(eventName, markActivity);
+      });
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', checkSessionAge);
     };
   }, []);
 
