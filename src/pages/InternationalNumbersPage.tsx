@@ -307,6 +307,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   onNavigate,
   onRequireAuth
 }) => {
+  // Xclusive Plugs public number servers: site Server 1 and Server 2.
+  const [selectedServer, setSelectedServer] = useState<'1' | '2'>('1');
+
   // Step 1: Countries catalog
   const [countries, setCountries] = useState<IntlCountry[]>([]);
   const [countryLoadError, setCountryLoadError] = useState<string | null>(null);
@@ -387,7 +390,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     let isMounted = true;
     const loadCountries = async () => {
       try {
-        const cRes = await store.fetchIntlCountries();
+        const cRes = await store.fetchIntlCountries(selectedServer);
         if (!isMounted) return;
         if (cRes.success && cRes.countries && cRes.countries.length > 0) {
           setCountries(cRes.countries);
@@ -407,7 +410,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [selectedServer]);
 
   // 2. Fetch Services scoped specifically to the selected country when a country is chosen
   useEffect(() => {
@@ -422,7 +425,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       setLoadingServices(true);
       setServiceLoadError(null);
       try {
-        const sRes = await store.fetchIntlServices(selectedCountry.id);
+        const sRes = await store.fetchIntlServices(selectedCountry.id, selectedServer);
         if (!isMounted) return;
         if (sRes.success && sRes.services) {
           const uniqueServices = Array.from(new Map(sRes.services.map(service => [String(service.id), service])).values());
@@ -448,7 +451,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     return () => {
       isMounted = false;
     };
-  }, [selectedCountry?.id]);
+  }, [selectedCountry?.id, selectedServer]);
 
   // 3. Single authoritative availability fetch whenever country or service changes
   const checkAvailability = useCallback(async (cId: string, cName: string, sId: string, sName: string) => {
@@ -1030,6 +1033,32 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
             {/* LEFT COLUMN: STEP 1 (COUNTRY) + STEP 2 (SERVICE) (7 cols) */}
             <div className="lg:col-span-7 space-y-6">
+
+              {/* XCLUSIVE PUBLIC NUMBER SERVER */}
+              <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm">
+                <div className="text-sm font-black text-slate-900 mb-1">Choose Number Server</div>
+                <p className="text-xs text-slate-500 mb-3">Both options are powered by Xclusive Plugs. Server 2 uses its second public number server.</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {(['1', '2'] as const).map(server => (
+                    <button key={server} type="button" onClick={() => {
+                      if (selectedServer === server) return;
+                      availabilityRequestIdRef.current++;
+                      setSelectedServer(server);
+                      setSelectedCountry(null);
+                      setSelectedService(null);
+                      setCountries([]);
+                      setServices([]);
+                      setCountrySearch('');
+                      setServiceSearch('');
+                      setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null});
+                    }} className={`rounded-2xl border p-3 text-left transition-all ${selectedServer === server ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
+                      <div className="font-black text-sm text-slate-900">Server {server}</div>
+                      <div className="text-[11px] text-slate-500 mt-1">{server === '1' ? 'Xclusive public server 1' : 'Xclusive public server 2'}</div>
+                      {selectedServer === server && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {/* STEP 1: SELECT COUNTRY */}
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
