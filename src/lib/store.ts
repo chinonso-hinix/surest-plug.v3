@@ -1861,8 +1861,8 @@ class Store {
           product_name: String(row.product_name || 'Account'),
           category: 'account_logs',
           amount: Number(row.amount || 0),
-          status: String(row.status || 'processing') as any,
-          payment_status: String(row.payment_status || 'paid') as any,
+          status: (String(row.status || 'processing') === 'completed' ? 'completed' : String(row.status || '') === 'refunded' ? 'refunded' : String(row.status || '') === 'failed' ? 'cancelled' : 'processing') as any,
+          payment_status: (String(row.payment_status || 'paid') === 'refunded' ? 'refunded' : String(row.payment_status || 'paid') === 'unpaid' ? 'unpaid' : 'paid') as any,
           customer_details: row.customer_details || {},
           created_at: String(row.created_at || new Date().toISOString()),
           updated_at: String(row.updated_at || row.created_at || new Date().toISOString())
@@ -1893,7 +1893,9 @@ class Store {
       }
       const row = result.data;
       const existing = this.orders.find(order => order.order_reference === orderReference);
-      const status = String(row.status || 'processing');
+      const rawStatus = String(row.status || 'processing');
+      const status = rawStatus === 'completed' ? 'completed' : rawStatus === 'refunded' ? 'refunded' : rawStatus === 'failed' ? 'cancelled' : 'processing';
+      const rawPaymentStatus = String(row.customer_details?.payment_status || existing?.payment_status || 'paid');
       const updated: Order = {
         ...(existing || {} as Order),
         id: Number(existing?.id || Date.now()),
@@ -1905,7 +1907,7 @@ class Store {
         category: 'account_logs',
         amount: Number(row.amount ?? existing?.amount ?? 0),
         status: status as any,
-        payment_status: String(row.customer_details?.payment_status || existing?.payment_status || 'paid') as any,
+        payment_status: (rawPaymentStatus === 'refunded' ? 'refunded' : rawPaymentStatus === 'unpaid' ? 'unpaid' : 'paid') as any,
         customer_details: row.customer_details || existing?.customer_details || {},
         created_at: String(row.created_at || existing?.created_at || new Date().toISOString()),
         updated_at: String(row.completed_at || row.submitted_at || existing?.updated_at || new Date().toISOString())
