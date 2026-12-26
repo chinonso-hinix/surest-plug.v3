@@ -70,6 +70,14 @@ function sanitizeSupplierText(value: unknown): string {
     .slice(0, 500);
 }
 
+function isUsaWhatsAppOrder(details: any): boolean {
+  const country = `${details?.country_name || ''} ${details?.country_id || ''} ${details?.provider_country_id || ''}`
+    .replace(/[-_]/g, ' ')
+    .toLowerCase();
+  const service = `${details?.service_name || ''} ${details?.service_id || ''}`.toLowerCase();
+  return /usa|united states/.test(country) && /whatsapp/.test(service);
+}
+
 interface InternationalNumbersPageProps {
   currentUser: User | null;
   onNavigate: (route: string, params?: any) => void;
@@ -765,8 +773,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
     // USA WhatsApp (USA country 1 + WhatsApp service 900) cannot be cancelled early.
     if (
-      String(details.country_id) === '1' &&
-      String(details.service_id) === '900' &&
+      isUsaWhatsAppOrder(details) &&
       details.expires_at
     ) {
       const expiresAtMs = new Date(details.expires_at).getTime();
@@ -1694,7 +1701,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                               <div className="mt-2.5 pt-2.5 border-t border-amber-200/80 flex items-center justify-between flex-wrap gap-2">
                                 <span className="text-[11px] font-bold text-amber-900 flex items-center gap-1.5">
                                   <Clock className="w-3.5 h-3.5 text-amber-700" />
-                                  <span>20-Min Activation Window:</span>
+                                  <span>Supplier Expiry Window:</span>
                                 </span>
                                 <OrderCountdownBadge order={order} onExpire={() => handleAutoExpire(order)} />
                               </div>
@@ -1713,19 +1720,17 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       {/* USA WhatsApp cannot be cancelled before expiry */}
                       {!hasCode &&
                         providerOrderId &&
-                        String((order.customer_details as any)?.country_id) === '1' &&
-                        String((order.customer_details as any)?.service_id) === '900' && (
+                        isUsaWhatsAppOrder(order.customer_details as any) && (
                           <div className="mt-4 pt-3 border-t border-slate-100">
                             <span className="text-[11px] text-slate-500">
-                              USA WhatsApp numbers cannot be cancelled early. If no SMS code arrives, this number will automatically expire after 20 minutes and the full amount will be refunded to your wallet.
+                              USA WhatsApp numbers cannot be cancelled early. The number will remain active until the supplier expiry and will be refunded if no SMS code arrives.
                             </span>
                           </div>
                         )}
 
                       {/* Cancel & Refund Controls */}
                       {!hasCode && providerOrderId && (
-                        String((order.customer_details as any)?.country_id) !== '1' ||
-                        String((order.customer_details as any)?.service_id) !== '900'
+                        !isUsaWhatsAppOrder(order.customer_details as any)
                       ) && (
                         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
                           <span className="text-[11px] text-slate-500">
@@ -1977,7 +1982,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
               <div className="flex items-center gap-2 text-[11px] text-slate-500 bg-blue-50/80 p-3 rounded-xl border border-blue-200">
                 <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>If no SMS code is received within 15 minutes, your ₦{availability.price.toLocaleString()} is fully auto-refunded.</span>
+                <span>If no SMS code is received before the supplier expiry, your ₦{availability.price.toLocaleString()} is fully auto-refunded.</span>
               </div>
 
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
