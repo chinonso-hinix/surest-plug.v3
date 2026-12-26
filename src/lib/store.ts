@@ -1782,11 +1782,11 @@ class Store {
       }
 
       const serverOrder = result.data;
-      try { localStorage.removeItem(idempotencyStorageKey); } catch { /* ignore storage errors */ }
       const reference = String(serverOrder.order_reference || '');
       if (!reference) {
         return { success: false, error: 'The supplier accepted the request but the order reference is not available yet. Check your Orders page before retrying.' };
       }
+      try { localStorage.removeItem(idempotencyStorageKey); } catch { /* ignore storage errors */ }
 
       // Refresh the real MySQL wallet balance after the successful server-side checkout.
       try {
