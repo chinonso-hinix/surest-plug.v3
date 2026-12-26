@@ -145,7 +145,7 @@ $pdo = new PDO($dsn, $user, $pass, $options);
 assertSameValue('1000.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent refunds must credit the wallet exactly once.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='refund'")->fetchColumn(), 'Exactly one refund transaction must exist.');
 assertSameValue('refunded', (string)$pdo->query("SELECT status FROM accounts_logs_orders WHERE id={$refundLedgerId}")->fetchColumn(), 'Ledger must finish refunded.');
-$refundOrderStmt = $pdo->prepare("SELECT o.status FROM orders o JOIN accounts_logs_orders a ON a.order_reference = o.order_reference WHERE a.id = ?");
+$refundOrderStmt = $pdo->prepare("SELECT o.status FROM orders o JOIN accounts_logs_orders a ON a.order_reference = o.order_reference COLLATE utf8mb4_unicode_ci WHERE a.id = ?");
 $refundOrderStmt->execute([$refundLedgerId]);
 assertSameValue('refunded', (string)$refundOrderStmt->fetchColumn(), 'Customer order history must show refunded.');
 assertSameValue(true, lpRefundReservation($pdo, $refundLedgerId, 'Repeated refund check'), 'A repeated refund must be idempotently successful.');
