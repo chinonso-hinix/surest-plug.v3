@@ -1836,6 +1836,50 @@ class Store {
   }
 
   /**
+   * Restore Accounts & Logs orders from the authoritative PHP/MySQL ledger.
+   * Browser storage is only a cache; supplier names and raw responses stay private.
+   */
+  public async syncAccountsLogsOrders(userId: number): Promise<Order[]> {
+    const user = this.currentUser && Number(this.currentUser.id) === Number(userId)
+      ? this.currentUser
+      : this.users.find(u => Number(u.id) === Number(userId));
+    if (!user) return this.getUserOrders(userId);
+    try {
+      const response = await fetch('/api/accounts-logs.php?action=my_orders', {
+        method: 'GET', cache: 'no-store', credentials: 'same-origin'
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !Array.isArray(result.data)) return this.getUserOrders(userId);
+      for (const row of result.data) {
+        const reference = String(row.order_reference || '');
+        if (!reference) continue;
+        const nextOrder: Order = {
+          id: Number(row.id || Date.now()),
+          order_reference: reference,
+          user_id: user.id,
+          user_name: user.full_name,
+          user_email: user.email,
+          product_name: String(row.product_name || 'Account'),
+          category: 'account_logs',
+          amount: Number(row.amount || 0),
+          status: String(row.status || 'processing') as any,
+          payment_status: String(row.payment_status || 'paid') as any,
+          customer_details: row.customer_details || {},
+          created_at: String(row.created_at || new Date().toISOString()),
+          updated_at: String(row.updated_at || row.created_at || new Date().toISOString())
+        };
+        const existingIndex = this.orders.findIndex(order => order.order_reference === reference);
+        if (existingIndex >= 0) this.orders[existingIndex] = { ...this.orders[existingIndex], ...nextOrder };
+        else this.orders.unshift(nextOrder);
+      }
+      this.save();
+      return this.getUserOrders(userId);
+    } catch {
+      return this.getUserOrders(userId);
+    }
+  }
+
+  /**
    * Admin Cartlogs Connection Diagnostic
    */
   public async testCartlogsConnection(): Promise<{ success: boolean; data?: CartlogsConnectionResult; error?: string }> {
