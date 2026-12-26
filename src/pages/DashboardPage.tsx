@@ -630,7 +630,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <ScrollReveal direction="up">
               <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs">
                 <h3 className="text-sm font-bold text-slate-900 mb-4">Quick Marketplace Actions</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                   <button
                     id="quick-action-buy-number"
                     onClick={() => onNavigate('international-numbers')}
@@ -662,6 +662,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   >
                     <span className="text-xl">🚀</span>
                     <span>SMM Boosting</span>
+                  </button>
+                  <button
+                    id="quick-action-working-tools-pictures"
+                    onClick={() => onNavigate('xclusive-tools')}
+                    className="p-4 rounded-2xl bg-violet-50 hover:bg-violet-100 text-violet-700 font-semibold text-xs transition-colors flex flex-col items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-xl">🧰</span>
+                    <span>Working Tools &amp; Pictures</span>
                   </button>
                 </div>
               </div>
