@@ -7,9 +7,9 @@ type XclusiveItem = {
 };
 type Catalogue = { tools: XclusiveItem[]; pictures: XclusiveItem[]; total: number; pages_fetched: number };
 
-export const XclusiveToolsPage: React.FC = () => {
+export const XclusiveToolsPage: React.FC<{ initialTab?: 'tool' | 'picture' }> = ({ initialTab = 'tool' }) => {
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
-  const [tab, setTab] = useState<'tool' | 'picture'>('tool');
+  const [tab, setTab] = useState<'tool' | 'picture'>(initialTab);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,7 +38,7 @@ export const XclusiveToolsPage: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 space-y-6">
       <div className="border-b border-slate-200 pb-5">
         <p className="text-xs font-bold uppercase tracking-wider text-blue-600">Surest Plug Marketplace</p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">Working Tools & Pictures</h1>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">{tab === 'picture' ? 'Working Pictures' : 'Working Tools'}</h1>
         <p className="text-sm text-slate-500 mt-2">Browse available tools, tutorials and picture collections.</p>
       </div>
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
