@@ -175,10 +175,22 @@ try {
         if (!$provider || $provider['key'] === '') alJson(['success'=>false,'error'=>'This account server is temporarily unavailable.'],503);
         $pdo = getDBConnection(); alRequireLedger($pdo);
         $userId = (int)$user['id'];
-        $existing = $pdo->prepare("SELECT order_reference,status,provider_order_id FROM accounts_logs_orders WHERE user_id=? AND idempotency_key=? LIMIT 1");
+        $existing = $pdo->prepare("SELECT l.order_reference,l.status,l.provider_order_id,l.amount,l.created_at,o.id AS order_id,o.payment_status,o.customer_details
+            FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference=l.order_reference
+            WHERE l.user_id=? AND l.idempotency_key=? LIMIT 1");
         $existing->execute([$userId,$idempotency]); $saved = $existing->fetch(PDO::FETCH_ASSOC);
         if ($saved) {
-            if (!empty($saved['provider_order_id'])) alJson(['success'=>true,'duplicate'=>true,'data'=>['order_reference'=>$saved['order_reference'],'status'=>$saved['status']]]);
+            if (!empty($saved['provider_order_id'])) {
+                $details = json_decode((string)($saved['customer_details'] ?? ''), true);
+                if (!is_array($details)) $details = [];
+                alJson(['success'=>true,'duplicate'=>true,'data'=>[
+                    'id'=>(int)($saved['order_id'] ?? 0),'order_reference'=>$saved['order_reference'],
+                    'amount'=>(float)$saved['amount'],'created_at'=>$saved['created_at'],
+                    'status'=>$saved['status'],'payment_status'=>$saved['payment_status'] ?? 'paid',
+                    'fulfillment_status'=>$details['fulfillment_status'] ?? $saved['status'],
+                    'order_items'=>$details['order_items'] ?? []
+                ]]);
+            }
             alJson(['success'=>false,'duplicate'=>true,'code'=>'ORDER_RECONCILIATION_REQUIRED','order_reference'=>$saved['order_reference'],'status'=>$saved['status'],'error'=>'This order request is already reserved. Check Orders before trying again.'],202);
         }
         // Even if a browser retry accidentally creates a new key, never start a
