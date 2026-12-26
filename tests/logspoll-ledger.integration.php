@@ -114,7 +114,7 @@ $pdo = new PDO($dsn, $user, $pass, $options);
 assertSameValue('800.00', (string)$pdo->query("SELECT balance FROM users WHERE id={$userId}")->fetchColumn(), 'Concurrent duplicate reservations must debit the wallet once.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM accounts_logs_orders WHERE user_id={$userId} AND idempotency_key='reserve-test-key-0001'")->fetchColumn(), 'A single idempotency key must create one ledger row.');
 assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id={$userId} AND type='purchase'")->fetchColumn(), 'A single idempotency key must create one purchase transaction.');
-assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM orders WHERE order_reference IN (SELECT order_reference FROM accounts_logs_orders WHERE user_id={$userId})")->fetchColumn(), 'A single idempotency key must create one order-history row.');
+assertSameValue(1, (int)$pdo->query("SELECT COUNT(*) FROM orders o INNER JOIN accounts_logs_orders a ON o.order_reference COLLATE utf8mb4_unicode_ci = a.order_reference WHERE a.user_id={$userId}")->fetchColumn(), 'A single idempotency key must create one order-history row.');
 $refundLedgerId = (int)$pdo->query("SELECT id FROM accounts_logs_orders WHERE user_id={$userId} AND idempotency_key='reserve-test-key-0001'")->fetchColumn();
 
 // Again close the parent connection before forking concurrent refund workers.
