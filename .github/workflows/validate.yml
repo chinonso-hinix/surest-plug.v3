@@ -21,6 +21,13 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: Package InfinityFree upload ZIP
+        run: cd dist && zip -qr ../surest-plug-infinityfree-final.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surest-plug-infinityfree-final
+          path: surest-plug-infinityfree-final.zip
+          retention-days: 14
 
   php-and-ledger:
     runs-on: ubuntu-latest
