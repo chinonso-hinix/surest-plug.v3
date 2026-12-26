@@ -197,7 +197,8 @@ const OrderCountdownBadge: React.FC<{
   order: Order;
   onExpire?: () => void;
   className?: string;
-}> = ({ order, onExpire, className = '' }) => {
+  waitForSupplierExpiry?: boolean;
+}> = ({ order, onExpire, className = '', waitForSupplierExpiry = false }) => {
   const details = (order.customer_details as any) || {};
   const hasCode = Boolean(details.verification_code);
   const isCancelledOrRefunded =
@@ -270,7 +271,7 @@ const OrderCountdownBadge: React.FC<{
     return (
       <span className={`px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold border border-amber-200 inline-flex items-center gap-1.5 animate-pulse ${className}`}>
         <RefreshCw className="w-3 h-3 animate-spin text-amber-600" />
-        <span>Expired — Cancelling...</span>
+        <span>{waitForSupplierExpiry ? 'Waiting for supplier expiry...' : 'Expired — Cancelling...'}</span>
       </span>
     );
   }
@@ -771,16 +772,10 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     const providerOrderId = details.order_id || details.provider_order_id || details.activation_id;
     if (!providerOrderId) return;
 
-    // USA WhatsApp (USA country 1 + WhatsApp service 900) cannot be cancelled early.
-    if (
-      isUsaWhatsAppOrder(details) &&
-      details.expires_at
-    ) {
-      const expiresAtMs = new Date(details.expires_at).getTime();
-      if (Number.isFinite(expiresAtMs) && Date.now() < expiresAtMs) {
-        setActionError('USA WhatsApp numbers cannot be cancelled before the 20-minute expiry. The number will automatically expire and be refunded if no SMS code arrives.');
-        return;
-      }
+    // USA WhatsApp activations are managed by the supplier until its own expiry.
+    if (isUsaWhatsAppOrder(details)) {
+      setActionError('USA WhatsApp activations cannot be manually cancelled. They remain active until the supplier expires them and are refunded if no SMS code arrives.');
+      return;
     }
 
     setCancellingOrderId(order.id);
@@ -1584,7 +1579,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                         </div>
 
                         <div className="flex items-center gap-2 flex-wrap">
-                          <OrderCountdownBadge order={order} onExpire={() => handleAutoExpire(order)} />
+                          <OrderCountdownBadge order={order} onExpire={() => handleAutoExpire(order)} waitForSupplierExpiry={isUsaWhatsAppOrder(details)} />
                           {hasCode ? (
                             <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200 flex items-center gap-1.5">
                               <Check className="w-3 h-3 text-emerald-600" />
@@ -1723,7 +1718,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                         isUsaWhatsAppOrder(order.customer_details as any) && (
                           <div className="mt-4 pt-3 border-t border-slate-100">
                             <span className="text-[11px] text-slate-500">
-                              USA WhatsApp numbers cannot be cancelled early. The number will remain active until the supplier expiry and will be refunded if no SMS code arrives.
+                              USA WhatsApp activations cannot be manually cancelled. The number remains active until the supplier reports expiry, then the full amount is refunded if no SMS code arrives.
                             </span>
                           </div>
                         )}
