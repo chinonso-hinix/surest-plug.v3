@@ -252,7 +252,7 @@ try {
                 if($detail['ok']){$saved=alOrderResponse($pdo,$ledger,$detail['body']);$ledger['status']=$saved['status'];}
             }
         }
-        $stmt=$pdo->prepare('SELECT l.order_reference,l.product_name,l.amount,l.currency,l.status,l.created_at,l.submitted_at,l.completed_at,o.customer_details FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference=l.order_reference WHERE l.id=? LIMIT 1');
+        $stmt=$pdo->prepare('SELECT l.order_reference,l.product_name,l.amount,l.currency,l.status,l.created_at,l.submitted_at,l.completed_at,o.customer_details FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference COLLATE utf8mb4_unicode_ci=l.order_reference WHERE l.id=? LIMIT 1');
         $stmt->execute([(int)$ledger['id']]);$row=$stmt->fetch(PDO::FETCH_ASSOC)?:[];
         $details=json_decode((string)($row['customer_details']??''),true)?:[];
         alJson(['success'=>true,'data'=>['order_reference'=>$row['order_reference']??$ref,'product_name'=>$row['product_name']??'Account','amount'=>(float)($row['amount']??0),'currency'=>$row['currency']??'NGN','status'=>$row['status']??$ledger['status'],'created_at'=>$row['created_at']??null,'submitted_at'=>$row['submitted_at']??null,'completed_at'=>$row['completed_at']??null,'customer_details'=>$details]]);
@@ -265,7 +265,7 @@ try {
         $stmt = $pdo->prepare(
             "SELECT l.order_reference,l.product_name,l.amount,l.currency,l.status,l.created_at,l.submitted_at,l.completed_at,
                     o.id AS order_id,o.payment_status,o.customer_details
-             FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference=l.order_reference
+             FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference COLLATE utf8mb4_unicode_ci=l.order_reference
              WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 200"
         );
         $stmt->execute([(int)$user['id']]); $rows = [];
