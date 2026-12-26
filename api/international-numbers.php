@@ -587,9 +587,9 @@ function intl_resolve_supplier_country_name(array $selection): string {
 function intl_parse_number_selection(string $id): ?array {
     $p = explode('|',$id,5);
     if (count($p)!==5 || $p[0]!=='spn_sel') return null;
-    $provider = $p[1] === 'x' ? 'xclusive' : ($p[1] === 'l' ? 'logspanel' : '');
+    $provider = $p[1] === 'x' ? 'xclusive' : '';
     $server = (int)$p[2];
-    if (!$provider || ($provider==='xclusive' && !in_array($server,[1,2],true)) || ($provider==='logspanel' && $server!==2)) return null;
+    if (!$provider || !in_array($server,[1,2],true)) return null;
     return ['provider'=>$provider,'internal_server'=>$server,'country_id'=>$p[3],'service_id'=>$p[4],'customer_server'=>$provider==='xclusive'?'Server 1':'Server 2'];
 }
 function intl_supplier_service_rows(string $provider, int $serverId, string $countryId): array {
@@ -681,7 +681,7 @@ function intl_supplier_error_message(array $r): string {
     $code=strtoupper((string)($r['code']??$r['error_code']??''));
     if ($code==='NUMBER_OUT_OF_STOCK' || $code==='OUT_OF_STOCK') return 'Numbers are temporarily out of stock for this selection.';
     if ((int)($r['_http_code']??0)===409) return 'The service price or availability changed. Refresh the service list and try again.';
-    if ($code==='INSUFFICIENT_BALANCE') return 'Number service is temporarily unavailable. Please try another server or contact support.';
+    if ($code==='INSUFFICIENT_BALANCE') return 'Number service is temporarily unavailable. Please refresh and try again or contact support.';
     return 'Number service is temporarily unavailable. Please try again shortly.';
 }
 
@@ -777,7 +777,7 @@ if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
 if ($route === 'countries') {
     $merged=[]; $successfulSources=0; $sourceFailures=[];
     $customerServer=(string)($_GET['server']??'');
-    $sources=$customerServer==='1' ? [['xclusive',1],['xclusive',2]] : ($customerServer==='2' ? [['logspanel',null]] : [['xclusive',1],['xclusive',2],['logspanel',null]]);
+    $sources=[['xclusive',1],['xclusive',2]];
     foreach ($sources as [$provider,$server]) {
         $path='numbers/countries';
         if ($provider==='xclusive' && $server===2) $path.='?server_id=2';
@@ -808,7 +808,7 @@ if ($route === 'services') {
     if ($slug==='') intl_json(['success'=>false,'error'=>'Choose a country first.'],400);
     $out=[]; $successfulSources=0; $sourceFailures=[];
     $customerServer=(string)($_GET['server']??'');
-    $sources=$customerServer==='1' ? [['xclusive',1,'Server 1'],['xclusive',2,'Server 1']] : ($customerServer==='2' ? [['logspanel',null,'Server 2']] : [['xclusive',1,'Server 1'],['xclusive',2,'Server 1'],['logspanel',null,'Server 2']]);
+    $sources=[['xclusive',1,''],['xclusive',2,'']];
     foreach ($sources as [$provider,$server,$label]) {
         $countryPath='numbers/countries';
         if ($provider==='xclusive' && $server===2) $countryPath.='?server_id=2';
@@ -835,19 +835,17 @@ if ($route === 'services') {
             $retail=round($cost+1500,2); $stock=intl_service_stock($item);
             $providerCode=$provider==='xclusive'?'x':'l'; $internalServer=$provider==='xclusive'?(int)$server:2;
             $id='spn_sel|'.$providerCode.'|'.$internalServer.'|'.$countryId.'|'.$sid;
-            $display=$name.' · '.$label.' · ₦'.number_format($retail,2);
+            $display=$name.' · ₦'.number_format($retail,2);
             $out[]=['id'=>$id,'name'=>$display,'service_name'=>$name,'category'=>(string)($item['category']??'other'),'price'=>$retail,'stock'=>$stock,'popular'=>(bool)($item['popular']??false)];
         }
     }
-    if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive or Logspanel. Please retry.','diagnostics'=>$sourceFailures],503);
+    if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
     // For LogsPanel, collapse its multiple price variants to one cheapest option per service.
     // Keep the selected supplier service ID from the cheapest row so checkout uses that option.
     $uniqueServices=[];
     foreach ($out as $serviceRow) {
         $key=$serviceRow['id'];
-        if (strpos($key,'spn_sel|l|')===0) {
-            $key='logspanel|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
-        }
+        $key='xclusive|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
         if (!isset($uniqueServices[$key]) || (float)$serviceRow['price']<(float)$uniqueServices[$key]['price']) {
             $uniqueServices[$key]=$serviceRow;
         }
@@ -923,7 +921,7 @@ if ($route === 'purchase' && $method === 'POST') {
     }
     $actualCost=intl_service_price($pd); if ($actualCost===null) $actualCost=$supplierCost;
     $customerPrice=round($actualCost+1500,2);
-    $prefix=$provider==='xclusive'?($server===2?'x2_':'x1_'):'lp_';
+    $prefix=$server===2?'x2_':'x1_';
     $providerOrderId=$prefix.$rawOrderId;
     $serviceName=trim((string)($pd['service_name']??$input['service_name']??'International Number'));
     $serviceName=preg_replace('/\s*[·-]\s*Server [12].*$/u','',$serviceName);
@@ -986,7 +984,7 @@ if ($route === 'purchase' && $method === 'POST') {
             ->execute([(int)$user['id'],'International Number Activated! 📱','Your virtual number '.$phone.' is ready.','order',$orderRef]);
         $pdo->prepare("UPDATE international_number_supplier_attempts SET status='succeeded',provider_order_id=? WHERE idempotency_key=?")->execute([$providerOrderId,$idempotency]);
         $pdo->commit();
-        intl_json(['success'=>true,'data'=>['order_id'=>$providerOrderId,'phone_number'=>$phone,'customer_price'=>$customerPrice,'cost_usd'=>0,'supplier_cost_ngn'=>$actualCost,'profit_ngn'=>$profit,'purchased_at'=>$purchasedAt,'expires_at'=>$expiresAt,'order_reference'=>$orderRef,'new_balance'=>$after,'server_label'=>$selection['customer_server']]]);
+        intl_json(['success'=>true,'data'=>['order_id'=>$providerOrderId,'phone_number'=>$phone,'customer_price'=>$customerPrice,'cost_usd'=>0,'supplier_cost_ngn'=>$actualCost,'profit_ngn'=>$profit,'purchased_at'=>$purchasedAt,'expires_at'=>$expiresAt,'order_reference'=>$orderRef,'new_balance'=>$after]]);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         $cancelRow=['provider_key'=>$provider,'provider_server_id'=>(string)$server,'provider_order_raw_id'=>$rawOrderId,'provider_order_id'=>$providerOrderId];
