@@ -307,8 +307,9 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   onNavigate,
   onRequireAuth
 }) => {
-  // Customer-facing supplier server selection
-  const [selectedServer, setSelectedServer] = useState<'1' | '2' | null>(null);
+  // Xclusive Plugs is the sole customer-facing International Numbers supplier.
+  // The backend may combine Xclusive's internal pools without exposing server choices.
+  const selectedServer = '1';
 
   // Step 1: Countries catalog
   const [countries, setCountries] = useState<IntlCountry[]>([]);
@@ -385,13 +386,13 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     }
   };
 
-  // 1. Load countries only after the customer chooses a server.
+  // 1. Load the combined Xclusive Plugs country catalogue automatically.
   useEffect(() => {
     let isMounted = true;
     if (!selectedServer) { setCountries([]); setSelectedCountry(null); setServices([]); setSelectedService(null); return; }
     const loadCountries = async () => {
       try {
-        const cRes = await store.fetchIntlCountries(selectedServer);
+        const cRes = await store.fetchIntlCountries();
         if (!isMounted) return;
         if (cRes.success && cRes.countries && cRes.countries.length > 0) {
           setCountries(cRes.countries);
@@ -411,12 +412,12 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     return () => {
       isMounted = false;
     };
-  }, [selectedServer]);
+  }, []);
 
   // 2. Fetch Services scoped specifically to the selected country when a country is chosen
   useEffect(() => {
     let isMounted = true;
-    if (!selectedCountry || !selectedServer) {
+    if (!selectedCountry) {
       setServices([]);
       setSelectedService(null);
       return;
@@ -426,7 +427,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       setLoadingServices(true);
       setServiceLoadError(null);
       try {
-        const sRes = await store.fetchIntlServices(selectedCountry.id, selectedServer);
+        const sRes = await store.fetchIntlServices(selectedCountry.id);
         if (!isMounted) return;
         if (sRes.success && sRes.services) {
           const uniqueServices = Array.from(new Map(sRes.services.map(service => [String(service.id), service])).values());
@@ -452,7 +453,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     return () => {
       isMounted = false;
     };
-  }, [selectedCountry?.id, selectedServer]);
+  }, [selectedCountry?.id]);
 
   // 3. Single authoritative availability fetch whenever country or service changes
   const checkAvailability = useCallback(async (cId: string, cName: string, sId: string, sName: string) => {
@@ -1035,30 +1036,8 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
             {/* LEFT COLUMN: STEP 1 (COUNTRY) + STEP 2 (SERVICE) (7 cols) */}
             <div className="lg:col-span-7 space-y-6">
 
-              {/* STEP 1: SELECT NUMBER SERVER */}
-              <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">1</span>
-                  <h2 className="text-base font-black text-slate-900">Choose Number Server</h2>
-                </div>
-                <p className="text-xs text-slate-500 mb-4">Choose a provider server to view its live countries and number services.</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button type="button" onClick={() => { availabilityRequestIdRef.current++; setSelectedServer('1'); setSelectedCountry(null); setSelectedService(null); setServices([]); setCountrySearch(''); setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null}); }} className={`rounded-2xl border p-4 text-left transition-all ${selectedServer === '1' ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
-                    <div className="font-black text-sm text-slate-900">Server 1</div>
-                    <div className="text-xs text-slate-500 mt-1">Combined number pools</div>
-                    {selectedServer === '1' && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
-                  </button>
-                  <button type="button" onClick={() => { availabilityRequestIdRef.current++; setSelectedServer('2'); setSelectedCountry(null); setSelectedService(null); setServices([]); setCountrySearch(''); setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null}); }} className={`rounded-2xl border p-4 text-left transition-all ${selectedServer === '2' ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
-                    <div className="font-black text-sm text-slate-900">Server 2</div>
-                    <div className="text-xs text-slate-500 mt-1">Additional number server</div>
-                    {selectedServer === '2' && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
-                  </button>
-                </div>
-              </div>
-
               {/* STEP 2: SELECT COUNTRY */}
-              <div className={`bg-white border border-slate-200 rounded-3xl p-6 shadow-sm ${!selectedServer ? 'opacity-60' : ''}`}>
-                {!selectedServer ? <div className="text-xs text-slate-500">Choose a number server above to load its countries.</div> : <>
+              <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
 
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
@@ -1168,7 +1147,6 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                   )}
                 </div>
 
-                </>}
               </div>
 
               {/* STEP 3: SELECT APP OR SERVICE */}
@@ -1186,9 +1164,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                 </div>
 
                 {/* COUNTRY FIRST CONSTRAINT: If no country selected, display prompt */}
-                {!selectedServer ? (
-                  <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-8 text-center my-2"><p className="text-xs text-slate-500">Choose Server 1 or Server 2 above first.</p></div>
-                ) : !selectedCountry ? (
+                {!selectedCountry ? (
                   <div className="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-8 text-center my-2">
                     <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-3 border border-blue-100">
                       <Globe className="w-6 h-6" />
