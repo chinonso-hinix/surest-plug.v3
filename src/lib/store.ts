@@ -3014,8 +3014,9 @@ class Store {
       if (!res.ok) return this.orders.filter(o => o.category === 'numbers');
 
       const data = await res.json();
-      if (data.success && Array.isArray(data.orders)) {
-        for (const sOrder of data.orders) {
+      const backendOrders = Array.isArray(data.orders) ? data.orders : data.data;
+      if (data.success && Array.isArray(backendOrders)) {
+        for (const sOrder of backendOrders) {
           const matchIdx = this.orders.findIndex(
             o => (o.customer_details as any)?.provider_order_id === sOrder.orderId
           );
@@ -3114,9 +3115,12 @@ class Store {
 
     // USA WhatsApp (USA country 1 + WhatsApp service 900) cannot be cancelled early.
     // It must remain active until its server-side expiry is reached.
-    const isUsaWhatsApp =
-      String(details.country_id) === '1' &&
-      String(details.service_id) === '900';
+    const countryLabel = `${details.country_name || ''} ${details.country_id || ''} ${(details as any).provider_country_id || ''}`
+      .replace(/[-_]/g, ' ')
+      .toLowerCase();
+    const serviceLabel = `${details.service_name || ''} ${details.service_id || ''}`.toLowerCase();
+    const isUsaCountry = /usa|united states/.test(countryLabel);
+    const isUsaWhatsApp = isUsaCountry && /whatsapp/.test(serviceLabel);
 
     if (isUsaWhatsApp && details.expires_at) {
       const expiresAtMs = new Date(details.expires_at).getTime();
