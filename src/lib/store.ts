@@ -3122,17 +3122,17 @@ class Store {
     const isUsaCountry = /usa|united states/.test(countryLabel);
     const isUsaWhatsApp = isUsaCountry && /whatsapp/.test(serviceLabel);
 
+    // Idempotency: if already cancelled/refunded, return early without repeating refund
+    if (order.status === 'cancelled' || order.status === 'refunded' || details?.refunded === true) {
+      return { success: true, order };
+    }
+
     if (isUsaWhatsApp) {
       return {
         success: false,
         order,
         error: 'USA WhatsApp activations cannot be manually cancelled. They remain active until the supplier expires them and are refunded if no SMS code arrives.'
       };
-    }
-
-    // Idempotency: if already cancelled/refunded, return early without repeating refund
-    if (order.status === 'cancelled' || order.status === 'refunded' || details?.refunded === true) {
-      return { success: true, order };
     }
 
     // Call server/provider to cancel
