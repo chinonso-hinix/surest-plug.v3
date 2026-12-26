@@ -168,6 +168,24 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
       );
     }
 
+    // Sort the currently filtered category by the exact customer-facing
+    // per-1,000 price shown on each service card (cheapest first).
+    // Clone before sorting so the supplier catalog state is never mutated.
+    list = [...list].sort((a, b) => {
+      const rateA = Number.parseFloat(String(a.rate));
+      const rateB = Number.parseFloat(String(b.rate));
+      const priceA = calculateSellingPrice(Number.isFinite(rateA) ? rateA : 0);
+      const priceB = calculateSellingPrice(Number.isFinite(rateB) ? rateB : 0);
+
+      if (priceA !== priceB) return priceA - priceB;
+
+      // Deterministic tie-breaker: numeric supplier service ID.
+      const idA = Number(a.service);
+      const idB = Number(b.service);
+      if (Number.isFinite(idA) && Number.isFinite(idB)) return idA - idB;
+      return String(a.service).localeCompare(String(b.service));
+    });
+
     return list;
   }, [services, selectedPlatform, selectedCategory, searchFilter]);
 
