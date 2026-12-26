@@ -571,11 +571,13 @@ function intl_supplier_server_ids(): array {
     foreach ($rows as $key => $row) {
         $candidate = '';
         if (is_array($row)) {
-            $candidate = (string)($row['server_id'] ?? $row['id'] ?? $row['number_server_id'] ?? $row['value'] ?? '');
+            $candidate = (string)($row['server_id'] ?? $row['server_number'] ?? $row['number_server_id'] ?? $row['id'] ?? $row['server'] ?? $row['value'] ?? '');
         } elseif (is_scalar($row)) {
             $candidate = (string)$row;
         }
-        if ($candidate === '' && is_numeric((string)$key)) $candidate = (string)$key;
+        if ($candidate === '' || !is_numeric($candidate)) {
+            if (preg_match('/(?:server[-_ ]*)?(\\d+)/i',(string)$key,$keyMatch)) $candidate = $keyMatch[1];
+        }
         if (!is_numeric($candidate) && preg_match('/(?:server[-_ ]*)?(\\d+)/i',$candidate,$match)) $candidate = $match[1];
         if (is_numeric($candidate) && (int)$candidate > 0) $ids[] = (int)$candidate;
     }
