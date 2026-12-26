@@ -3887,7 +3887,7 @@ class Store {
         message: String(u.message ?? ''),
         image: u.image || undefined,
         link: u.link || undefined,
-        status: u.status === 'draft' ? 'draft' : 'published',
+        status: (u.status === 'draft' ? 'draft' : 'published') as SiteUpdate['status'],
         created_at: String(u.created_at ?? new Date().toISOString()),
         updated_at: u.updated_at
           ? String(u.updated_at)
