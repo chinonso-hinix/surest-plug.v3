@@ -873,6 +873,19 @@ class Store {
     }
   }
 
+  /** Replace the cached deposit list with the authenticated MySQL response. */
+  public syncServerDeposits(serverDeposits: Deposit[]): void {
+    if (!Array.isArray(serverDeposits)) return;
+    this.deposits = serverDeposits.map((deposit) => ({
+      ...deposit,
+      id: Number(deposit.id),
+      user_id: Number(deposit.user_id),
+      amount: Number(deposit.amount),
+      reviewed_by: deposit.reviewed_by ? Number(deposit.reviewed_by) : undefined
+    }));
+    this.save();
+  }
+
   /**
    * Synchronize an already-approved MySQL deposit into the local cache.
    * The PHP/MySQL endpoint remains authoritative for the actual wallet credit.
