@@ -127,7 +127,7 @@ function lpFindOrderForViewer(PDO $pdo, string $orderReference, int $viewerId, b
     return $row ?: null;
 }
 
-function lpReserveOrder(PDO $pdo, int $userId, string $idempotencyKey, string $productId, string $productName, float $sellingPrice, float $supplierPrice): array {
+function lpReserveOrder(PDO $pdo, int $userId, string $idempotencyKey, string $productId, string $productName, float $sellingPrice, float $supplierPrice, string $provider = 'logspoll'): array {
     $pdo->beginTransaction();
     try {
         // Serialize wallet reservations per user, then enforce the unique idempotency key.
@@ -161,7 +161,7 @@ function lpReserveOrder(PDO $pdo, int $userId, string $idempotencyKey, string $p
         $after = $before - $sellingPrice;
         $orderReference = lpReference('SP-AL');
         $debitReference = lpReference('TX-AL');
-        $payload = ['product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
+        $payload = ['provider' => $provider, 'product_id' => $productId, 'quantity' => 1, 'request_id' => $idempotencyKey];
         $pdo->prepare(
             "INSERT INTO accounts_logs_orders
              (user_id, idempotency_key, order_reference, product_id, product_name, amount, supplier_cost,
@@ -177,7 +177,7 @@ function lpReserveOrder(PDO $pdo, int $userId, string $idempotencyKey, string $p
         $pdo->prepare(
             "INSERT INTO orders (order_reference, user_id, product_id, product_name, category, amount, status, payment_status, customer_details)
              VALUES (?, ?, NULL, ?, 'accounts_logs', ?, 'processing', 'paid', ?)"
-        )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => 'logspoll', 'delivery_status' => 'pending'])]);
+        )->execute([$orderReference, $userId, $productName, $sellingPrice, json_encode(['supplier' => $provider, 'delivery_status' => 'pending'])]);
         $pdo->commit();
         return [
             'duplicate' => false,
