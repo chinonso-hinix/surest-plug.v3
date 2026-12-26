@@ -30,8 +30,8 @@ import { AdminSidebar } from '../components/AdminSidebar';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 import { VoiceNotePlayer } from '../components/VoiceNotePlayer';
 import { FollowSPanelDashboard } from '../components/FollowSPanelDashboard';
-import { CartlogsDashboard } from '../components/CartlogsDashboard';
-import { InternationalNumbersDashboard } from '../components/InternationalNumbersDashboard';
+import { LogsPanelDashboard } from '../components/LogsPanelDashboard';
+import { XclusiveNumbersDashboard } from '../components/XclusiveNumbersDashboard';
 import { AdminResellerManagement } from '../components/AdminResellerManagement';
 import { store } from '../lib/store';
 import { useBodyScrollLock } from '../lib/scrollLock';
@@ -131,8 +131,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     'products': 'Products Catalog',
     'orders': 'Orders Management',
     'followspanel': 'FollowSPanel SMM',
-    'cartlogs': 'Cartlogs Logs',
-    'numbers': 'International Numbers',
+    'cartlogs': 'LogsPanel Dashboard',
+    'numbers': 'Xclusive Numbers Dashboard',
     'reseller': 'Reseller API & Margins',
     'deposits': 'Deposit Approvals',
     'custom-orders': 'Custom Web Requests',
@@ -1418,18 +1418,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
         {/* CARTLOGS PROVIDER DASHBOARD TAB */}
         {activeTab === 'cartlogs' && (
-          <CartlogsDashboard
-            orders={orders}
-            onNavigate={onNavigate}
-          />
+          <LogsPanelDashboard orders={orders} />
         )}
 
         {/* INTERNATIONAL NUMBERS DASHBOARD TAB */}
         {activeTab === 'numbers' && (
-          <InternationalNumbersDashboard
-            orders={orders}
-            onNavigate={onNavigate}
-          />
+          <XclusiveNumbersDashboard orders={orders} />
         )}
 
         {/* RESELLER API MANAGEMENT TAB */}
