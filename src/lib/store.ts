@@ -1927,7 +1927,7 @@ class Store {
   /**
    * Fetch live list of supported countries for International Numbers
    */
-  public async fetchIntlCountries(server?: string): Promise<{ success: boolean; countries?: IntlCountry[]; error?: string }> {
+  public async fetchIntlCountries(server?: string): Promise<{ success: boolean; countries?: IntlCountry[]; servers?: string[]; error?: string }> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 22000);
     try {
@@ -1950,7 +1950,7 @@ class Store {
           code: c.code ? String(c.code).toLowerCase() : undefined,
           prefix: String(c.prefix ?? c.dial_code ?? c.phone_code ?? '')
         })).filter((c: any) => c.id && c.name);
-        if (countries.length) return { success: true, countries };
+        if (countries.length) return { success: true, countries, servers: Array.isArray(data.servers) ? data.servers.map((id: any) => String(id)) : ['1'] };
       }
       return { success: false, error: data.error || "International number service is temporarily unavailable." };
     } catch (e: any) {
