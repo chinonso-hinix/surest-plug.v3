@@ -1819,7 +1819,6 @@ class Store {
         status,
         payment_status: String(serverOrder.payment_status || 'paid') as any,
         customer_details: {
-          supplier: String(product.id).startsWith('xclusive:') ? 'xclusive' : 'logspanel',
           fulfillment_status: serverOrder.fulfillment_status || statusText,
           payment_status: serverOrder.payment_status || 'paid',
           credentials,
