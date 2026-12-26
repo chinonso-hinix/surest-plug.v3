@@ -1750,8 +1750,15 @@ class Store {
     const qty = Math.max(1, Math.floor(Number(quantity) || 1));
     if (qty !== 1) return { success: false, error: 'Only one account can be purchased per order.' };
 
-    const orderRef = `SP-LOG-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const idempotencyKey = `sp_log_${orderRef}`;
+    // Reuse the same key after timeouts/retries so a supplier-accepted order
+    // cannot be purchased twice if the browser never received the first response.
+    const idempotencyStorageKey = `surestplug:accounts-logs:request:${userId}:${String(product.id)}`;
+    let idempotencyKey = '';
+    try { idempotencyKey = localStorage.getItem(idempotencyStorageKey) || ''; } catch { /* storage may be unavailable */ }
+    if (!idempotencyKey) {
+      idempotencyKey = `sp_log_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      try { localStorage.setItem(idempotencyStorageKey, idempotencyKey); } catch { /* in-memory request still proceeds */ }
+    }
     const requestBody = {
       product_id: String(product.id),
       quantity: qty,
@@ -1768,10 +1775,14 @@ class Store {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.success !== true || !result.data) {
+        if (!['ORDER_STATUS_UNKNOWN', 'ORDER_RECONCILIATION_REQUIRED', 'ORDER_ALREADY_PENDING'].includes(String(result.code || ''))) {
+          try { localStorage.removeItem(idempotencyStorageKey); } catch { /* ignore storage errors */ }
+        }
         return { success: false, error: result.error || 'The account could not be purchased. Please try again or contact support.' };
       }
 
       const serverOrder = result.data;
+      try { localStorage.removeItem(idempotencyStorageKey); } catch { /* ignore storage errors */ }
       const reference = String(serverOrder.order_reference || '');
       if (!reference) {
         return { success: false, error: 'The supplier accepted the request but the order reference is not available yet. Check your Orders page before retrying.' };
