@@ -58,8 +58,12 @@ function alRequest(array $provider, string $path, ?array $payload = null, ?strin
     $message = strtolower((string)json_encode($body, JSON_UNESCAPED_SLASHES));
     $balanceReject = (bool)preg_match('/insufficient.{0,40}(balance|fund|credit)|(?:low|empty|not enough).{0,30}(balance|fund|credit)/i', $message);
     if ($status < 200 || $status >= 300 || ($body['success'] ?? true) === false || ($body['ok'] ?? true) === false || $balanceReject) {
-        // LogsPanel documents 409 as a confirmed rejection; Xclusive conflicts remain ambiguous.
-        $definitive = $balanceReject || ($status === 409 && $payload !== null && ($provider['name'] ?? '') === 'logspanel');
+        // Treat ordinary 4xx order validation/auth errors as confirmed rejection.
+        // Timeouts/rate limits remain ambiguous; LogsPanel documents 409 as rejection,
+        // while an Xclusive 409 is kept ambiguous to protect against duplicate conflicts.
+        $retryable = in_array($status, [408, 409, 425, 429], true);
+        $definitive = $balanceReject || ($payload !== null && $status >= 400 && $status < 500 && !$retryable)
+            || ($status === 409 && $payload !== null && ($provider['name'] ?? '') === 'logspanel');
         return ['ok' => false, 'status' => $status, 'ambiguous' => !$definitive && ($payload !== null || $status >= 500 || $status === 0),
             'definitive_rejection' => $definitive, 'error' => (string)($body['message'] ?? $body['error'] ?? $body['detail'] ?? 'Supplier request failed.'), 'body' => $body];
     }
