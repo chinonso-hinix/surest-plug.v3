@@ -5,6 +5,7 @@ on:
       - main
       - refactor/international-xclusive-accounts-suppliers
       - fix/international-number-server2-discovery
+      - fix/admin-support-transactions-number-cancel
   pull_request:
     branches:
       - main
