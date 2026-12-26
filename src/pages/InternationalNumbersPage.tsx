@@ -814,12 +814,8 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
       return;
     }
 
-    // STRICT CUSTOMER WALLET BALANCE CHECK
-    if (currentUser.balance < price) {
-      setActionError('Insufficient wallet balance. Please fund your wallet to continue.');
-      setShowConfirmModal(false);
-      return;
-    }
+    // Wallet sufficiency is verified against MySQL by the purchase endpoint.
+    // Avoid rejecting a valid purchase because the browser balance mirror is stale.
 
     setIsPurchasing(true);
     setActionError(null);
