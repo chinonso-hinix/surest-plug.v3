@@ -1878,6 +1878,48 @@ class Store {
     }
   }
 
+  public async checkAccountsLogsOrderStatus(userId: number, orderReference: string): Promise<{ success: boolean; order?: Order; error?: string }> {
+    const user = this.currentUser && Number(this.currentUser.id) === Number(userId)
+      ? this.currentUser
+      : this.users.find(u => Number(u.id) === Number(userId));
+    if (!user) return { success: false, error: 'User account not found.' };
+    try {
+      const response = await fetch(`/api/accounts-logs.php?action=status&order_reference=${encodeURIComponent(orderReference)}`, {
+        method: 'GET', cache: 'no-store', credentials: 'same-origin'
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true || !result.data) {
+        return { success: false, error: result.error || 'Unable to check this order yet.' };
+      }
+      const row = result.data;
+      const existing = this.orders.find(order => order.order_reference === orderReference);
+      const status = String(row.status || 'processing');
+      const updated: Order = {
+        ...(existing || {} as Order),
+        id: Number(existing?.id || Date.now()),
+        order_reference: orderReference,
+        user_id: user.id,
+        user_name: user.full_name,
+        user_email: user.email,
+        product_name: String(row.product_name || existing?.product_name || 'Account'),
+        category: 'account_logs',
+        amount: Number(row.amount ?? existing?.amount ?? 0),
+        status: status as any,
+        payment_status: String(row.customer_details?.payment_status || existing?.payment_status || 'paid') as any,
+        customer_details: row.customer_details || existing?.customer_details || {},
+        created_at: String(row.created_at || existing?.created_at || new Date().toISOString()),
+        updated_at: String(row.completed_at || row.submitted_at || existing?.updated_at || new Date().toISOString())
+      };
+      const index = this.orders.findIndex(order => order.order_reference === orderReference);
+      if (index >= 0) this.orders[index] = updated;
+      else this.orders.unshift(updated);
+      this.save();
+      return { success: true, order: updated };
+    } catch {
+      return { success: false, error: 'The connection was interrupted. Please check the order again.' };
+    }
+  }
+
   /**
    * Admin Cartlogs Connection Diagnostic
    */
