@@ -34,6 +34,7 @@ import { MarketplacePage } from './pages/MarketplacePage';
 import { CustomWebsitePage } from './pages/CustomWebsitePage';
 import { BoostingPage } from './pages/BoostingPage';
 import { SocialMediaLogsPage } from './pages/SocialMediaLogsPage';
+import { XclusiveToolsPage } from './pages/XclusiveToolsPage';
 import { InternationalNumbersPage } from './pages/InternationalNumbersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
@@ -644,6 +645,8 @@ export const App: React.FC = () => {
             />
           )}
 
+          {currentRoute === 'xclusive-tools' && <XclusiveToolsPage />}
+
           {(currentRoute === 'social-logs' || currentRoute === 'logs' || currentRoute === 'accounts') && (
             <SocialMediaLogsPage
               currentUser={currentUser}
@@ -750,7 +753,7 @@ export const App: React.FC = () => {
           )}
 
           {/* Ultimate Fallback: if route is unknown, render Home */}
-          {!['home', 'marketplace', 'custom-website', 'boosting', 'social-logs', 'logs', 'accounts', 'international-numbers', 'numbers', 'otp', 'dashboard', 'admin', 'login', 'register', 'about', 'how-it-works', 'contact', 'terms', 'privacy', 'refund', 'deploy-zip'].includes(currentRoute) && (
+          {!['home', 'marketplace', 'custom-website', 'boosting', 'xclusive-tools', 'social-logs', 'logs', 'accounts', 'international-numbers', 'numbers', 'otp', 'dashboard', 'admin', 'login', 'register', 'about', 'how-it-works', 'contact', 'terms', 'privacy', 'refund', 'deploy-zip'].includes(currentRoute) && (
             <HomePage
               products={products}
               currentUser={currentUser}
