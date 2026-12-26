@@ -1733,7 +1733,7 @@ class Store {
   }
 
   /**
-   * LogsPoll PHP/MySQL is authoritative for wallet debit, refunds and order records.
+   * The Accounts & Logs PHP/MySQL ledger is authoritative for wallet debit, refunds and order records.
    * Never debit the browser-side balance or fabricate delivery credentials.
    */
   public async submitCartlogsOrder(
