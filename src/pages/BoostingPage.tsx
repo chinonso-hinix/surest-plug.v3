@@ -80,6 +80,13 @@ const PLATFORMS: PlatformOption[] = [
   { id: 'all', label: 'All Services', icon: '🌐', keywords: [] }
 ];
 
+const formatSmmCategoryLabel = (category: string): string =>
+  category
+    .replace(/follow[\\s_-]*s?panel(?:\\.com)?/gi, 'Surest Plug')
+    .replace(/\\s{2,}/g, ' ')
+    .replace(/^\\s*[-:|•]\\s*|\\s*[-:|•]\\s*$/g, '')
+    .trim();
+
 export const BoostingPage: React.FC<BoostingPageProps> = ({
   currentUser,
   onSubmitSmmOrder,
@@ -408,7 +415,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                 </button>
                 {platformCategories.map((cat, catIdx) => (
                   <button
-                    key={`cat-${cat}-${catIdx}`}
+                    key={`cat-${formatSmmCategoryLabel(cat)}-${catIdx}`}
                     type="button"
                     onClick={() => setSelectedCategory(cat)}
                     className={`px-3 py-1.5 rounded-xl text-xs whitespace-nowrap cursor-pointer transition-colors ${
@@ -466,7 +473,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                                 #{service.service}
                               </span>
                               <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
-                                {service.category}
+                                {formatSmmCategoryLabel(service.category)}
                               </span>
                               {service.refill && (
                                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
