@@ -1698,7 +1698,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                                   <Clock className="w-3.5 h-3.5 text-amber-700" />
                                   <span>Supplier Expiry Window:</span>
                                 </span>
-                                <OrderCountdownBadge order={order} onExpire={() => handleAutoExpire(order)} />
+                                <OrderCountdownBadge order={order} onExpire={() => handleAutoExpire(order)} waitForSupplierExpiry={isUsaWhatsAppOrder(details)} />
                               </div>
                               <p className="text-[10px] text-amber-700 mt-2">
                                 {details.status_check_error ? (
