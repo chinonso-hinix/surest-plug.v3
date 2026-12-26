@@ -2589,15 +2589,18 @@ class Store {
       return { success: true, order: existing };
     }
 
-    // Atomic wallet balance deduction
-    const balanceBefore = user.balance;
-    const balanceAfter = Number((balanceBefore - customerPrice).toFixed(2));
-    user.balance = balanceAfter;
+    // PHP/MySQL has already deducted the authoritative wallet balance during /purchase.
+    // Mirror the server-returned balance locally; do not deduct twice or write Firebase.
+    const serverBalance = Number(activation.new_balance);
+    if (!Number.isFinite(serverBalance) || serverBalance < 0) {
+      return { success: false, error: 'The number was reserved, but the updated wallet balance could not be confirmed. Please refresh your wallet before retrying.' };
+    }
+    user.balance = serverBalance;
     this.users[userIndex] = user;
     if (this.currentUser && this.currentUser.id === userId) {
       this.currentUser = user;
+      saveToStorage(STORAGE_KEYS.AUTH, this.currentUser);
     }
-    syncUserBalanceToFirestore(user.firebase_uid, balanceAfter);
 
     const orderRef = 'SP-NUM-IN-' + Math.floor(100000 + Math.random() * 900000);
     const resolvedServiceName = serviceName || `App #${serviceId}`;
@@ -2758,6 +2761,11 @@ class Store {
   private processAutoRefundForOrder(order: Order, details: InstantNumsOrderDetails, reason: string) {
     if (details.refunded || details.verification_code) return;
     details.refunded = true;
+
+    // Xclusive and Logspanel refunds are already processed atomically by PHP/MySQL.
+    // Never credit these orders again from the browser or sync a stale balance to Firebase.
+    const providerOrderId = String(details.provider_order_id || '');
+    if (/^(x1_|x2_|lp_)/.test(providerOrderId)) return;
     const refundAmount = Number(order.amount);
     const userIndex = this.users.findIndex(u => u.id === order.user_id);
     if (userIndex !== -1 && Number.isFinite(refundAmount) && refundAmount > 0) {
@@ -3139,10 +3147,12 @@ class Store {
       return { success: true, order };
     }
 
-    // Process refund of exact charged amount (never trust client amounts)
+    // Xclusive/Logspanel cancellation and refund are completed atomically by PHP/MySQL.
+    // Keep legacy InstantNums local refund handling only for pre-migration orders.
+    const isNewSupplierOrder = /^(x1_|x2_|lp_)/.test(String(details.provider_order_id || ''));
     const refundAmount = Number(order.amount);
     const userIndex = this.users.findIndex(u => u.id === order.user_id);
-    if (userIndex !== -1 && Number.isFinite(refundAmount) && refundAmount > 0) {
+    if (!isNewSupplierOrder && userIndex !== -1 && Number.isFinite(refundAmount) && refundAmount > 0) {
       const user = this.users[userIndex];
       const balanceBefore = Number(user.balance);
       const balanceAfter = Number((balanceBefore + refundAmount).toFixed(2));
