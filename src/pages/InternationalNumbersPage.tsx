@@ -1037,7 +1037,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
               {/* XCLUSIVE PUBLIC NUMBER SERVER */}
               <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm">
                 <div className="text-sm font-black text-slate-900 mb-1">Choose Number Server</div>
-                <p className="text-xs text-slate-500 mb-3">Both options are powered by Xclusive Plugs. Server 2 uses its second public number server.</p>
+                <p className="text-xs text-slate-500 mb-3">Both options are powered by Xclusive Plugs. Server 1 shows the cheapest option; Server 2 shows the second-cheapest option.</p>
                 <div className="grid grid-cols-2 gap-3">
                   {(['1', '2'] as const).map(server => (
                     <button key={server} type="button" onClick={() => {
@@ -1053,7 +1053,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                       setAvailability({countryId:'',countryName:'',serviceId:'',serviceName:'',status:'idle',available:false,stock:null,price:0,loading:false,error:null});
                     }} className={`rounded-2xl border p-3 text-left transition-all ${selectedServer === server ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'}`}>
                       <div className="font-black text-sm text-slate-900">Server {server}</div>
-                      <div className="text-[11px] text-slate-500 mt-1">{server === '1' ? 'Xclusive public server 1' : 'Xclusive public server 2'}</div>
+                      <div className="text-[11px] text-slate-500 mt-1">{server === '1' ? 'Cheapest Xclusive option' : 'Second-cheapest Xclusive option'}</div>
                       {selectedServer === server && <div className="text-[11px] font-bold text-blue-700 mt-2">Selected</div>}
                     </button>
                   ))}
