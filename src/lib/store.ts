@@ -1969,7 +1969,7 @@ class Store {
    */
   public async fetchIntlServices(countryId?: string | number, server?: string): Promise<{ success: boolean; services?: IntlService[]; error?: string }> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
     try {
       const params = new URLSearchParams();
       if (countryId) params.set("country", String(countryId));
