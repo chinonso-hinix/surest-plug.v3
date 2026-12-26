@@ -307,10 +307,6 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   onNavigate,
   onRequireAuth
 }) => {
-  // Xclusive Plugs is the sole customer-facing International Numbers supplier.
-  // The backend may combine Xclusive's internal pools without exposing server choices.
-  const selectedServer = '1';
-
   // Step 1: Countries catalog
   const [countries, setCountries] = useState<IntlCountry[]>([]);
   const [countryLoadError, setCountryLoadError] = useState<string | null>(null);
@@ -389,7 +385,6 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   // 1. Load the combined Xclusive Plugs country catalogue automatically.
   useEffect(() => {
     let isMounted = true;
-    if (!selectedServer) { setCountries([]); setSelectedCountry(null); setServices([]); setSelectedService(null); return; }
     const loadCountries = async () => {
       try {
         const cRes = await store.fetchIntlCountries();
@@ -1041,7 +1036,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">2</span>
+                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">1</span>
                     <h2 className="text-base font-black text-slate-900">Select Country</h2>
                   </div>
                   {selectedCountry && (
@@ -1153,7 +1148,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">3</span>
+                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white font-black text-xs flex items-center justify-center">2</span>
                     <h2 className="text-base font-black text-slate-900">Select App or Service</h2>
                   </div>
                   {selectedService && (
