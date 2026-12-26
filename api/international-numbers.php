@@ -524,7 +524,7 @@ function intl_supplier_request(string $provider, string $path, string $method='G
     $url = $base . '/' . ltrim($path, '/');
     $ch = curl_init($url);
     $headers = ['Accept: application/json','Authorization: Bearer ' . $key];
-    $opts = [CURLOPT_RETURNTRANSFER=>true,CURLOPT_HTTPHEADER=>$headers,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>12,CURLOPT_FOLLOWLOCATION=>false];
+    $opts = [CURLOPT_RETURNTRANSFER=>true,CURLOPT_HTTPHEADER=>$headers,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>18,CURLOPT_FOLLOWLOCATION=>false];
     $method = strtoupper($method);
     if ($method !== 'GET') {
         $opts[CURLOPT_CUSTOMREQUEST] = $method;
@@ -837,6 +837,10 @@ if ($route === 'services') {
         }
     }
     if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive or Logspanel. Please retry.','diagnostics'=>$sourceFailures],503);
+    // De-duplicate repeated supplier rows without merging distinct supplier service IDs.
+    $uniqueServices=[];
+    foreach ($out as $serviceRow) $uniqueServices[$serviceRow['id']]=$serviceRow;
+    $out=array_values($uniqueServices);
     usort($out,fn($a,$b)=>($a['price']<=>$b['price']) ?: strcmp($a['name'],$b['name']));
     intl_json(['success'=>true,'data'=>$out,'partial'=>count($sourceFailures)>0,'warning'=>count($sourceFailures)>0?'Some supplier catalogues could not be reached.':'' ]);
 }
