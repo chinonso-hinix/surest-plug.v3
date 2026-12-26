@@ -914,7 +914,37 @@ if ($route === 'purchase' && $method === 'POST') {
     $countryName=trim((string)($pd['country_name']??''));
     if ($countryName==='') $countryName=intl_resolve_supplier_country_name($selection);
     if ($serviceName==='') $serviceName='International Number';
-    $purchasedAt=date('Y-m-d H:i:s'); $expiresAt=date('Y-m-d H:i:s',time()+1200);
+    $purchasedAt=date('Y-m-d H:i:s');
+    $purchasedTimestamp=time();
+    $expiryValue=$pd['expires_at']??$pd['expiresAt']??$pd['expiry_at']??$pd['expiryAt']??$pd['expires_at_timestamp']??null;
+    $expiryTimestamp=null;
+    if (is_numeric($expiryValue)) {
+        $candidate=(int)$expiryValue;
+        if ($candidate>9999999999) $candidate=(int)floor($candidate/1000);
+        if ($candidate>$purchasedTimestamp) $expiryTimestamp=$candidate;
+    } elseif (is_string($expiryValue) && trim($expiryValue)!=='') {
+        $candidate=strtotime($expiryValue);
+        if ($candidate!==false && $candidate>$purchasedTimestamp) $expiryTimestamp=$candidate;
+    }
+    if ($expiryTimestamp===null) {
+        foreach (['expires_in_seconds','expiry_seconds','ttl_seconds'] as $key) {
+            if (isset($pd[$key]) && is_numeric($pd[$key]) && (float)$pd[$key]>0) {
+                $expiryTimestamp=$purchasedTimestamp+(int)$pd[$key]; break;
+            }
+        }
+    }
+    if ($expiryTimestamp===null) {
+        foreach (['expires_in_minutes','expiry_minutes'] as $key) {
+            if (isset($pd[$key]) && is_numeric($pd[$key]) && (float)$pd[$key]>0) {
+                $expiryTimestamp=$purchasedTimestamp+(int)round((float)$pd[$key]*60); break;
+            }
+        }
+    }
+    if ($expiryTimestamp===null && isset($pd['expires_in']) && is_numeric($pd['expires_in']) && (float)$pd['expires_in']>0) {
+        $expiryTimestamp=$purchasedTimestamp+(int)$pd['expires_in'];
+    }
+    if ($expiryTimestamp===null) $expiryTimestamp=$purchasedTimestamp+1200;
+    $expiresAt=date('Y-m-d H:i:s',$expiryTimestamp);
     $orderRef=generateReference('SP-NUM-IN');
     try {
         $pdo->beginTransaction();
