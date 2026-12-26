@@ -176,7 +176,7 @@ try {
         $pdo = getDBConnection(); alRequireLedger($pdo);
         $userId = (int)$user['id'];
         $existing = $pdo->prepare("SELECT l.order_reference,l.status,l.provider_order_id,l.amount,l.created_at,o.id AS order_id,o.payment_status,o.customer_details
-            FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference=l.order_reference
+            FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference COLLATE utf8mb4_unicode_ci=l.order_reference
             WHERE l.user_id=? AND l.idempotency_key=? LIMIT 1");
         $existing->execute([$userId,$idempotency]); $saved = $existing->fetch(PDO::FETCH_ASSOC);
         if ($saved) {
