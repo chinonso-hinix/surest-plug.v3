@@ -1031,7 +1031,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
             {/* LEFT COLUMN: STEP 1 (COUNTRY) + STEP 2 (SERVICE) (7 cols) */}
             <div className="lg:col-span-7 space-y-6">
 
-              {/* STEP 2: SELECT COUNTRY */}
+              {/* STEP 1: SELECT COUNTRY */}
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
 
                 <div className="flex items-center justify-between mb-3">
@@ -1144,7 +1144,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 
               </div>
 
-              {/* STEP 3: SELECT APP OR SERVICE */}
+              {/* STEP 2: SELECT APP OR SERVICE */}
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
