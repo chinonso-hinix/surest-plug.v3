@@ -236,6 +236,45 @@ try {
         alJson(['success'=>true,'data'=>['order_reference'=>$row['order_reference']??$ref,'product_name'=>$row['product_name']??'Account','amount'=>(float)($row['amount']??0),'currency'=>$row['currency']??'NGN','status'=>$row['status']??$ledger['status'],'created_at'=>$row['created_at']??null,'submitted_at'=>$row['submitted_at']??null,'completed_at'=>$row['completed_at']??null,'customer_details'=>$details]]);
     }
 
+    if ($action === 'my_orders' && $method === 'GET') {
+        $user = getCurrentUser();
+        if (!$user) alJson(['success'=>false,'error'=>'Please sign in to view your orders.'],401);
+        $pdo = getDBConnection(); alRequireLedger($pdo);
+        $stmt = $pdo->prepare(
+            "SELECT l.order_reference,l.product_name,l.amount,l.currency,l.status,l.created_at,l.submitted_at,l.completed_at,
+                    o.id AS order_id,o.payment_status,o.customer_details
+             FROM accounts_logs_orders l LEFT JOIN orders o ON o.order_reference=l.order_reference
+             WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 200"
+        );
+        $stmt->execute([(int)$user['id']]); $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $details = json_decode((string)($row['customer_details'] ?? ''), true);
+            if (!is_array($details)) $details = [];
+            $credentials = is_array($details['credentials'] ?? null) ? $details['credentials'] : [];
+            $items = is_array($details['order_items'] ?? null) ? $details['order_items'] : [];
+            if (!$credentials && $items) $credentials = lpCredentialsFromItems($items);
+            $rows[] = [
+                'id'=>(int)($row['order_id'] ?? 0),
+                'order_reference'=>(string)$row['order_reference'],
+                'product_name'=>(string)$row['product_name'],
+                'category'=>'account_logs',
+                'amount'=>(float)$row['amount'],
+                'currency'=>(string)$row['currency'],
+                'status'=>(string)$row['status'],
+                'payment_status'=>(string)($row['payment_status'] ?? 'paid'),
+                'customer_details'=>[
+                    'fulfillment_status'=>(string)($details['fulfillment_status'] ?? $row['status']),
+                    'payment_status'=>(string)($details['payment_status'] ?? ($row['payment_status'] ?? 'paid')),
+                    'credentials'=>$credentials,
+                    'order_items'=>$items
+                ],
+                'created_at'=>(string)$row['created_at'],
+                'updated_at'=>(string)($row['completed_at'] ?? $row['submitted_at'] ?? $row['created_at'])
+            ];
+        }
+        alJson(['success'=>true,'data'=>$rows]);
+    }
+
     alJson(['success'=>false,'error'=>'Invalid Accounts & Logs action.'],400);
 } catch (Throwable $e) {
     error_log('Accounts & Logs API error: '.$e->getMessage());
