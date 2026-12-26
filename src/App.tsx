@@ -303,7 +303,8 @@ export const App: React.FC = () => {
   const handleNavigate = (route: string, params?: any) => {
     if (route === 'logout') {
       triggerLoading('Signing out of Surest Plug....', async () => {
-        await logoutFirebase();
+        await Promise.allSettled([logoutPHP(), logoutFirebase()]);
+        try { localStorage.removeItem('sp_auth_last_activity'); } catch {}
         store.logout();
         setCurrentUser(null);
         setCurrentRoute('home');
