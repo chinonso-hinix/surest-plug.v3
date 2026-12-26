@@ -87,7 +87,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
         prod.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
         prod.category.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCat && matchesQuery;
-    });
+    }).sort((a, b) => (a.price - b.price) || a.title.localeCompare(b.title));
   }, [products, selectedCategory, searchQuery]);
 
   // Handle Quick Buy
