@@ -68,7 +68,11 @@ function alRequest(array $provider, string $path, ?array $payload = null, ?strin
 function alData(array $body): array {
     for ($i=0; $i<4; $i++) {
         if (isset($body['data']) && is_array($body['data'])) { $body = $body['data']; continue; }
-        if (isset($body['categories']) && is_array($body['categories'])) { $body = ['categories' => $body['categories']]; break; }
+        if (isset($body['categories']) && is_array($body['categories'])) {
+            $meta = $body['meta'] ?? $body['pagination'] ?? [];
+            $body = ['categories' => $body['categories'], 'meta' => is_array($meta) ? $meta : []];
+            break;
+        }
         break;
     }
     return $body;
@@ -100,7 +104,9 @@ function alCatalog(int $server, int $page = 1): array {
         $data = alData($response['body']);
         $rows = alRows($data);
         foreach ($rows as $row) if (is_array($row)) $all[] = $row;
-        $last = (int)($data['last_page'] ?? $data['total_pages'] ?? $data['pages'] ?? 0);
+        $meta = is_array($data['meta'] ?? null) ? $data['meta'] : [];
+        $pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : [];
+        $last = (int)($data['last_page'] ?? $data['total_pages'] ?? $data['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $pagination['last_page'] ?? $pagination['total_pages'] ?? 0);
         if ($server === 1 || !$rows || ($last > 0 && $p >= $last) || count($rows) < 100) break;
     }
     return ['ok' => true, 'rows' => $all];
@@ -109,9 +115,9 @@ function alMappedProduct(array $row, int $server): ?array {
     $id = trim((string)($row['id'] ?? $row['category_id'] ?? $row['product_ref'] ?? ''));
     $name = trim((string)($row['name'] ?? $row['title'] ?? ''));
     if ($id === '' || $name === '') return null;
-    $parent = $row['parent_category'] ?? $row['category'] ?? '';
+    $parent = $row['parent_category_name'] ?? $row['category_name'] ?? $row['parent_category'] ?? $row['category'] ?? '';
     $category = is_array($parent) ? (string)($parent['name'] ?? $parent['title'] ?? 'Accounts & Logs') : (string)$parent;
-    if ($category === '') $category = 'Accounts & Logs';
+    if ($category === '' || ctype_digit($category)) $category = 'Accounts & Logs';
     $label = strtolower($name . ' ' . $category . ' ' . (string)($row['type'] ?? ''));
     if (preg_match('/smm|boost|follower|likes|views|subscriber|comments|shares/i', $label)) return null;
     $cost = alPrice($row); $price = alSellingPrice($cost);
