@@ -275,6 +275,8 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
   // Step 2: Country-scoped services catalog
   const [services, setServices] = useState<IntlService[]>([]);
   const [loadingServices, setLoadingServices] = useState<boolean>(false);
+  const [servicesError, setServicesError] = useState<string | null>(null);
+  const [servicesRetry, setServicesRetry] = useState<number>(0);
   const [selectedService, setSelectedService] = useState<IntlService | null>(null);
   const [serviceSearch, setServiceSearch] = useState<string>('');
   const [serviceCategory, setServiceCategory] = useState<string>('all');
@@ -367,36 +369,41 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     let isMounted = true;
     if (!selectedCountry) {
       setServices([]);
+      setServicesError(null);
       setSelectedService(null);
       return;
     }
 
     const loadServicesForCountry = async () => {
       setLoadingServices(true);
+      setServicesError(null);
       try {
         const sRes = await store.fetchIntlServices(selectedCountry.id);
         if (!isMounted) return;
         if (sRes.success && sRes.services && sRes.services.length > 0) {
           setServices(sRes.services);
+          setSelectedService(null);
         } else {
           setServices([]);
           setSelectedService(null);
+          const message = sRes.error || 'InstantNums returned no services for this country. Please retry or contact support.';
+          setServicesError(message);
           setAvailability({
             countryId: selectedCountry.id, countryName: selectedCountry.name,
             serviceId: '', serviceName: '', status: 'provider_unavailable',
-            available: false, stock: null, price: 0, loading: false,
-            error: sRes.error || 'InstantNums services are temporarily unavailable. Please try again later.'
+            available: false, stock: null, price: 0, loading: false, error: message
           });
         }
-      } catch {
+      } catch (error: any) {
         if (isMounted) {
           setServices([]);
           setSelectedService(null);
+          const message = error?.message || 'Unable to connect to the InstantNums services endpoint. Please retry.';
+          setServicesError(message);
           setAvailability({
             countryId: selectedCountry.id, countryName: selectedCountry.name,
             serviceId: '', serviceName: '', status: 'provider_unavailable',
-            available: false, stock: null, price: 0, loading: false,
-            error: 'InstantNums services are temporarily unavailable. Please try again later.'
+            available: false, stock: null, price: 0, loading: false, error: message
           });
         }
       } finally {
@@ -405,10 +412,8 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     };
 
     loadServicesForCountry();
-    return () => {
-      isMounted = false;
-    };
-  }, [selectedCountry?.id]);
+    return () => { isMounted = false; };
+  }, [selectedCountry?.id, servicesRetry]);
 
   // 3. Single authoritative availability fetch whenever country or service changes
   const checkAvailability = useCallback(async (cId: string, cName: string, sId: string, sName: string) => {
@@ -1162,9 +1167,26 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                         <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
                         <span>Querying available services for {selectedCountry.name}...</span>
                       </div>
+                    ) : servicesError ? (
+                      <div className="py-8 text-center text-xs text-amber-700">
+                        <p className="font-semibold">Unable to load InstantNums services for {selectedCountry.name}.</p>
+                        <p className="mt-1 text-slate-500">{servicesError}</p>
+                        <button type="button" onClick={() => setServicesRetry(value => value + 1)}
+                          className="mt-3 rounded-xl bg-blue-600 px-4 py-2 font-bold text-white">
+                          Retry services
+                        </button>
+                      </div>
                     ) : filteredServices.length === 0 ? (
                       <div className="py-8 text-center text-xs text-slate-500">
-                        No services matching "{serviceSearch}" for {selectedCountry.name}.
+                        {serviceSearch
+                          ? `No services matching "${serviceSearch}" for ${selectedCountry.name}.`
+                          : `InstantNums returned no services for ${selectedCountry.name}. Please retry shortly.`}
+                        <div>
+                          <button type="button" onClick={() => setServicesRetry(value => value + 1)}
+                            className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-2 font-bold text-slate-700">
+                            Refresh services
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto overscroll-contain sp-overlay-scroll pr-1">

@@ -18,6 +18,8 @@ export interface LogsPollProduct {
   id: string;
   title: string;
   category: string;
+  category_id?: string;
+  category_slug?: string;
   description: string;
   price: number;
   stock: number;
@@ -77,6 +79,21 @@ function hasCategoryRecords(value: any): boolean {
   if (value.product && typeof value.product === 'object') return hasCategoryRecords(value.product);
   return value.data && typeof value.data === 'object' ? hasCategoryRecords(value.data) : false;
 }
+function canonicalCategorySlug(category: string): string {
+  const normalized = category.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const aliases: Record<string, string[]> = {
+    facebook: ['facebook', 'fb'],
+    instagram: ['instagram', 'ig'],
+    twitter: ['twitter', 'twitter x'],
+    tiktok: ['tiktok', 'tik tok'],
+    gmail: ['gmail', 'google mail'],
+    vpn: ['vpn']
+  };
+  for (const [slug, terms] of Object.entries(aliases)) {
+    if (terms.some(term => term.includes(' ') ? normalized.includes(term) : normalized.split(' ').includes(term))) return slug;
+  }
+  return '';
+}
 
 export async function getLogsPollCategories(isAdmin = false) {
   const result = await request<any>('/categories');
@@ -100,21 +117,24 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const categoryCandidates: string[] = [];
   if (category && category !== 'all') {
-    categoryCandidates.push(category);
+    const canonical = canonicalCategorySlug(category);
+    if (canonical) categoryCandidates.push(canonical);
     const categoryResult = await request<any>('/categories');
     if (categoryResult.success) {
       const categoryRows = records<any>(categoryResult.data);
       const selected = categoryRows.find((row: any) => {
         const values = [row?.id, row?.slug, row?.name].filter(Boolean).map((value: any) => String(value).toLowerCase());
-        return values.includes(category.toLowerCase());
+        return values.includes(category.toLowerCase()) || (canonical !== '' && String(row?.slug || '').toLowerCase() === canonical);
       });
       if (selected) {
-        for (const alias of [selected.id, selected.slug, selected.name]) {
+        // Prefer the canonical supplier slug, then use ID/name compatibility aliases.
+        for (const alias of [selected.slug, selected.id, selected.name, category]) {
           const value = String(alias || '').trim();
           if (value && !categoryCandidates.includes(value)) categoryCandidates.push(value);
         }
       }
     }
+    if (!categoryCandidates.includes(category)) categoryCandidates.push(category);
   }
   if (categoryCandidates.length === 0) categoryCandidates.push('');
   let result: any = null;
@@ -148,12 +168,15 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
         : Number.isFinite(minorPrice) && minorPrice > 0 ? minorPrice / 100 : 0;
       const sellingPrice = supplierPrice > 0 ? calculateSellingPrice(supplierPrice) : 0;
       const stock = Number(p.available_quantity ?? p.stock ?? 0);
-      const rawCategory = String(p.category_name || p.category || '').trim();
+      const categoryObject = p.category && typeof p.category === 'object' ? p.category : {};
+      const rawCategory = String(p.category_name || categoryObject.name || (typeof p.category === 'string' ? p.category : '')).trim();
       const productCategory = /^server\d+$/i.test(rawCategory) ? 'Accounts & Logs' : (rawCategory || 'Accounts & Logs');
       return {
         id: String(p.id || p.slug || ''),
         title: String(p.name || p.title || 'Account'),
         category: productCategory,
+        category_id: String(p.category_id ?? categoryObject.id ?? ''),
+        category_slug: String(p.category_slug ?? categoryObject.slug ?? ''),
         description: String(p.description || ''),
         price: sellingPrice,
         stock: Number.isFinite(stock) ? stock : 0,
@@ -162,8 +185,10 @@ export async function getLogsPollProducts(category?: string, isAdmin = false, pa
       } satisfies LogsPollProduct;
     })
     .filter(p => p.id && p.price > 0);
-  const pages = Number(pageData?.pages);
-  const total = Number(pageData?.total);
+  const paginationMeta = pageData?.pagination || (result.data as any)?.pagination || {};
+  const meta = pageData?.meta || (result.data as any)?.meta || {};
+  const pages = Number(pageData?.pages ?? paginationMeta.pages ?? paginationMeta.last_page ?? paginationMeta.total_pages ?? paginationMeta.totalPages ?? meta.pages ?? meta.last_page ?? meta.total_pages ?? meta.totalPages);
+  const total = Number(pageData?.total ?? paginationMeta.total ?? meta.total);
   return {
     success: true,
     data,
