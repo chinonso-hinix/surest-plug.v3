@@ -123,7 +123,7 @@ function alMappedProduct(array $row, int $server): ?array {
     $cost = alPrice($row); $price = alSellingPrice($cost);
     if ($price <= 0) return null;
     $stock = (int)($row['available_quantity'] ?? $row['stock'] ?? 0);
-    return ['id' => ($server === 1 ? 'xclusive:' : 'logspanel:') . $id, 'title' => $name, 'category' => $category,
+    return ['id' => ($server === 1 ? 's1:' : 's2:') . $id, 'title' => $name, 'category' => $category,
         'description' => (string)($row['description'] ?? ''), 'supplier_price' => $cost, 'price' => $price,
         'stock' => $stock, 'in_stock' => $stock > 0, 'features' => [], 'server' => $server];
 }
@@ -168,9 +168,9 @@ try {
         $productId = trim((string)($input['product_id'] ?? ''));
         $quantity = filter_var($input['quantity'] ?? 1, FILTER_VALIDATE_INT);
         $idempotency = trim((string)($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? $input['request_id'] ?? ''));
-        if (!preg_match('/^(xclusive|logspanel):(.+)$/', $productId, $match) || $quantity !== 1
+        if (!preg_match('/^(s1|s2):(.+)$/', $productId, $match) || $quantity !== 1
             || !preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $idempotency)) alJson(['success'=>false,'error'=>'A valid product and purchase request are required.'],400);
-        $providerName = $match[1]; $categoryId = $match[2]; $server = $providerName === 'xclusive' ? 1 : 2;
+        $server = $match[1] === 's1' ? 1 : 2; $providerName = $server === 1 ? 'xclusive' : 'logspanel'; $categoryId = $match[2];
         $provider = alProvider($server);
         if (!$provider || $provider['key'] === '') alJson(['success'=>false,'error'=>'This account server is temporarily unavailable.'],503);
         $pdo = getDBConnection(); alRequireLedger($pdo);
