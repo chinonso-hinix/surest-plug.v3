@@ -214,6 +214,10 @@ try {
         $ref=trim((string)($_GET['order_reference']??'')); if($ref==='') alJson(['success'=>false,'error'=>'A valid order reference is required.'],400);
         $pdo=getDBConnection();alRequireLedger($pdo);$ledger=lpFindOrderForViewer($pdo,$ref,(int)$user['id'],($user['role']??'')==='admin');
         if(!$ledger) alJson(['success'=>false,'error'=>'Order not found.'],404);
+        if (empty($ledger['provider_order_id']) && in_array($ledger['status'],['failed','refund_pending'],true) && !empty($ledger['failure_reason'])) {
+            $refunded = lpRefundReservation($pdo,(int)$ledger['id'],(string)$ledger['failure_reason']);
+            $ledger['status'] = $refunded ? 'refunded' : 'refund_pending';
+        }
         if(empty($ledger['provider_order_id']) && in_array($ledger['status'],['reserved','submitted','unknown'],true) && !empty($ledger['request_payload'])){
             $retry=lpReconciliationRequest($ledger);
             if($retry){$payload=$retry['payload'];$provName=(string)($payload['provider']??'');$srv=$provName==='xclusive'?1:($provName==='logspanel'?2:0);$prov=alProvider($srv);$id=substr((string)$ledger['product_id'],strpos((string)$ledger['product_id'],':')+1);
