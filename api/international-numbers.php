@@ -515,7 +515,7 @@ function intl_supplier_request(string $provider, string $path, string $method='G
         $base = 'https://api.xclusiveplugs.com/api/v1';
         $key = trim((string)($cfg['XCLUSIVEPLUGS_API_KEY'] ?? getenv('XCLUSIVEPLUGS_API_KEY') ?: ''));
     } elseif ($provider === 'logspanel') {
-        $base = 'https://logspanel.com/api/v1';
+        $base = 'https://www.logspanel.com/api/v1';
         $key = trim((string)($cfg['LOGSPANEL_API_KEY'] ?? getenv('LOGSPANEL_API_KEY') ?: ''));
     } else {
         return ['success'=>false,'error'=>'Unsupported number provider.','_http_code'=>400];
