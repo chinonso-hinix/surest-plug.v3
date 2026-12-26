@@ -93,18 +93,50 @@ function lpRequest(string $path, bool $auth = false, ?array $payload = null, ?st
     return ['ok' => true, 'status' => $status, 'body' => $body];
 }
 function lpData(array $body): array {
+    // Preserve pagination metadata when a supplier wraps its records in data.
+    $metadata = [];
+    $metadataKeys = ['meta', 'pagination', 'pages', 'total', 'total_pages', 'totalPages', 'page', 'per_page', 'perPage', 'has_next', 'has_more'];
+    foreach ($metadataKeys as $key) {
+        if (array_key_exists($key, $body)) $metadata[$key] = $body[$key];
+    }
+
     for ($i = 0; $i < 3; $i++) {
         if (isset($body['product']) && is_array($body['product'])) { $body = $body['product']; continue; }
         if (isset($body['data']) && is_array($body['data'])) { $body = $body['data']; continue; }
         break;
     }
+
+    if ($metadata) {
+        // Wrap a direct list as records so its pagination fields can coexist
+        // without changing the normalized record extraction contract.
+        if (isset($body[0]) && is_array($body[0])) $body = ['records' => $body];
+        foreach ($metadata as $key => $value) {
+            if (!array_key_exists($key, $body)) $body[$key] = $value;
+        }
+    }
     return $body;
 }
 function lpRecords(array $data, array $keys): array {
-    foreach ($keys as $key) {
-        if (isset($data[$key]) && is_array($data[$key])) return array_values($data[$key]);
+    // Accept the supplier's documented records/products shapes and common
+    // collection wrappers without treating pagination objects as product rows.
+    foreach (array_values(array_unique(array_merge($keys, ['items', 'results', 'listings', 'data', 'result', 'response', 'payload']))) as $key) {
+        if (!isset($data[$key]) || !is_array($data[$key])) continue;
+        $candidate = $data[$key];
+        if (isset($candidate[0]) && is_array($candidate[0])) return array_values($candidate);
+        $nested = lpRecords($candidate, $keys);
+        if ($nested) return $nested;
     }
-    return isset($data[0]) && is_array($data[0]) ? $data : [];
+    return isset($data[0]) && is_array($data[0]) ? array_values($data) : [];
+}
+function lpHasRecords(array $data, array $keys): bool {
+    if (isset($data[0]) && is_array($data[0])) return true;
+    foreach (array_values(array_unique(array_merge($keys, ['items', 'results', 'listings', 'data', 'result', 'response', 'payload']))) as $key) {
+        if (!isset($data[$key]) || !is_array($data[$key])) continue;
+        $candidate = $data[$key];
+        if (isset($candidate[0]) && is_array($candidate[0])) return true;
+        if (lpHasRecords($candidate, $keys)) return true;
+    }
+    return false;
 }
 function lpCanonicalCategorySlug(string $category): string {
     $normalized = strtolower(trim(preg_replace('/[^a-z0-9]+/i', ' ', $category)));
@@ -123,37 +155,54 @@ function lpCanonicalCategorySlug(string $category): string {
     }
     return '';
 }
-function lpResolveCategoryCandidates(string $category): array {
+function lpNormalizeCategoryKey(string $value): string {
+    // Match the actual selected category identifier or label. Do not singularize
+    // or perform fuzzy platform matching: "Facebook Account", "Facebook Accounts"
+    // and "Country Facebook" are distinct supplier categories.
+    return strtolower(trim($value));
+}
+function lpSlugifyCategory(string $value): string {
+    return strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '-', trim($value)), '-'));
+}
+function lpResolveCategorySlug(string $category): string {
     $category = trim($category);
-    if ($category === '' || strtolower($category) === 'all') return [''];
-    $canonical = lpCanonicalCategorySlug($category);
-    $candidates = [];
-    if ($canonical !== '') $candidates[] = $canonical;
+    if ($category === '' || strtolower($category) === 'all') return '';
+
+    // Live LogsPoll diagnostics confirm that main_category accepts the exact
+    // category name, while its slug and ID return empty product pages. Resolve
+    // any UI id/slug/name to the supplier's canonical display name.
     $response = lpRequest('/categories');
     if ($response['ok']) {
-        $rows = lpRecords(lpData($response['body']), ['records', 'categories']);
+        $data = lpData($response['body']);
+        $rows = lpRecords($data, ['records', 'categories']);
+        $needle = lpNormalizeCategoryKey($category);
         foreach ($rows as $row) {
             if (!is_array($row)) continue;
             $id = trim((string)($row['id'] ?? ''));
             $slug = trim((string)($row['slug'] ?? ''));
             $name = trim((string)($row['name'] ?? $row['short_name'] ?? ''));
-            $aliases = array_filter([$id, $slug, $name]);
-            $matches = array_map('strtolower', $aliases);
-            if (in_array(strtolower($category), $matches, true)
-                || ($canonical !== '' && strtolower($slug) === $canonical)) {
-                foreach ([$canonical, $slug, $id, $name, $category] as $alias) {
-                    if ($alias !== '' && !in_array($alias, $candidates, true)) $candidates[] = $alias;
-                }
-                break;
+            if (($id !== '' && lpNormalizeCategoryKey($id) === $needle)
+                || ($slug !== '' && lpNormalizeCategoryKey($slug) === $needle)
+                || ($name !== '' && lpNormalizeCategoryKey($name) === $needle)) {
+                if ($name !== '') return $name;
+                if ($slug !== '') return $slug;
             }
         }
     }
-    if (!$candidates) $candidates[] = $category;
-    return $candidates;
+
+    // If categories cannot be fetched, preserve the caller's value rather than
+    // converting a potentially valid category name into a non-matching slug.
+    return $category;
 }
 function lpPrice(array $p): float {
-    if (isset($p['price']) && is_numeric($p['price']) && (float)$p['price'] > 0) return (float)$p['price'];
-    if (isset($p['price_minor']) && is_numeric($p['price_minor']) && (float)$p['price_minor'] > 0) return ((float)$p['price_minor']) / 100;
+    // LogsPoll's published catalogue uses price_minor (NGN minor units), while
+    // older catalogue projections may expose a major-unit selling_price/price.
+    foreach (['price', 'selling_price', 'price_ngn', 'unit_price', 'amount'] as $field) {
+        if (isset($p[$field]) && is_numeric($p[$field]) && (float)$p[$field] > 0) return (float)$p[$field];
+    }
+    foreach (['price_minor', 'selling_price_minor', 'amount_minor'] as $field) {
+        if (isset($p[$field]) && is_numeric($p[$field]) && (float)$p[$field] > 0) return ((float)$p[$field]) / 100;
+    }
     return 0.0;
 }
 function lpSellingPrice(float $supplierPrice): float {
@@ -176,16 +225,50 @@ $action = strtolower(trim((string)($_GET['action'] ?? 'products')));
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 try {
+    if ($action === 'diagnostics' && $method === 'GET') {
+        if (!isAdmin()) lpJson(['success' => false, 'error' => 'Administrator access required.'], 403);
+        $probe = function(string $path): array {
+            $response = lpRequest($path);
+            if (!$response['ok']) return ['ok' => false, 'http_status' => (int)($response['status'] ?? 0), 'error' => (string)($response['error'] ?? 'Supplier request failed.')];
+            $body = $response['body']; $data = lpData($body);
+            return ['ok' => true, 'http_status' => (int)($response['status'] ?? 200), 'top_level_keys' => array_slice(array_keys($body), 0, 20), 'record_count' => count(lpRecords($data, ['records', 'products', 'categories'])), 'response_shape_valid' => lpHasRecords($data, ['records', 'products', 'categories'])];
+        };
+        $categoryResponse = lpRequest('/categories'); $target = null;
+        if ($categoryResponse['ok']) {
+            foreach (lpRecords(lpData($categoryResponse['body']), ['records', 'categories']) as $row) {
+                if (is_array($row) && strpos(strtolower((string)($row['name'] ?? '')), 'facebook') !== false) { $target = $row; break; }
+            }
+        }
+        $categoryProbes = [];
+        if (is_array($target)) {
+            foreach (['slug' => trim((string)($target['slug'] ?? '')), 'id' => trim((string)($target['id'] ?? '')), 'name' => trim((string)($target['name'] ?? ''))] as $kind => $value) {
+                if ($value !== '') $categoryProbes[$kind] = $probe('/products?page=1&main_category=' . rawurlencode($value));
+            }
+        }
+        $facebookName = is_array($target) ? trim((string)($target['name'] ?? '')) : '';
+        $facebookPage1 = $facebookName !== '' ? $probe('/products?page=1&main_category=' . rawurlencode($facebookName)) : null;
+        $facebookPage2 = $facebookName !== '' ? $probe('/products?page=2&main_category=' . rawurlencode($facebookName)) : null;
+        lpJson(['success' => true, 'checks' => [
+            'categories' => $probe('/categories'),
+            'all_products_page_1' => $probe('/products?page=1'),
+            'all_products_page_2' => $probe('/products?page=2'),
+            'facebook_category_found' => is_array($target),
+            'facebook_category_probes' => $categoryProbes,
+            'facebook_category_page_1' => $facebookPage1,
+            'facebook_category_page_2' => $facebookPage2
+        ], 'note' => 'Sanitized diagnostics only; no API keys, credentials, or raw product records are returned.']);
+    }
+
     if ($action === 'categories' && $method === 'GET') {
         $r = lpRequest('/categories');
-        if (!$r['ok']) lpJson(['success' => false, 'error' => $r['error']], 503);
+        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
         $categoryData = lpData($r['body']);
         $hasCategoryRows = $categoryData === []
             || isset($categoryData[0])
             || (isset($categoryData['records']) && is_array($categoryData['records']))
             || (isset($categoryData['categories']) && is_array($categoryData['categories']));
         if (!$hasCategoryRows) {
-            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid categories response.'], 503);
+            lpJson(['success' => false, 'error' => 'Account categories are temporarily unavailable. Please try again shortly.'], 503);
         }
         $rows = $categoryData['records'] ?? $categoryData['categories'] ?? (isset($categoryData[0]) ? $categoryData : []);
         $rows = array_values(array_filter(is_array($rows) ? $rows : [], function($c) {
@@ -206,34 +289,19 @@ try {
             : 1;
         $category = trim((string)($_GET['category'] ?? $_GET['main_category'] ?? ''));
         $search = substr(trim((string)($_GET['q'] ?? '')), 0, 120);
-        $categoryCandidates = lpResolveCategoryCandidates($category);
-        $r = null;
-        $pageData = [];
-        foreach ($categoryCandidates as $categoryValue) {
-            $query = '/products?page=' . $page;
-            if ($categoryValue !== '') $query .= '&main_category=' . rawurlencode($categoryValue);
-            if ($search !== '') $query .= '&q=' . rawurlencode($search);
-            $candidateResponse = lpRequest($query);
-            if (!$candidateResponse['ok']) {
-                $r = $candidateResponse;
-                continue;
-            }
-            $candidateData = lpData($candidateResponse['body']);
-            $candidateRows = lpRecords($candidateData, ['records', 'products']);
-            $r = $candidateResponse;
-            $pageData = $candidateData;
-            if (count($candidateRows) > 0 || $categoryValue === end($categoryCandidates)) break;
-        }
-        if (!$r || !$r['ok']) lpJson(['success' => false, 'error' => $r['error'] ?? 'LogsPoll catalogue is temporarily unavailable.'], 503);
+        $categorySlug = lpResolveCategorySlug($category);
+        $query = '/products?page=' . $page;
+        if ($categorySlug !== '') $query .= '&main_category=' . rawurlencode($categorySlug);
+        if ($search !== '') $query .= '&q=' . rawurlencode($search);
+        $r = lpRequest($query);
+        if (!$r['ok']) lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
+        $pageData = lpData($r['body']);
         // Match the Node catalogue mapper: accept either products or records wrappers,
         // including a direct list, without mistaking pagination metadata for products.
         $allRows = lpRecords($pageData, ['records', 'products']);
-        $hasProductRows = $pageData === []
-            || (isset($pageData['records']) && is_array($pageData['records']))
-            || (isset($pageData['products']) && is_array($pageData['products']))
-            || (isset($pageData[0]) && is_array($pageData[0]));
+        $hasProductRows = $pageData === [] || lpHasRecords($pageData, ['records', 'products']);
         if (!$hasProductRows) {
-            lpJson(['success' => false, 'error' => 'LogsPoll returned an invalid catalogue page.'], 503);
+            lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please try again shortly.'], 503);
         }
         $out = [];
         foreach ($allRows as $p) {
@@ -271,13 +339,34 @@ try {
                 'features' => []
             ];
         }
-        $paginationMeta = is_array($pageData['pagination'] ?? null) ? $pageData['pagination'] : [];
         $meta = is_array($pageData['meta'] ?? null) ? $pageData['meta'] : [];
-        $pagesValue = $pageData['pages'] ?? $paginationMeta['pages'] ?? $paginationMeta['last_page'] ?? $paginationMeta['total_pages'] ?? $paginationMeta['totalPages'] ?? $meta['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $meta['totalPages'] ?? null;
+        $nestedMeta = is_array($meta['pagination'] ?? null) ? $meta['pagination'] : [];
+        $paginationMeta = is_array($pageData['pagination'] ?? null) ? $pageData['pagination'] : $nestedMeta;
+        $pagesValue = $pageData['pages'] ?? $pageData['total_pages'] ?? $pageData['totalPages']
+            ?? $paginationMeta['pages'] ?? $paginationMeta['last_page'] ?? $paginationMeta['total_pages'] ?? $paginationMeta['totalPages']
+            ?? $meta['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $meta['totalPages'] ?? null;
         $totalValue = $pageData['total'] ?? $paginationMeta['total'] ?? $meta['total'] ?? null;
+        $perPageValue = $pageData['per_page'] ?? $pageData['perPage'] ?? $paginationMeta['per_page'] ?? $paginationMeta['perPage'] ?? $meta['per_page'] ?? 20;
+        $perPage = is_numeric($perPageValue) && (int)$perPageValue > 0 ? (int)$perPageValue : 20;
         $pages = is_numeric($pagesValue) && (int)$pagesValue > 0 ? (int)$pagesValue : null;
         $total = is_numeric($totalValue) && (int)$totalValue >= 0 ? (int)$totalValue : null;
-        lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total]]);
+        $hasNextValue = $pageData['has_next'] ?? $pageData['has_more']
+            ?? $paginationMeta['has_next'] ?? $paginationMeta['has_more']
+            ?? $meta['has_next'] ?? $meta['has_more'] ?? null;
+        if (is_bool($hasNextValue)) {
+            $hasNext = $hasNextValue;
+        } elseif ($hasNextValue !== null && in_array(strtolower((string)$hasNextValue), ['true', 'false', '1', '0'], true)) {
+            $hasNext = filter_var($hasNextValue, FILTER_VALIDATE_BOOLEAN);
+        } elseif ($pages !== null) {
+            $hasNext = $page < $pages;
+        } elseif ($total !== null) {
+            $hasNext = ($page * $perPage) < $total;
+        } else {
+            // Use the supplier's unfiltered raw page size, not the number of
+            // records retained after storefront validation.
+            $hasNext = count($allRows) >= $perPage;
+        }
+        lpJson(['success' => true, 'data' => $out, 'pagination' => ['page' => $page, 'pages' => $pages, 'total' => $total, 'has_next' => $hasNext]]);
     }
 
     if ($action === 'test' && $method === 'GET') {
@@ -381,7 +470,7 @@ try {
         $user = getCurrentUser();
         if (!$user) lpJson(['success' => false, 'error' => 'Please sign in before purchasing.'], 401);
         if (($user['account_status'] ?? '') !== 'active') lpJson(['success' => false, 'error' => 'Your account is not active.'], 403);
-        if (lpKey() === '') lpJson(['success' => false, 'error' => 'LogsPoll API key is not configured on the server.'], 503);
+        if (lpKey() === '') lpJson(['success' => false, 'error' => 'Account ordering is temporarily unavailable. Please contact support.'], 503);
 
         $input = json_decode(file_get_contents('php://input'), true);
         if (!is_array($input)) lpJson(['success' => false, 'error' => 'A valid JSON order request is required.'], 400);
@@ -430,7 +519,7 @@ try {
 
         // Re-read the same supplier catalogue server-side. Resolve UUID/slug/name aliases
         // so category tabs and checkout validate the exact same product listing.
-        $checkoutCategories = lpResolveCategoryCandidates($mainCategory);
+        $checkoutCategories = [lpResolveCategorySlug($mainCategory)];
         $catalogueRows = [];
         $catalogueError = '';
         foreach ($checkoutCategories as $categoryValue) {
@@ -448,7 +537,7 @@ try {
             $catalogueRows = lpRecords(lpData($catalogue['body']), ['records', 'products']);
             if ($catalogueRows) break;
         }
-        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => $catalogueError], 503);
+        if (!$catalogueRows && $catalogueError !== '') lpJson(['success' => false, 'error' => 'Account listings are temporarily unavailable. Please refresh and try again.'], 503);
         $supplierProduct = null;
         foreach ($catalogueRows as $candidate) {
             if (!is_array($candidate) || (string)($candidate['id'] ?? $candidate['slug'] ?? '') !== $productId) {
@@ -674,7 +763,7 @@ try {
         lpJson(['success' => true, 'data' => $response]);
     }
 
-    lpJson(['success' => false, 'error' => 'Unknown LogsPoll action.'], 404);
+    lpJson(['success' => false, 'error' => 'This Accounts & Logs request is not available.'], 404);
 } catch (Throwable $e) {
     error_log('LogsPoll API error: ' . $e->getMessage());
     lpJson(['success' => false, 'error' => 'LogsPoll request could not be completed. Please try again later.'], 500);

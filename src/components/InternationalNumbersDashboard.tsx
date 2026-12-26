@@ -123,16 +123,7 @@ if (data.success && typeof balance.balance_usd !== 'undefined') {
     currency: balance.currency || 'USD',
     wallets: balance.wallets
   });
-fetch('/api/auth.php?action=login', {
-  method: 'POST',
-  credentials: 'include',
-  headers: {'Content-Type': 'application/json'},
-  body: JSON.stringify({
-    email: 'test@example.com',
-    password: 'wrong-password'
-  })
-}).then(async r => console.log(r.status, await r.text()))
-  setBalanceLastUpdated(new Date());
+setBalanceLastUpdated(new Date());
 } else {
   setBalanceInfo(null);
   setBalanceError(
@@ -149,13 +140,21 @@ fetch('/api/auth.php?action=login', {
 
   const fetchPricingConfig = async () => {
     try {
-      const res = await fetch('/api/international-numbers/admin/pricing-config');
+      const res = await fetch('/api/international-numbers/admin/pricing-config', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
       const data = await res.json();
-      if (data.success && data.data) {
-        setPricingConfig(data.data);
+      if (res.ok && data.success && data.data) {
+        setPricingConfig({
+          usd_to_ngn_rate: Number(data.data.usd_to_ngn_rate),
+          markup_below_1000_ngn: Number(data.data.markup_below_1000_ngn),
+          markup_1000_and_above_ngn: Number(data.data.markup_1000_and_above_ngn)
+        });
       }
     } catch {
-      // Ignore
+      // Keep the existing defaults if the settings endpoint is temporarily unavailable.
     }
   };
 
@@ -214,9 +213,10 @@ fetch('/api/auth.php?action=login', {
           { id: '901', name: 'Telegram' },
           { id: '924', name: 'TikTok/Douyin' },
           { id: '902', name: 'Google/Gmail' },
+          { id: '903', name: 'Instagram' },
           { id: '904', name: 'Facebook' },
-          { id: '905', name: 'Instagram' },
-          { id: '907', name: 'Twitter / X' }
+          { id: '905', name: 'Twitter / X' },
+          { id: '907', name: 'Netflix' }
         ];
         setServices(fallback);
       }
@@ -245,11 +245,20 @@ fetch('/api/auth.php?action=login', {
     try {
       const res = await fetch('/api/international-numbers/admin/pricing-config', {
         method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(pricingConfig)
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        if (data.data) {
+          setPricingConfig({
+            usd_to_ngn_rate: Number(data.data.usd_to_ngn_rate),
+            markup_below_1000_ngn: Number(data.data.markup_below_1000_ngn),
+            markup_1000_and_above_ngn: Number(data.data.markup_1000_and_above_ngn)
+          });
+        }
         setConfigMessage('Pricing config updated successfully!');
       } else {
         setConfigMessage(data.error || 'Failed to update config.');
@@ -278,7 +287,7 @@ fetch('/api/auth.php?action=login', {
 
     try {
       const res = await fetch(
-        `/api/international-numbers/availability?country=${encodeURIComponent(finalCountryId)}&service=${encodeURIComponent(finalServiceId)}`
+        `/api/international-numbers/admin/availability-diagnostic?country=${encodeURIComponent(finalCountryId)}&service=${encodeURIComponent(finalServiceId)}`
       );
       const data = await res.json();
 
@@ -288,24 +297,28 @@ fetch('/api/auth.php?action=login', {
         second: '2-digit'
       });
 
-      let status = 'OUT_OF_STOCK';
-      if (data.available && Number(data.stock) > 0) {
-        status = 'AVAILABLE';
-      } else if (data.status) {
-        status = data.status;
-      } else if (!data.success) {
-        status = 'API_ERROR';
-      }
+      const stockOk = Boolean(data.stock_check?.ok);
+      const priceOk = Boolean(data.price_check?.ok && data.price_available);
+      const status = !stockOk
+        ? 'STOCK_API_ERROR'
+        : !priceOk
+          ? 'PRICE_API_ERROR'
+          : Number(data.verified_stock) > 0 ? 'AVAILABLE' : 'OUT_OF_STOCK';
+      const diagnosticNote = [
+        `Stock HTTP: ${data.stock_check?.http_status ?? 'unknown'}${data.stock_check?.message ? ` — ${data.stock_check.message}` : ''}`,
+        `Price HTTP: ${data.price_check?.http_status ?? 'unknown'}${data.price_check?.message ? ` — ${data.price_check.message}` : ''}`,
+        data.selection?.country && data.selection?.service ? `Provider selection: ${data.selection.country} / ${data.selection.service}` : ''
+      ].filter(Boolean).join(' | ');
 
       setTestResult({
         countryName: countryLabel,
         countryId: finalCountryId,
         serviceName: serviceLabel,
         serviceId: finalServiceId,
-        stock: Number(data.stock || 0),
-        price: Number(data.price || 0),
+        stock: Number(data.verified_stock || 0),
+        price: 0,
         status,
-        error: data.error,
+        error: diagnosticNote,
         checkedAt,
         raw: data
       });
