@@ -97,6 +97,12 @@ export const Footer: React.FC<FooterProps> = ({
                   Social Media Accounts/Logs
                 </button>
               </li>
+              <li>
+                <button onClick={() => onNavigate('xclusive-tools')} className="text-slate-400 hover:text-white transition-colors cursor-pointer text-left">Working Tools</button>
+              </li>
+              <li>
+                <button onClick={() => onNavigate('xclusive-tools')} className="text-slate-400 hover:text-white transition-colors cursor-pointer text-left">Working Pictures</button>
+              </li>
             </ul>
           </div>
 
