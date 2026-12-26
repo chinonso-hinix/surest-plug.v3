@@ -185,8 +185,8 @@ function getServiceCategory(name: string, id: string): string {
 }
 
 /**
- * 20-Minute Order Countdown Badge Component (Requirements 3, 4, 5, 14, 15, 16, 17)
- * - Calculated strictly from server-saved expiresAt timestamp (purchasedAt + 20 minutes)
+ * Supplier-Expiry Order Countdown Badge Component (Requirements 3, 4, 5, 14, 15, 16, 17)
+ * - Calculated from the server-saved supplier expiry timestamp, with a 20-minute fallback
  * - Updates smoothly once per second: 20:00 -> 00:00
  * - Persists across page refreshes, tab closures, and device switches
  * - When < 1 minute remains (< 60s): visually obvious amber/rose badge with subtle pulse
@@ -292,7 +292,7 @@ const OrderCountdownBadge: React.FC<{
     );
   }
 
-  // Standard Countdown Badge (20:00 -> 01:00)
+  // Standard supplier-expiry countdown badge
   return (
     <span className={`px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 text-xs font-bold border border-blue-200 inline-flex items-center gap-1.5 ${className}`}>
       <Clock className="w-3.5 h-3.5 text-blue-600" />
@@ -1699,6 +1699,8 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
                               <p className="text-[10px] text-amber-700 mt-2">
                                 {details.status_check_error ? (
                                   <span className="text-amber-800 font-medium">Carrier line active. Polling line automatically every 4 seconds.</span>
+                                ) : isUsaWhatsAppOrder(details) ? (
+                                  'System polls carrier line every 4 seconds. The number stays active until the supplier reports expiry, then the full amount is automatically refunded if no code arrives.'
                                 ) : (
                                   'System polls carrier line every 4 seconds. If no code arrives before 00:00, line is automatically cancelled and refunded.'
                                 )}
