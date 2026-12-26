@@ -620,12 +620,15 @@ function intl_supplier_quote(array $selection): array {
         return ['success'=>true,'cost_ngn'=>$price,'stock'=>$stock,'raw'=>$d];
     }
     $rows=intl_supplier_service_rows('logspanel',2,$countryId);
-    foreach ($rows as $row) if (intl_service_id($row)===$serviceId) {
-        $price=intl_service_price($row); $stock=intl_service_stock($row);
-        if ($price===null) return ['success'=>false,'error'=>'Supplier returned no valid NGN price.'];
-        return ['success'=>true,'cost_ngn'=>$price,'stock'=>$stock,'raw'=>$row];
+    $cheapest=null; $cheapestPrice=null;
+    foreach ($rows as $row) {
+        if (intl_service_id($row)!==$serviceId) continue;
+        $price=intl_service_price($row);
+        if ($price===null) continue;
+        if ($cheapestPrice===null || $price<$cheapestPrice) { $cheapest=$row; $cheapestPrice=$price; }
     }
-    return ['success'=>false,'error'=>'The selected number service is no longer available.'];
+    if ($cheapest===null) return ['success'=>false,'error'=>'The selected number service is no longer available.'];
+    return ['success'=>true,'cost_ngn'=>$cheapestPrice,'stock'=>intl_service_stock($cheapest),'raw'=>$cheapest];
 }
 function intl_supplier_order_request(array $row, string $action): array {
     $key=(string)($row['provider_key']??'instantnums');
@@ -837,9 +840,18 @@ if ($route === 'services') {
         }
     }
     if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive or Logspanel. Please retry.','diagnostics'=>$sourceFailures],503);
-    // De-duplicate repeated supplier rows without merging distinct supplier service IDs.
+    // For LogsPanel, collapse its multiple price variants to one cheapest option per service.
+    // Keep the selected supplier service ID from the cheapest row so checkout uses that option.
     $uniqueServices=[];
-    foreach ($out as $serviceRow) $uniqueServices[$serviceRow['id']]=$serviceRow;
+    foreach ($out as $serviceRow) {
+        $key=$serviceRow['id'];
+        if (strpos($key,'spn_sel|l|')===0) {
+            $key='logspanel|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
+        }
+        if (!isset($uniqueServices[$key]) || (float)$serviceRow['price']<(float)$uniqueServices[$key]['price']) {
+            $uniqueServices[$key]=$serviceRow;
+        }
+    }
     $out=array_values($uniqueServices);
     usort($out,fn($a,$b)=>($a['price']<=>$b['price']) ?: strcmp($a['name'],$b['name']));
     intl_json(['success'=>true,'data'=>$out,'partial'=>count($sourceFailures)>0,'warning'=>count($sourceFailures)>0?'Some supplier catalogues could not be reached.':'' ]);
