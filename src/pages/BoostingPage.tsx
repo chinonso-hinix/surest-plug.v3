@@ -80,6 +80,13 @@ const PLATFORMS: PlatformOption[] = [
   { id: 'all', label: 'All Services', icon: '🌐', keywords: [] }
 ];
 
+const formatSmmCategoryLabel = (category: string): string =>
+  category
+    .replace(/\\bfollows[\\s_-]*panel\\b/gi, 'Surest Plug')
+    .replace(/\\s{2,}/g, ' ')
+    .replace(/^\\s*[-:|•]\\s*|\\s*[-:|•]\\s*$/g, '')
+    .trim();
+
 export const BoostingPage: React.FC<BoostingPageProps> = ({
   currentUser,
   onSubmitSmmOrder,
