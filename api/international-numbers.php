@@ -556,34 +556,13 @@ function intl_supplier_rows(array $r): array {
     return is_array($d) && array_is_list($d) ? array_values(array_filter($d,'is_array')) : [];
 }
 function intl_supplier_server_ids(): array {
-    // Xclusive documents /numbers/servers as the authoritative list of active public pools.
-    // Server 1 remains the API default; additional IDs are passed explicitly on every request.
-    $response = intl_supplier_request('xclusive','numbers/servers');
-    $ids = [1];
-    if (empty($response['success'])) return $ids;
-    $data = intl_supplier_data($response);
-    $rows = null;
-    foreach (['servers','available_servers','server_ids','items','records','results'] as $key) {
-        if (isset($data[$key]) && is_array($data[$key])) { $rows = $data[$key]; break; }
-    }
-    if ($rows === null) $rows = $data;
-    if (!is_array($rows)) return $ids;
-    foreach ($rows as $key => $row) {
-        $candidate = '';
-        if (is_array($row)) {
-            $candidate = (string)($row['server_id'] ?? $row['server_number'] ?? $row['number_server_id'] ?? $row['id'] ?? $row['server'] ?? $row['value'] ?? '');
-        } elseif (is_scalar($row)) {
-            $candidate = (string)$row;
-        }
-        if ($candidate === '' || !is_numeric($candidate)) {
-            if (preg_match('/(?:server[-_ ]*)?(\\d+)/i',(string)$key,$keyMatch)) $candidate = $keyMatch[1];
-        }
-        if (!is_numeric($candidate) && preg_match('/(?:server[-_ ]*)?(\\d+)/i',$candidate,$match)) $candidate = $match[1];
-        if (is_numeric($candidate) && (int)$candidate > 0) $ids[] = (int)$candidate;
-    }
-    $ids = array_values(array_unique($ids));
-    sort($ids, SORT_NUMERIC);
-    return $ids;
+    // Xclusive documents stable public server IDs: Server 1 is the default
+    // and Server 2 is selected explicitly with server_id=2. Do not infer
+    // these IDs from /numbers/servers response formatting: an unexpected
+    // wrapper/shape there previously hid Server 2 from the customer UI.
+    // Actual country/service availability is still verified against each
+    // server's live catalogue before it is offered.
+    return [1, 2];
 }
 function intl_supplier_country_slug(array $c): string {
     $code = strtolower(trim((string)($c['short'] ?? $c['code'] ?? $c['iso2'] ?? $c['country_code'] ?? '')));
