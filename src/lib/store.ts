@@ -2027,7 +2027,7 @@ class Store {
     error?: string;
   }> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = setTimeout(() => controller.abort(), 22000);
     try {
       const res = await fetch(
         "/api/international-numbers/availability?country=" + encodeURIComponent(String(country)) + "&service=" + encodeURIComponent(String(service)) +
