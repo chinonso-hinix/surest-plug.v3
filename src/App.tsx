@@ -645,7 +645,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {currentRoute === 'xclusive-tools' && <XclusiveToolsPage />}
+          {(currentRoute === 'xclusive-tools' || currentRoute === 'xclusive-pictures') && <XclusiveToolsPage initialTab={currentRoute === 'xclusive-pictures' ? 'picture' : 'tool'} />}
 
           {(currentRoute === 'social-logs' || currentRoute === 'logs' || currentRoute === 'accounts') && (
             <SocialMediaLogsPage
@@ -753,7 +753,7 @@ export const App: React.FC = () => {
           )}
 
           {/* Ultimate Fallback: if route is unknown, render Home */}
-          {!['home', 'marketplace', 'custom-website', 'boosting', 'xclusive-tools', 'social-logs', 'logs', 'accounts', 'international-numbers', 'numbers', 'otp', 'dashboard', 'admin', 'login', 'register', 'about', 'how-it-works', 'contact', 'terms', 'privacy', 'refund', 'deploy-zip'].includes(currentRoute) && (
+          {!['home', 'marketplace', 'custom-website', 'boosting', 'xclusive-tools', 'xclusive-pictures', 'social-logs', 'logs', 'accounts', 'international-numbers', 'numbers', 'otp', 'dashboard', 'admin', 'login', 'register', 'about', 'how-it-works', 'contact', 'terms', 'privacy', 'refund', 'deploy-zip'].includes(currentRoute) && (
             <HomePage
               products={products}
               currentUser={currentUser}
