@@ -524,7 +524,7 @@ function intl_supplier_request(string $provider, string $path, string $method='G
     $url = $base . '/' . ltrim($path, '/');
     $ch = curl_init($url);
     $headers = ['Accept: application/json','Authorization: Bearer ' . $key];
-    $opts = [CURLOPT_RETURNTRANSFER=>true,CURLOPT_HTTPHEADER=>$headers,CURLOPT_CONNECTTIMEOUT=>12,CURLOPT_TIMEOUT=>25,CURLOPT_FOLLOWLOCATION=>false];
+    $opts = [CURLOPT_RETURNTRANSFER=>true,CURLOPT_HTTPHEADER=>$headers,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>12,CURLOPT_FOLLOWLOCATION=>false];
     $method = strtoupper($method);
     if ($method !== 'GET') {
         $opts[CURLOPT_CUSTOMREQUEST] = $method;
