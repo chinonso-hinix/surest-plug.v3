@@ -550,10 +550,38 @@ function intl_supplier_data(array $r): array {
 }
 function intl_supplier_rows(array $r): array {
     $d = intl_supplier_data($r);
-    foreach (['countries','services','items','records','results'] as $k) {
+    foreach (['countries','services','servers','available_servers','server_ids','items','records','results'] as $k) {
         if (isset($d[$k]) && is_array($d[$k])) { $d = $d[$k]; break; }
     }
     return is_array($d) && array_is_list($d) ? array_values(array_filter($d,'is_array')) : [];
+}
+function intl_supplier_server_ids(): array {
+    // Xclusive documents /numbers/servers as the authoritative list of active public pools.
+    // Server 1 remains the API default; additional IDs are passed explicitly on every request.
+    $response = intl_supplier_request('xclusive','numbers/servers');
+    $ids = [1];
+    if (empty($response['success'])) return $ids;
+    $data = intl_supplier_data($response);
+    $rows = null;
+    foreach (['servers','available_servers','server_ids','items','records','results'] as $key) {
+        if (isset($data[$key]) && is_array($data[$key])) { $rows = $data[$key]; break; }
+    }
+    if ($rows === null) $rows = $data;
+    if (!is_array($rows)) return $ids;
+    foreach ($rows as $key => $row) {
+        $candidate = '';
+        if (is_array($row)) {
+            $candidate = (string)($row['server_id'] ?? $row['id'] ?? $row['number_server_id'] ?? $row['value'] ?? '');
+        } elseif (is_scalar($row)) {
+            $candidate = (string)$row;
+        }
+        if ($candidate === '' && is_numeric((string)$key)) $candidate = (string)$key;
+        if (!is_numeric($candidate) && preg_match('/(?:server[-_ ]*)?(\\d+)/i',$candidate,$match)) $candidate = $match[1];
+        if (is_numeric($candidate) && (int)$candidate > 0) $ids[] = (int)$candidate;
+    }
+    $ids = array_values(array_unique($ids));
+    sort($ids, SORT_NUMERIC);
+    return $ids;
 }
 function intl_supplier_country_slug(array $c): string {
     $code = strtolower(trim((string)($c['short'] ?? $c['code'] ?? $c['iso2'] ?? $c['country_code'] ?? '')));
@@ -563,7 +591,7 @@ function intl_supplier_country_slug(array $c): string {
 }
 function intl_supplier_countries(string $provider, ?int $serverId=null): array {
     $path = 'numbers/countries';
-    if ($provider === 'xclusive' && $serverId === 2) $path .= '?server_id=2';
+    if ($provider === 'xclusive' && $serverId !== null && $serverId !== 1) $path .= '?server_id=' . rawurlencode((string)$serverId);
     $r = intl_supplier_request($provider,$path);
     return !empty($r['success']) ? intl_supplier_rows($r) : [];
 }
@@ -589,12 +617,12 @@ function intl_parse_number_selection(string $id): ?array {
     if (count($p)!==5 || $p[0]!=='spn_sel') return null;
     $provider = $p[1] === 'x' ? 'xclusive' : '';
     $server = (int)$p[2];
-    if (!$provider || !in_array($server,[1,2],true)) return null;
+    if (!$provider || $server < 1) return null;
     return ['provider'=>$provider,'internal_server'=>$server,'country_id'=>$p[3],'service_id'=>$p[4]];
 }
 function intl_supplier_service_rows(string $provider, int $serverId, string $countryId): array {
     $path='numbers/services?country_id='.rawurlencode($countryId);
-    if ($provider==='xclusive' && $serverId===2) $path.='&server_id=2';
+    if ($provider==='xclusive' && $serverId!==1) $path.='&server_id='.rawurlencode((string)$serverId);
     $r=intl_supplier_request($provider,$path);
     return !empty($r['success']) ? intl_supplier_rows($r) : [];
 }
@@ -612,7 +640,7 @@ function intl_supplier_quote(array $selection): array {
     $provider=$selection['provider']; $server=(int)$selection['internal_server']; $countryId=(string)$selection['country_id']; $serviceId=(string)$selection['service_id'];
     if ($provider==='xclusive') {
         $path='numbers/quote?country_id='.rawurlencode($countryId).'&service_id='.rawurlencode($serviceId);
-        if ($server===2) $path.='&server_id=2';
+        if ($server!==1) $path.='&server_id='.rawurlencode((string)$server);
         $r=intl_supplier_request('xclusive',$path);
         if (empty($r['success'])) return ['success'=>false,'error'=>$r['error']??'Live quote unavailable.','_http_code'=>$r['_http_code']??0];
         $d=intl_supplier_data($r); $price=intl_service_price($d); $stock=intl_service_stock($d);
@@ -631,7 +659,7 @@ function intl_supplier_order_request(array $row, string $action): array {
     $rawId=(string)($row['provider_order_raw_id']??'');
     if ($rawId==='') {
         $id=(string)$row['provider_order_id'];
-        $rawId=preg_replace('/^(x1_|x2_|lp_)/','',$id);
+        $rawId=preg_replace('/^(x\\d+_|lp_)/','',$id);
     }
     if ($rawId==='') return ['success'=>false,'error'=>'Provider order reference is missing.'];
     $path='numbers/orders/'.rawurlencode($rawId);
@@ -766,18 +794,18 @@ if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
 }
 
 if ($route === 'countries') {
-    $merged=[]; $successfulSources=0; $sourceFailures=[];
-    // Merge countries from both Xclusive pools for either ranked site server.
-    $sources=[['xclusive',1],['xclusive',2]];
-    foreach ($sources as [$provider,$server]) {
+    $merged=[]; $successfulSources=0; $sourceFailures=[]; $availableServers=[];
+    $sources=intl_supplier_server_ids();
+    foreach ($sources as $server) {
         $path='numbers/countries';
-        if ($provider==='xclusive' && $server===2) $path.='?server_id=2';
-        $response=intl_supplier_request($provider,$path);
+        if ($server!==1) $path.='?server_id='.rawurlencode((string)$server);
+        $response=intl_supplier_request('xclusive',$path);
         if (empty($response['success'])) {
-            $sourceFailures[]=['provider'=>$provider,'server'=>$server,'http'=>(int)($response['_http_code']??0)];
+            $sourceFailures[]=['provider'=>'xclusive','server'=>$server,'http'=>(int)($response['_http_code']??0)];
             continue;
         }
         $successfulSources++;
+        $availableServers[]=(string)$server;
         foreach (intl_supplier_rows($response) as $c) {
             $name=trim((string)($c['name']??$c['country_name']??'')); if ($name==='') continue;
             $slug=intl_supplier_country_slug($c); if ($slug==='') continue;
@@ -790,8 +818,8 @@ if ($route === 'countries') {
         }
     }
     $out=array_values($merged); usort($out,fn($a,$b)=>strcmp($a['name'],$b['name']));
-    if ($successfulSources===0 || !$out) intl_json(['success'=>false,'error'=>'The live number country catalogue could not be loaded from the suppliers. Please retry.','diagnostics'=>$sourceFailures],503);
-    intl_json(['success'=>true,'data'=>$out,'partial'=>count($sourceFailures)>0]);
+    if ($successfulSources===0 || !$out) intl_json(['success'=>false,'error'=>'The live number country catalogue could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
+    intl_json(['success'=>true,'data'=>$out,'servers'=>$availableServers,'partial'=>count($sourceFailures)>0]);
 }
 
 if ($route === 'services') {
@@ -800,11 +828,12 @@ if ($route === 'services') {
     $out=[]; $successfulSources=0; $sourceFailures=[];
     $requestedServer=(int)($_GET['server']??1);
     if (!in_array($requestedServer,[1,2],true)) intl_json(['success'=>false,'error'=>'Invalid number server selection.'],400);
-    // Query both Xclusive pools, then rank each service by live price.
-    $sources=[['xclusive',1],['xclusive',2]];
-    foreach ($sources as [$provider,$server]) {
+    // Query every currently available Xclusive pool, then rank each service by live price.
+    $sources=intl_supplier_server_ids();
+    foreach ($sources as $server) {
+        $provider='xclusive';
         $countryPath='numbers/countries';
-        if ($provider==='xclusive' && $server===2) $countryPath.='?server_id=2';
+        if ($server!==1) $countryPath.='?server_id='.rawurlencode((string)$server);
         $countryResponse=intl_supplier_request($provider,$countryPath);
         if (empty($countryResponse['success'])) {
             $sourceFailures[]=['provider'=>$provider,'server'=>$server,'stage'=>'countries','http'=>(int)($countryResponse['_http_code']??0)];
@@ -815,7 +844,7 @@ if ($route === 'services') {
         $countryId=(string)($country['id']??$country['country_id']??'');
         if ($countryId==='') { $successfulSources++; continue; }
         $servicePath='numbers/services?country_id='.rawurlencode($countryId);
-        if ($provider==='xclusive' && $server===2) $servicePath.='&server_id=2';
+        if ($server!==1) $servicePath.='&server_id='.rawurlencode((string)$server);
         $serviceResponse=intl_supplier_request($provider,$servicePath);
         if (empty($serviceResponse['success'])) {
             $sourceFailures[]=['provider'=>$provider,'server'=>$server,'stage'=>'services','http'=>(int)($serviceResponse['_http_code']??0)];
@@ -839,7 +868,7 @@ if ($route === 'services') {
         $key='xclusive|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
         $parts=explode('|',(string)$serviceRow['id'],5);
         $pool=(int)($parts[2]??0);
-        if (!in_array($pool,[1,2],true)) continue;
+        if (!in_array($pool,$sources,true)) continue;
         if (!isset($servicePools[$key][$pool]) || (float)$serviceRow['price']<(float)$servicePools[$key][$pool]['price']) {
             $servicePools[$key][$pool]=$serviceRow;
         }
@@ -903,7 +932,7 @@ if ($route === 'purchase' && $method === 'POST') {
     $attempt->execute([(int)$user['id'],$selectionKey,$idempotency,$provider]);
     $payload=['country_id'=>$selection['country_id'],'service_id'=>$selection['service_id'],'idempotency_key'=>$idempotency];
     if ($provider==='xclusive') {
-        if ($server===2) $payload['server_id']=2;
+        if ($server!==1) $payload['server_id']=$server;
         $payload['expected_price']=number_format($supplierCost,2,'.','');
     }
     $providerResult=intl_supplier_request($provider,'numbers/orders','POST',$payload);
@@ -922,7 +951,7 @@ if ($route === 'purchase' && $method === 'POST') {
     }
     $actualCost=intl_service_price($pd); if ($actualCost===null) $actualCost=$supplierCost;
     $customerPrice=round($actualCost+1500,2);
-    $prefix=$server===2?'x2_':'x1_';
+    $prefix='x'.$server.'_';
     $providerOrderId=$prefix.$rawOrderId;
     $serviceName=trim((string)($pd['service_name']??$input['service_name']??'International Number'));
     $serviceName=preg_replace('/\s*[·-]\s*Server [12].*$/u','',$serviceName);
