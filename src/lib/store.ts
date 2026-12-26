@@ -3185,8 +3185,20 @@ class Store {
     const isUsaCountry = /usa|united states/.test(countryLabel);
     const isUsaWhatsApp = isUsaCountry && /whatsapp/.test(serviceLabel);
 
-    // Idempotency: if already cancelled/refunded, return early without repeating refund
+    // Idempotency: normalize the local order state even when a previous request
+    // already completed the supplier refund. Never leave a refunded order active.
     if (order.status === 'cancelled' || order.status === 'refunded' || details?.refunded === true) {
+      details.refunded = true;
+      details.status = 'cancelled';
+      details.normalized_status = 'cancelled';
+      details.provider_status = 'cancelled';
+      details.provider_cancelled = true;
+      details.cancellation_pending = false;
+      details.status_label = details.status_label || 'Cancelled (Refunded)';
+      order.status = 'cancelled';
+      order.customer_details = details;
+      this.orders[orderIndex] = order;
+      this.save();
       return { success: true, order };
     }
 
@@ -3208,8 +3220,20 @@ class Store {
       return { success: false, error: resData.error || 'Unable to cancel this number with provider.' };
     }
 
-    // Double check idempotency after await
+    // A parallel refresh may have completed the refund while the supplier
+    // request was in flight. Normalize local status instead of returning stale state.
     if ((order.status as string) === 'cancelled' || Boolean((details as any)?.refunded)) {
+      details.refunded = true;
+      details.status = 'cancelled';
+      details.normalized_status = 'cancelled';
+      details.provider_status = 'cancelled';
+      details.provider_cancelled = true;
+      details.cancellation_pending = false;
+      details.status_label = details.status_label || 'Cancelled (Refunded)';
+      order.status = 'cancelled';
+      order.customer_details = details;
+      this.orders[orderIndex] = order;
+      this.save();
       return { success: true, order };
     }
 
@@ -3254,6 +3278,11 @@ class Store {
 
     details.refunded = true;
     details.status = 'cancelled';
+    details.normalized_status = 'cancelled';
+    details.provider_status = 'cancelled';
+    details.provider_cancelled = true;
+    details.cancellation_pending = false;
+    details.cancelled_at = new Date().toISOString();
     details.status_label = 'Cancelled (Refunded)';
     details.last_sync = new Date().toISOString();
 
