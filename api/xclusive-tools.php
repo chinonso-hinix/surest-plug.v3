@@ -80,7 +80,10 @@ try {
         if (!is_array($item)) continue;
         $type=strtolower(trim((string)($item['type']??$item['product_type']??'')));
         $typeCounts[$type]=($typeCounts[$type]??0)+1;
-        $price=$item['price']??$item['amount']??0;
+        $supplierPrice=(float)($item['price']??$item['amount']??0);
+        // Surest Plug retail markup tiers, based on the supplier's original NGN price.
+        $markup = $supplierPrice <= 9999 ? 2000 : ($supplierPrice <= 49999 ? 5000 : ($supplierPrice <= 99999 ? 15000 : 20000));
+        $sellingPrice = round($supplierPrice + $markup, 2);
         $image=(string)($item['image']??$item['thumbnail']??'');
         if (preg_match('/\]\((https?:\/\/[^)]+)\)/',$image,$match)) $image=$match[1];
         $clean=[
@@ -89,7 +92,7 @@ try {
             'name'=>(string)($item['name']??$item['title']??''),
             'description'=>(string)($item['description']??''),
             'image'=>$image,
-            'price'=>(float)$price,
+            'price'=>$sellingPrice,
             'currency'=>(string)($item['currency']??'NGN'),
             'number_of_pictures'=>(int)($item['number_of_pictures']??0),
             'number_of_videos'=>(int)($item['number_of_videos']??0),
