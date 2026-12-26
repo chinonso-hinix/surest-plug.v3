@@ -31,6 +31,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedServer, setSelectedServer] = useState<number>(1);
 
   // Purchase Modal State
   const [selectedProduct, setSelectedProduct] = useState<CartlogsProduct | null>(null);
@@ -42,7 +43,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
   // Lock body scroll when any modal is open on mobile/tablet
   useBodyScrollLock(Boolean(selectedProduct || detailsModalProduct || purchaseSuccessOrder));
 
-  // Load Categories & Products from Cartlogs
+  // Load Accounts & Logs from the selected customer-facing server
   useEffect(() => {
     let isMounted = true;
 
@@ -50,8 +51,8 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       setLoading(true);
       try {
         const [catRes, prodRes] = await Promise.all([
-          store.fetchCartlogsCategories(),
-          store.fetchCartlogsProducts()
+          store.fetchCartlogsCategories(selectedServer),
+          store.fetchCartlogsProducts(undefined, 1, selectedServer)
         ]);
 
         if (!isMounted) return;
@@ -73,7 +74,7 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [selectedServer]);
 
   // Filter products by category and search
   const filteredProducts = useMemo(() => {
@@ -149,8 +150,22 @@ export const SocialMediaLogsPage: React.FC<SocialMediaLogsPageProps> = ({
       {/* Filter and Search Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         
-        {/* Dynamic Category Tabs */}
+        {/* Server selector and dynamic category tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 scrollbar-none">
+          {[1, 2].map(server => (
+            <button
+              key={`accounts-server-${server}`}
+              onClick={() => { setSelectedServer(server); setSelectedCategory('all'); }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                selectedServer === server
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              Server {server}
+            </button>
+          ))}
+          <span className="h-6 border-l border-slate-200 mx-1" />
           <button
             onClick={() => setSelectedCategory('all')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
