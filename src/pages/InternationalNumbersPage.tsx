@@ -309,6 +309,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
 }) => {
   // Xclusive Plugs public number servers: site Server 1 and Server 2.
   const [selectedServer, setSelectedServer] = useState<'1' | '2'>('1');
+  const [availableServers, setAvailableServers] = useState<string[]>(['1']);
 
   // Step 1: Countries catalog
   const [countries, setCountries] = useState<IntlCountry[]>([]);
@@ -394,14 +395,21 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
         if (!isMounted) return;
         if (cRes.success && cRes.countries && cRes.countries.length > 0) {
           setCountries(cRes.countries);
+          const discoveredServers = Array.isArray(cRes.servers) ? cRes.servers.map(String) : ['1'];
+          setAvailableServers(discoveredServers);
+          if (selectedServer === '2' && discoveredServers.length < 2) setSelectedServer('1');
           setCountryLoadError(null);
         } else {
           setCountries([]);
+          setAvailableServers(['1']);
+          if (selectedServer === '2') setSelectedServer('1');
           setCountryLoadError(cRes.error || 'Live country list is unavailable. Please retry.');
         }
       } catch {
         if (isMounted) {
           setCountries([]);
+          setAvailableServers(['1']);
+          if (selectedServer === '2') setSelectedServer('1');
           setCountryLoadError('Live country list is unavailable. Please retry.');
         }
       }
@@ -1038,8 +1046,8 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
               <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm">
                 <div className="text-sm font-black text-slate-900 mb-1">Choose Number Server</div>
                 <p className="text-xs text-slate-500 mb-3">Both options are powered by Xclusive Plugs. Server 1 shows the cheapest option; Server 2 shows the second-cheapest option.</p>
-                <div className="grid grid-cols-2 gap-3">
-                  {(['1', '2'] as const).map(server => (
+                <div className={`grid ${availableServers.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                  {(['1', '2'] as const).filter(server => server === '1' || availableServers.length > 1).map(server => (
                     <button key={server} type="button" onClick={() => {
                       if (selectedServer === server) return;
                       availabilityRequestIdRef.current++;
