@@ -13,6 +13,40 @@ function lpOrderData(array $body): array {
     }
     return $data;
 }
+/**
+ * Normalize the documented Xclusive Plugs / LogsPanel Logs order shape into
+ * the shared ledger shape. Keep the raw supplier response untouched elsewhere.
+ */
+function lpNormalizeProviderResponse(array $body): array {
+    $data = lpOrderData($body);
+    if (!isset($data['order_id']) && isset($data['id']) && is_scalar($data['id'])) {
+        $data['order_id'] = (string)$data['id'];
+    }
+    if (!isset($data['fulfillment_status'])) {
+        $status = strtolower(trim((string)($data['status'] ?? '')));
+        if ($status !== '') $data['fulfillment_status'] = $status;
+    }
+    if (!isset($data['payment_status'])) {
+        $status = strtolower(trim((string)($data['fulfillment_status'] ?? '')));
+        if (in_array($status, ['completed', 'complete', 'delivered', 'fulfilled'], true)) {
+            $data['payment_status'] = 'paid';
+        } elseif ($status !== '') {
+            $data['payment_status'] = 'pending';
+        }
+    }
+    if (!isset($data['order_items']) && isset($data['items']) && is_array($data['items'])) {
+        $data['order_items'] = array_map(static function ($item) {
+            if (!is_array($item)) return ['product_entitlements' => $item];
+            if (isset($item['details']) && !isset($item['product_entitlements'])) {
+                $item['product_entitlements'] = $item['details'];
+            } elseif (isset($item['credentials']) && !isset($item['product_entitlements'])) {
+                $item['product_entitlements'] = $item['credentials'];
+            }
+            return $item;
+        }, $data['items']);
+    }
+    return $data;
+}
 function lpLedgerStatus(string $fulfillment): string {
     $status = strtolower(trim($fulfillment));
     if (in_array($status, ['delivered', 'completed', 'complete', 'fulfilled'], true)) return 'completed';
