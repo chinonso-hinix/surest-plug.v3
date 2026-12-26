@@ -161,6 +161,15 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
       );
     }
 
+    // Show FollowSPanel services from the lowest customer-facing rate to the highest.
+    // Sorting happens after platform/category/search filters, so each category is
+    // ordered independently without changing provider IDs, rates, or order handling.
+    list = [...list].sort((a, b) => {
+      const priceA = calculateSellingPrice(parseFloat(a.rate) || 0);
+      const priceB = calculateSellingPrice(parseFloat(b.rate) || 0);
+      return priceA - priceB || Number(a.service) - Number(b.service);
+    });
+
     return list;
   }, [services, selectedPlatform, selectedCategory, searchFilter]);
 
