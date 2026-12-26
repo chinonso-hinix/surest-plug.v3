@@ -198,6 +198,7 @@ assertSameValue(false, array_key_exists('credentials', $pendingDetails), 'Pendin
 assertSameValue(false, array_key_exists('order_items', $pendingDetails), 'Pending order items must not appear in customer order details.');
 
 // The same ledger must retain which Accounts & Logs supplier served an order.
+$pdo->prepare("UPDATE users SET balance = 1000.00 WHERE id = ?")->execute([$otherUserId]);
 $providerReservation = lpReserveOrder($pdo, $otherUserId, 'provider-test-key-0001', 'xclusive:product-9', 'Provider-routed account', 200.00, 100.00, 'xclusive');
 $providerLedger = $pdo->prepare("SELECT request_payload FROM accounts_logs_orders WHERE order_reference = ?");
 $providerLedger->execute([$providerReservation['order_reference']]);
