@@ -96,22 +96,113 @@ function alSellingPrice(float $cost): float {
     if ($cost <= 500000) return round($cost + 15000);
     return round($cost + 25000);
 }
+/**
+ * Fetch catalogue pages concurrently. LogsPanel exposes a paginated catalogue;
+ * sequential page requests made total load time grow with every supplier page.
+ * Keep a small concurrency window to reduce latency without flooding the supplier.
+ */
+function alRequestMany(array $provider, array $paths): array {
+    if (empty($provider['key'])) return ['ok' => false, 'error' => 'This account server is temporarily unavailable.'];
+    if (!function_exists('curl_multi_init')) {
+        $results = [];
+        foreach ($paths as $key => $path) {
+            $result = alRequest($provider, $path);
+            if (!$result['ok']) return ['ok' => false, 'error' => $result['error']];
+            $results[$key] = $result;
+        }
+        return ['ok' => true, 'results' => $results];
+    }
+
+    $multi = curl_multi_init();
+    $handles = [];
+    $headers = ['Accept: application/json', 'Authorization: Bearer ' . $provider['key']];
+    foreach ($paths as $key => $path) {
+        $ch = curl_init(rtrim($provider['base'], '/') . $path);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 25,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2
+        ]);
+        curl_multi_add_handle($multi, $ch);
+        $handles[$key] = $ch;
+    }
+
+    $running = null;
+    do {
+        $status = curl_multi_exec($multi, $running);
+        if ($status > CURLM_OK) break;
+        if ($running) {
+            $selected = curl_multi_select($multi, 0.5);
+            if ($selected === -1) usleep(10000);
+        }
+    } while ($running);
+
+    $results = [];
+    foreach ($handles as $key => $ch) {
+        $raw = curl_multi_getcontent($ch);
+        $error = curl_error($ch);
+        $httpStatus = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_multi_remove_handle($multi, $ch);
+        curl_close($ch);
+
+        $body = is_string($raw) ? json_decode($raw, true) : null;
+        if ($raw === false || !is_array($body)) {
+            curl_multi_close($multi);
+            return ['ok' => false, 'error' => $error ?: 'LogsPanel returned an unreadable catalogue response.'];
+        }
+        if ($httpStatus < 200 || $httpStatus >= 300
+            || ($body['success'] ?? true) === false
+            || ($body['ok'] ?? true) === false) {
+            $message = (string)($body['message'] ?? $body['error'] ?? $body['detail'] ?? 'Supplier catalogue request failed.');
+            curl_multi_close($multi);
+            return ['ok' => false, 'error' => $message];
+        }
+        $results[$key] = ['ok' => true, 'status' => $httpStatus, 'body' => $body];
+    }
+    curl_multi_close($multi);
+    return ['ok' => true, 'results' => $results];
+}
+
 function alCatalog(int $server, int $page = 1): array {
     $provider = alProvider($server);
     if (!$provider || $provider['key'] === '') return ['ok' => false, 'error' => 'This account server is not configured yet.'];
-    $all = [];
-    $pages = $server === 1 ? 1 : 20;
-    for ($p=1; $p<=$pages; $p++) {
-        $query = $server === 1 ? '/logs/categories?all=1' : '/logs/categories?per_page=100&page=' . $p;
-        $response = alRequest($provider, $query);
+    if ($server === 1) {
+        $response = alRequest($provider, '/logs/categories?all=1');
         if (!$response['ok']) return ['ok' => false, 'error' => $response['error']];
-        $data = alData($response['body']);
-        $rows = alRows($data);
-        foreach ($rows as $row) if (is_array($row)) $all[] = $row;
-        $meta = is_array($data['meta'] ?? null) ? $data['meta'] : [];
-        $pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : [];
-        $last = (int)($data['last_page'] ?? $data['total_pages'] ?? $data['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $pagination['last_page'] ?? $pagination['total_pages'] ?? 0);
-        if ($server === 1 || !$rows || ($last > 0 && $p >= $last) || count($rows) < 100) break;
+        return ['ok' => true, 'rows' => alRows(alData($response['body']))];
+    }
+
+    $all = [];
+    $maxPages = 20;
+    // Fetch five pages at a time; the supplier's response latency is paid per
+    // batch rather than once for every catalogue page.
+    for ($start = 1; $start <= $maxPages; $start += 5) {
+        $paths = [];
+        for ($p = $start; $p <= min($start + 4, $maxPages); $p++) {
+            $paths[$p] = '/logs/categories?per_page=100&page=' . $p;
+        }
+        $batch = alRequestMany($provider, $paths);
+        if (!$batch['ok']) return ['ok' => false, 'error' => $batch['error']];
+
+        $stop = false;
+        foreach ($paths as $p => $_path) {
+            $response = $batch['results'][$p] ?? null;
+            if (!$response || !$response['ok']) return ['ok' => false, 'error' => 'LogsPanel returned an incomplete catalogue page.'];
+            $data = alData($response['body']);
+            $rows = alRows($data);
+            foreach ($rows as $row) if (is_array($row)) $all[] = $row;
+            $meta = is_array($data['meta'] ?? null) ? $data['meta'] : [];
+            $pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : [];
+            $last = (int)($data['last_page'] ?? $data['total_pages'] ?? $data['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $pagination['last_page'] ?? $pagination['total_pages'] ?? 0);
+            if (!$rows || ($last > 0 && $p >= $last) || count($rows) < 100) {
+                $stop = true;
+                break;
+            }
+        }
+        if ($stop) break;
     }
     return ['ok' => true, 'rows' => $all];
 }
