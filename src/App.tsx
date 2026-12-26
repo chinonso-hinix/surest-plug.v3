@@ -165,8 +165,15 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    if (currentUser?.id && (currentRoute === 'admin' || currentRoute === 'dashboard')) {
-      void Promise.all([refreshSupportTicketsFromServer(), refreshDepositsFromServer()]);
+    if (!currentUser?.id || (currentRoute !== 'admin' && currentRoute !== 'dashboard')) return;
+    void Promise.all([refreshSupportTicketsFromServer(), refreshDepositsFromServer()]);
+
+    // Keep the Admin deposit queue current while the dashboard is open.
+    if (currentRoute === 'admin' && currentUser.role === 'admin') {
+      const refreshTimer = window.setInterval(() => {
+        void refreshDepositsFromServer();
+      }, 15000);
+      return () => window.clearInterval(refreshTimer);
     }
   }, [currentUser?.id, currentUser?.role, currentRoute]);
 
