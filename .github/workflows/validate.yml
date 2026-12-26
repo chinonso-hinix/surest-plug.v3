@@ -7,6 +7,7 @@ on:
       - fix/international-number-server2-discovery
       - fix/admin-support-transactions-number-cancel
       - fix/manual-funding-admin-visibility
+      - fix/admin-order-management-newest-first
   pull_request:
     branches:
       - main
