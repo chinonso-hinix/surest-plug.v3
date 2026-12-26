@@ -82,9 +82,9 @@ const PLATFORMS: PlatformOption[] = [
 
 const formatSmmCategoryLabel = (category: string): string =>
   category
-    .replace(/\\bfollows[\\s_-]*panel\\b/gi, 'Surest Plug')
-    .replace(/\\s{2,}/g, ' ')
-    .replace(/^\\s*[-:|•]\\s*|\\s*[-:|•]\\s*$/g, '')
+    .replace(/\bfollows[\s_-]*panel\b/gi, 'Surest Plug')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^\s*[-:|•]\s*|\s*[-:|•]\s*$/g, '')
     .trim();
 
 export const BoostingPage: React.FC<BoostingPageProps> = ({
