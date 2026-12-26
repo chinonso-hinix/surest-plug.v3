@@ -281,7 +281,7 @@ function lpRefundReservation(PDO $pdo, int $ledgerId, string $reason): bool {
 }
 
 function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): array {
-    $data = lpOrderData($providerBody);
+    $data = lpNormalizeProviderResponse($providerBody);
     $providerId = trim((string)($data['order_id'] ?? $data['id'] ?? ''));
     $fulfillment = strtolower(trim((string)($data['fulfillment_status'] ?? '')));
     $payment = strtolower(trim((string)($data['payment_status'] ?? '')));
@@ -304,7 +304,7 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
             $savedBody = json_decode((string)($current['provider_response'] ?? ''), true);
             if (is_array($savedBody)) {
                 $providerBody = $savedBody;
-                $data = lpOrderData($savedBody);
+                $data = lpNormalizeProviderResponse($savedBody);
                 $fulfillment = strtolower(trim((string)($data['fulfillment_status'] ?? 'completed')));
                 $payment = strtolower(trim((string)($data['payment_status'] ?? '')));
             } else {
@@ -319,7 +319,7 @@ function lpPersistProviderResult(PDO $pdo, array $ledger, array $providerBody): 
         if ($mapped === 'completed') {
             $savedBody = json_decode((string)($current['provider_response'] ?? ''), true);
             if (is_array($savedBody)) {
-                $savedData = lpOrderData($savedBody);
+                $savedData = lpNormalizeProviderResponse($savedBody);
                 $savedItems = is_array($savedData['order_items'] ?? null) ? $savedData['order_items'] : [];
                 $savedCredentials = lpCredentialsFromItems($savedItems);
                 $incomingCredentials = lpCredentialsFromItems($orderItems);
