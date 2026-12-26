@@ -177,4 +177,16 @@ $pendingDetails = json_decode((string)$pdo->query("SELECT customer_details FROM 
 assertSameValue(false, array_key_exists('credentials', $pendingDetails), 'Pending credentials must not appear in customer order details.');
 assertSameValue(false, array_key_exists('order_items', $pendingDetails), 'Pending order items must not appear in customer order details.');
 
-echo "LogsPoll ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, monotonic completion, and pending credential privacy.\n";
+// The same ledger must retain which Accounts & Logs supplier served an order.
+$providerReservation = lpReserveOrder($pdo, $otherUserId, 'provider-test-key-0001', 'xclusive:product-9', 'Provider-routed account', 200.00, 100.00, 'xclusive');
+$providerLedger = $pdo->prepare("SELECT request_payload FROM accounts_logs_orders WHERE order_reference = ?");
+$providerLedger->execute([$providerReservation['order_reference']]);
+$providerPayload = json_decode((string)$providerLedger->fetchColumn(), true);
+assertSameValue('xclusive', $providerPayload['provider'] ?? null, 'The durable retry payload must retain the selected supplier.');
+$providerOrder = $pdo->prepare("SELECT customer_details FROM orders WHERE order_reference = ?");
+$providerOrder->execute([$providerReservation['order_reference']]);
+$providerDetails = json_decode((string)$providerOrder->fetchColumn(), true);
+assertSameValue('xclusive', $providerDetails['supplier'] ?? null, 'Order history must retain the supplier internally for routing.');
+assertSameValue(true, lpRefundReservation($pdo, (int)$providerReservation['ledger_id'], 'Provider routing test cleanup'), 'Provider-routed reservations must retain the standard exactly-once refund path.');
+
+echo "Accounts & Logs ledger integration tests passed: concurrent reservation/debit, concurrent exactly-once refund, idempotent retry, owner/admin authorization, monotonic completion, and pending credential privacy.\n";
