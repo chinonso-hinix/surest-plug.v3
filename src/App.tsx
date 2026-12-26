@@ -392,6 +392,7 @@ export const App: React.FC = () => {
       const res = await loginWithPHP(email, pass);
 
       if (res.success && res.user) {
+        try { localStorage.setItem('sp_auth_last_activity', String(Date.now())); } catch {}
         const syncedUser = store.syncServerUser(res.user);
         setCurrentUser(syncedUser);
         refreshData();
@@ -416,6 +417,7 @@ export const App: React.FC = () => {
       const res = await registerWithPHP(name, email, pass, phone, referralCode);
 
       if (res.success && res.user) {
+        try { localStorage.setItem('sp_auth_last_activity', String(Date.now())); } catch {}
         const syncedUser = store.syncServerUser(res.user);
         setCurrentUser(syncedUser);
         refreshData();
