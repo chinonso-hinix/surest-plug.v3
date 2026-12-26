@@ -433,7 +433,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-medium'
                     }`}
                   >
-                    {cat}
+                    {formatSmmCategoryLabel(cat)}
                   </button>
                 ))}
               </div>
@@ -482,7 +482,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                                 #{service.service}
                               </span>
                               <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
-                                {service.category}
+                                {formatSmmCategoryLabel(service.category)}
                               </span>
                               {service.refill && (
                                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
