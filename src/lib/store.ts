@@ -3122,15 +3122,12 @@ class Store {
     const isUsaCountry = /usa|united states/.test(countryLabel);
     const isUsaWhatsApp = isUsaCountry && /whatsapp/.test(serviceLabel);
 
-    if (isUsaWhatsApp && details.expires_at) {
-      const expiresAtMs = new Date(details.expires_at).getTime();
-      if (Number.isFinite(expiresAtMs) && Date.now() < expiresAtMs) {
-        return {
-          success: false,
-          order,
-          error: 'USA WhatsApp numbers cannot be cancelled before the 20-minute expiry. This number will automatically expire and be refunded if no SMS code arrives.'
-        };
-      }
+    if (isUsaWhatsApp) {
+      return {
+        success: false,
+        order,
+        error: 'USA WhatsApp activations cannot be manually cancelled. They remain active until the supplier expires them and are refunded if no SMS code arrives.'
+      };
     }
 
     // Idempotency: if already cancelled/refunded, return early without repeating refund
