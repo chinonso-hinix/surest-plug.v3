@@ -767,9 +767,8 @@ if ($route === 'admin/availability-diagnostic' && $method === 'GET') {
 
 if ($route === 'countries') {
     $merged=[]; $successfulSources=0; $sourceFailures=[];
-    $requestedServer=(int)($_GET['server']??1);
-    if (!in_array($requestedServer,[1,2],true)) intl_json(['success'=>false,'error'=>'Invalid number server selection.'],400);
-    $sources=[['xclusive',$requestedServer]];
+    // Merge countries from both Xclusive pools for either ranked site server.
+    $sources=[['xclusive',1],['xclusive',2]];
     foreach ($sources as [$provider,$server]) {
         $path='numbers/countries';
         if ($provider==='xclusive' && $server===2) $path.='?server_id=2';
@@ -801,7 +800,8 @@ if ($route === 'services') {
     $out=[]; $successfulSources=0; $sourceFailures=[];
     $requestedServer=(int)($_GET['server']??1);
     if (!in_array($requestedServer,[1,2],true)) intl_json(['success'=>false,'error'=>'Invalid number server selection.'],400);
-    $sources=[['xclusive',$requestedServer]];
+    // Query both Xclusive pools, then rank each service by live price.
+    $sources=[['xclusive',1],['xclusive',2]];
     foreach ($sources as [$provider,$server]) {
         $countryPath='numbers/countries';
         if ($provider==='xclusive' && $server===2) $countryPath.='?server_id=2';
@@ -833,15 +833,25 @@ if ($route === 'services') {
         }
     }
     if ($successfulSources===0) intl_json(['success'=>false,'error'=>'The live number services could not be loaded from Xclusive Plugs. Please retry.','diagnostics'=>$sourceFailures],503);
-    // De-duplicate repeated service rows within the selected Xclusive server.
-    $uniqueServices=[];
+    // Keep the cheapest row from each supplier pool, then rank pool options by live price.
+    $servicePools=[];
     foreach ($out as $serviceRow) {
         $key='xclusive|'.strtolower(trim($serviceRow['service_name'])).'|'.strtolower(trim($serviceRow['category']));
-        if (!isset($uniqueServices[$key]) || (float)$serviceRow['price']<(float)$uniqueServices[$key]['price']) {
-            $uniqueServices[$key]=$serviceRow;
+        $parts=explode('|',(string)$serviceRow['id'],5);
+        $pool=(int)($parts[2]??0);
+        if (!in_array($pool,[1,2],true)) continue;
+        if (!isset($servicePools[$key][$pool]) || (float)$serviceRow['price']<(float)$servicePools[$key][$pool]['price']) {
+            $servicePools[$key][$pool]=$serviceRow;
         }
     }
-    $out=array_values($uniqueServices);
+    $rankedServices=[];
+    foreach ($servicePools as $poolRows) {
+        $options=array_values($poolRows);
+        usort($options,fn($a,$b)=>($a['price']<=>$b['price']) ?: strcmp($a['name'],$b['name']));
+        $ranked=$options[$requestedServer-1]??null;
+        if ($ranked!==null) $rankedServices[]=$ranked;
+    }
+    $out=$rankedServices;
     usort($out,fn($a,$b)=>($a['price']<=>$b['price']) ?: strcmp($a['name'],$b['name']));
     intl_json(['success'=>true,'data'=>$out,'partial'=>count($sourceFailures)>0,'warning'=>count($sourceFailures)>0?'Some supplier catalogues could not be reached.':'' ]);
 }
