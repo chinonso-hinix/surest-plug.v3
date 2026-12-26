@@ -1693,22 +1693,14 @@ class Store {
   /**
    * Fetch categories from Cartlogs (Filtered - Boosting excluded)
    */
-  public async fetchCartlogsCategories(): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
+  public async fetchCartlogsCategories(server: number = 1): Promise<{ success: boolean; categories?: CartlogsCategory[]; error?: string }> {
     try {
-      const res = await fetch('/api/cartlogs/categories');
+      const res = await fetch(`/api/accounts-logs.php?action=categories&server=${server === 2 ? 2 : 1}`, { cache: 'no-store', credentials: 'same-origin' });
       const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        return { success: true, categories: data.data };
-      }
-      return {
-        success: false,
-        error: data.error || 'Categories are temporarily unavailable. Please try again later.'
-      };
+      if (res.ok && data.success === true && Array.isArray(data.data)) return { success: true, categories: data.data };
+      return { success: false, error: data.error || 'Categories are temporarily unavailable. Please try again later.' };
     } catch {
-      return {
-        success: false,
-        error: 'Categories are temporarily unavailable. Please try again later.'
-      };
+      return { success: false, error: 'Categories are temporarily unavailable. Please try again later.' };
     }
   }
 
@@ -1717,7 +1709,8 @@ class Store {
    */
   public async fetchCartlogsProducts(
     category?: string,
-    page: number = 1
+    page: number = 1,
+    server: number = 1
   ): Promise<{
     success: boolean;
     products?: CartlogsProduct[];
@@ -1725,25 +1718,13 @@ class Store {
     error?: string;
   }> {
     try {
-      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))) });
+      const params = new URLSearchParams({ page: String(Math.max(1, Math.floor(page))), server: String(server === 2 ? 2 : 1) });
       if (category && category !== 'all') params.set('category', category);
-      const res = await fetch(`/api/cartlogs/products?${params.toString()}`, {
-        cache: 'no-store', credentials: 'same-origin'
-      });
+      const res = await fetch(`/api/accounts-logs.php?action=products&${params.toString()}`, { cache: 'no-store', credentials: 'same-origin' });
       const data = await res.json();
       if (res.ok && data.success === true && Array.isArray(data.data)) {
-        const pages = Number(data.pagination?.pages);
-        const total = Number(data.pagination?.total);
-        return {
-          success: true,
-          products: data.data,
-          pagination: {
-            page: Number(data.pagination?.page || page),
-            pages: Number.isFinite(pages) && pages > 0 ? pages : null,
-            total: Number.isFinite(total) && total >= 0 ? total : null,
-            hasMore: data.pagination?.has_more === true || (Number.isFinite(pages) && pages > Number(data.pagination?.page || page))
-          }
-        };
+        const pages = Number(data.pagination?.pages), total = Number(data.pagination?.total);
+        return { success: true, products: data.data, pagination: { page: Number(data.pagination?.page || page), pages: Number.isFinite(pages) && pages > 0 ? pages : null, total: Number.isFinite(total) && total >= 0 ? total : null, hasMore: data.pagination?.has_more === true } };
       }
       return { success: false, error: data.error || 'Account products are temporarily unavailable. Please try again later.' };
     } catch {
@@ -1780,7 +1761,7 @@ class Store {
     };
 
     try {
-      const response = await fetch('/api/cartlogs/order', {
+      const response = await fetch('/api/accounts-logs.php?action=order', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify(requestBody)
@@ -1827,7 +1808,7 @@ class Store {
         status,
         payment_status: String(serverOrder.payment_status || 'paid') as any,
         customer_details: {
-          supplier: 'logspoll',
+          supplier: String(product.id).startsWith('xclusive:') ? 'xclusive' : 'logspanel',
           fulfillment_status: serverOrder.fulfillment_status || statusText,
           payment_status: serverOrder.payment_status || 'paid',
           credentials,
