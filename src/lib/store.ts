@@ -2489,13 +2489,8 @@ class Store {
       return { success: false, error: 'Your account is suspended. Please contact support.' };
     }
 
-    // STRICT CUSTOMER WALLET BALANCE CHECK BEFORE CALLING PROVIDER
-    if (typeof expectedPrice === 'number' && expectedPrice > 0 && user.balance < expectedPrice) {
-      return {
-        success: false,
-        error: 'Insufficient wallet balance. Please fund your wallet to continue.'
-      };
-    }
+    // The PHP/MySQL purchase endpoint performs the authoritative wallet check.
+    // Do not block based on a potentially stale browser balance mirror.
 
     const canonicalCountry = this.normalizeInstantNumsCountry(countryId);
 
@@ -2569,19 +2564,8 @@ class Store {
       return { success: false, error: 'Invalid customer price calculation received.' };
     }
 
-    // WALLET SAFETY: Verify user has sufficient balance for authoritative price
-    if (user.balance < customerPrice) {
-      // Auto-cancel number with provider to avoid holding supplier balance
-      this.executeInstantNumsApi('cancel', 'cancel', {
-        method: 'POST',
-        body: { order_id: providerOrderId }
-      }).catch(() => {});
-
-      return {
-        success: false,
-        error: 'Insufficient wallet balance. Please fund your wallet to continue.'
-      };
-    }
+    // The server has already checked and deducted the authoritative wallet balance.
+    // Never attempt a second cancellation based on a stale local balance mirror.
 
     // Idempotency: prevent duplicate order with same provider order ID
     const existing = this.orders.find(o => o.customer_details?.provider_order_id === providerOrderId);
