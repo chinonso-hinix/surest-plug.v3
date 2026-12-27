@@ -51,6 +51,10 @@ function handleUpdateOrderStatus(PDO $pdo): void {
             return;
         }
         if ($orderId < 0) {
+            $columns = $pdo->query('SHOW COLUMNS FROM international_number_orders')->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('admin_status_override', $columns, true)) {
+                $pdo->exec("ALTER TABLE international_number_orders ADD COLUMN admin_status_override VARCHAR(20) NULL AFTER idempotency_key");
+            }
             $normalized = ['pending'=>'waiting','processing'=>'waiting','completed'=>'received','cancelled'=>'cancelled','refunded'=>'refunded'][$status];
             $labels = ['pending'=>'Pending','processing'=>'Waiting for verification code...','completed'=>'Verification code received','cancelled'=>'Cancelled by administrator','refunded'=>'Marked refunded by administrator'];
             $stmt = $pdo->prepare("UPDATE international_number_orders SET normalized_status=?, status_label=?, provider_status='admin_updated', admin_status_override=?, updated_at=NOW(), last_sync=NOW() WHERE id=?");
