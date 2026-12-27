@@ -673,6 +673,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <span className="text-xl">🖼️</span>
                     <span>Working Pictures</span>
                   </button>
+                  <button
+                    id="quick-action-gift-packages"
+                    onClick={() => onNavigate('xclusive-gift-packages')}
+                    className="p-4 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-xs transition-colors flex flex-col items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-xl">🎁</span>
+                    <span>Gift Packages</span>
+                  </button>
                 </div>
               </div>
             </ScrollReveal>
