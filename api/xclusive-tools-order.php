@@ -174,6 +174,8 @@ if ($method === 'GET' && $action === 'download') {
         if (!function_exists('curl_init')) throw new RuntimeException('Server HTTP client is unavailable.');
         $url = 'https://api.xclusiveplugs.com/api/v1/tools/orders/' . rawurlencode($supplierOrderId) . '/download';
         $ch = curl_init($url);
+        $disposition = '';
+        $redirectUrl = '';
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER=>true,
             CURLOPT_FOLLOWLOCATION=>false,
@@ -181,15 +183,18 @@ if ($method === 'GET' && $action === 'download') {
             CURLOPT_CONNECTTIMEOUT=>10,
             CURLOPT_TIMEOUT=>120,
             CURLOPT_SSL_VERIFYPEER=>true,
-            CURLOPT_SSL_VERIFYHOST=>2
+            CURLOPT_SSL_VERIFYHOST=>2,
+            CURLOPT_HEADERFUNCTION=>static function($curl, string $header) use (&$disposition, &$redirectUrl): int {
+                $length = strlen($header);
+                if (stripos($header, 'Content-Disposition:') === 0) $disposition = trim(substr($header, 20));
+                if (stripos($header, 'Location:') === 0) $redirectUrl = trim(substr($header, 9));
+                return $length;
+            }
         ]);
         $body = curl_exec($ch);
         $curlError = curl_error($ch);
         $httpCode = (int)curl_getinfo($ch,CURLINFO_HTTP_CODE);
         $contentType = (string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE);
-        $finalUrl = (string)curl_getinfo($ch,CURLINFO_EFFECTIVE_URL);
-        $disposition = (string)curl_getinfo($ch,CURLINFO_CONTENT_DISPOSITION);
-        $redirectUrl = (string)curl_getinfo($ch,CURLINFO_REDIRECT_URL);
         curl_close($ch);
         if ($body !== false && $httpCode >= 300 && $httpCode < 400 && $redirectUrl !== '' && preg_match('#^https://#i', $redirectUrl)) {
             header('Location: '.$redirectUrl, true, 302);
