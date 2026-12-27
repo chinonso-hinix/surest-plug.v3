@@ -880,7 +880,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="space-y-6 animate-tab-enter">
             <div>
               <h1 className="text-2xl font-bold text-slate-900">My Orders</h1>
-              <p className="text-slate-500 text-sm">All ready-made website downloads and boosting purchases</p>
+              <p className="text-slate-500 text-sm">Your digital purchases, downloads and service orders</p>
             </div>
 
             <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -1089,6 +1089,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 ₦{order.amount.toLocaleString()}
                               </div>
                             </div>
+
+                            {(order.category === 'xclusive_tool' || order.category === 'xclusive_picture') && order.status === 'completed' && (
+                              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                  <p className="text-sm font-bold text-emerald-900">Your purchase is ready</p>
+                                  <p className="text-xs text-emerald-800 mt-1">XclusivePlugs has confirmed delivery. You can download your files securely here.</p>
+                                </div>
+                                <a
+                                  href={`/api/xclusive-tools-order.php?action=download&order_reference=${encodeURIComponent(order.order_reference)}`}
+                                  className="inline-flex items-center justify-center px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shrink-0"
+                                >
+                                  Download Files
+                                </a>
+                              </div>
+                            )}
 
                             {order.customer_details && (
                               <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600 font-mono space-y-1.5 border border-slate-100">
