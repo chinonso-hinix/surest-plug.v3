@@ -56,8 +56,8 @@ interface AdminDashboardPageProps {
   onAdjustUserBalance: (userId: number, amount: number, type: 'credit' | 'debit', reason: string) => void;
   onApproveDeposit: (depositId: number) => void;
   onRejectDeposit: (depositId: number) => void;
-  onUpdateOrderStatus: (orderId: number, status: string) => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
+  onUpdateSupportTicketStatus: (ticketId: number, status: 'open' | 'in_progress' | 'answered' | 'closed') => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
 }
@@ -81,8 +81,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onAdjustUserBalance,
   onApproveDeposit,
   onRejectDeposit,
-  onUpdateOrderStatus,
   onUpdateCustomOrderStatus,
+  onUpdateSupportTicketStatus,
   onReplyTicket,
   onUpdateSettings
 }) => {
@@ -1410,16 +1410,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </button>
                           )}
 
-                          <select
-                            value={o.status}
-                            onChange={(e) => onUpdateOrderStatus(o.id, e.target.value)}
-                            className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-white rounded-xl text-xs focus:outline-none"
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="processing">Processing</option>
-                            <option value="completed">Completed</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
+                          <span className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold uppercase">
+                            {o.status}
+                          </span>
                         </div>
                       </div>
                     );
@@ -1436,7 +1429,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             orders={orders}
             settings={settings}
             onUpdateSettings={onUpdateSettings}
-            onUpdateOrderStatus={onUpdateOrderStatus}
           />
         )}
 
@@ -1874,7 +1866,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         <select
                           value={t.status}
                           onChange={(e) => {
-                            store.updateSupportTicketStatus(t.id, e.target.value as any);
+                            onUpdateSupportTicketStatus(t.id, e.target.value as 'open' | 'in_progress' | 'answered' | 'closed');
                           }}
                           className="px-2.5 py-1 bg-slate-800 border border-slate-700 text-white rounded-lg text-xs"
                         >
