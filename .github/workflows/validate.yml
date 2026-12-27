@@ -11,6 +11,7 @@ on:
       - fix/admin-persistence-order-authority
       - fix/intl-expiry-buy-tab-lagos-admin-status
       - feat/xclusive-gift-packages
+      - fix/xclusive-insufficient-supplier-balance-message
   pull_request:
     branches:
       - main
