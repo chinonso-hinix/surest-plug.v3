@@ -245,6 +245,25 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </ScrollReveal>
 
+            {/* 8. Gift Packages */}
+            <ScrollReveal direction="up" delay={560}>
+              <div
+                onClick={() => onNavigate('xclusive-gift-packages')}
+                className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-amber-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
+              >
+                <div>
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 sm:mb-5 group-hover:scale-110 group-hover:bg-amber-500 group-hover:text-white transition-all shadow-xs text-2xl">🎁</div>
+                  <span className="inline-flex items-center whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full mb-1.5 sm:mb-2">Available Now</span>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-amber-600 transition-colors">Gift Packages</h3>
+                  <p className="text-slate-500 text-xs mt-1.5 leading-relaxed">Browse available digital gift packages from our supplier.</p>
+                </div>
+                <div className="pt-4 sm:pt-5 flex items-center text-xs font-semibold text-amber-600 group-hover:translate-x-1 transition-transform">
+                  <span className="whitespace-nowrap">Browse Gift Packages</span>
+                  <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+                </div>
+              </div>
+            </ScrollReveal>
+
           </div>
         </section>
 
