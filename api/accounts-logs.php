@@ -230,7 +230,7 @@ try {
             }
             $pdo->prepare("UPDATE accounts_logs_orders SET status='failed',failure_reason=?,updated_at=NOW() WHERE id=?")->execute([substr((string)$providerResult['error'],0,2000),$ledgerId]);
             $refunded=lpRefundReservation($pdo,$ledgerId,(string)$providerResult['error']);
-            alJson(['success'=>false,'code'=>$refunded?'ORDER_FAILED_REFUNDED':'ORDER_FAILED_REFUND_PENDING','order_reference'=>$orderReference,'error'=>'The account order failed. '.($refunded?'Your wallet has been refunded.':'Your refund is being processed.'),'refunded'=>$refunded],$refunded?400:202);
+            alJson(['success'=>false,'code'=>$refunded?'ORDER_FAILED_REFUNDED':'ORDER_FAILED_REFUND_PENDING','order_reference'=>$orderReference,'error'=>'The account order failed. '.($refunded?'Your wallet has been refunded, Please contact support':'Your refund is being processed.'),'refunded'=>$refunded],$refunded?400:202);
         }
         $persisted=alOrderResponse($pdo,['id'=>$ledgerId,'product_id'=>$productId,'order_reference'=>$orderReference],$providerResult['body']);
         $orderStmt=$pdo->prepare('SELECT id,created_at FROM orders WHERE order_reference=? LIMIT 1');$orderStmt->execute([$orderReference]);$orderRow=$orderStmt->fetch(PDO::FETCH_ASSOC)?:[];
