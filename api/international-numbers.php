@@ -1142,6 +1142,7 @@ if ($route === 'orders') {
 if ($route === 'process-expired' && $method === 'POST') {
     $user=intl_user();
     $pdo=getDBConnection();
+    intl_ensure_number_order_columns($pdo);
 
     $stmt=$pdo->prepare("
         SELECT * FROM international_number_orders
