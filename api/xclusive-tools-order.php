@@ -90,6 +90,9 @@ if ($method === 'POST' && $action === 'purchase') {
             xtoJson(['success'=>false,'code'=>'PRICE_CHANGED','error'=>'This product price has changed. Please refresh the catalogue before purchasing.','current_price'=>$retailPrice], 409);
         }
         $productType = strtolower((string)($product['type'] ?? 'tool'));
+        if (!in_array($productType, ['tool','tools','picture','pictures'], true)) {
+            xtoJson(['success'=>false,'error'=>'Only Working Tools and Working Pictures can be purchased through this checkout.'], 422);
+        }
         $category = in_array($productType, ['picture','pictures'], true) ? 'xclusive_picture' : 'xclusive_tool';
         $productName = trim((string)($product['name'] ?? $product['title'] ?? 'Xclusive digital product'));
         $pdo->beginTransaction();
@@ -173,8 +176,7 @@ if ($method === 'GET' && $action === 'download') {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER=>true,
-            CURLOPT_FOLLOWLOCATION=>true,
-            CURLOPT_MAXREDIRS=>3,
+            CURLOPT_FOLLOWLOCATION=>false,
             CURLOPT_HTTPHEADER=>['Accept: application/json, application/octet-stream','Authorization: Bearer '.$key],
             CURLOPT_CONNECTTIMEOUT=>10,
             CURLOPT_TIMEOUT=>120,
@@ -187,7 +189,12 @@ if ($method === 'GET' && $action === 'download') {
         $contentType = (string)curl_getinfo($ch,CURLINFO_CONTENT_TYPE);
         $finalUrl = (string)curl_getinfo($ch,CURLINFO_EFFECTIVE_URL);
         $disposition = (string)curl_getinfo($ch,CURLINFO_CONTENT_DISPOSITION);
+        $redirectUrl = (string)curl_getinfo($ch,CURLINFO_REDIRECT_URL);
         curl_close($ch);
+        if ($body !== false && $httpCode >= 300 && $httpCode < 400 && $redirectUrl !== '' && preg_match('#^https://#i', $redirectUrl)) {
+            header('Location: '.$redirectUrl, true, 302);
+            exit;
+        }
         if ($body === false || $httpCode < 200 || $httpCode >= 300) {
             error_log('Xclusive download failed: '.$curlError.' HTTP '.$httpCode);
             xtoJson(['success'=>false,'error'=>'The supplier could not deliver this file right now. Please try again later.'],502);
