@@ -10,6 +10,7 @@ on:
       - fix/admin-order-management-newest-first
       - fix/admin-persistence-order-authority
       - fix/intl-expiry-buy-tab-lagos-admin-status
+      - feat/xclusive-gift-packages
   pull_request:
     branches:
       - main
