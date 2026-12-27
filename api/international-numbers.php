@@ -1186,6 +1186,32 @@ if ($route === 'process-expired' && $method === 'POST') {
             continue;
         }
 
+        // Legacy InstantNums activations can remain in a permanent cancellation-pending
+        // state when the retired supplier no longer accepts requests. Once such an
+        // activation is over 24 hours past its saved expiry, finalize it locally and
+        // refund it (the provider status check above still gets first chance to return an OTP).
+        $isLegacyInstantNums = strtolower((string)($row['provider_key'] ?? 'instantnums')) === 'instantnums';
+        $expiryTime = strtotime((string)($row['expires_at'] ?? '')) ?: 0;
+        if ($isLegacyInstantNums && $expiryTime > 0 && $expiryTime <= (time() - 86400)) {
+            try {
+                $pdo->beginTransaction();
+                $fresh=$pdo->prepare("SELECT * FROM international_number_orders WHERE id=? FOR UPDATE");
+                $fresh->execute([(int)$row['id']]);
+                $locked=$fresh->fetch();
+                if ($locked && !$locked['refunded'] && empty($locked['sms']) && empty($locked['full_sms'])) {
+                    $ref=intl_refund_locked($pdo,$locked,'Legacy InstantNums activation expired');
+                    $pdo->prepare("UPDATE international_number_orders SET normalized_status='expired',status_label='Expired',provider_status='expired',provider_cancelled=1,refunded=1,refund_transaction_reference=?,cancelled_at=IFNULL(cancelled_at,NOW()),cancellation_pending=0,last_sync=NOW(),last_checked=NOW(),updated_at=NOW() WHERE id=?")
+                        ->execute([$ref,(int)$row['id']]);
+                }
+                $pdo->commit();
+                $processed++;
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                error_log('Legacy InstantNums expiry finalization failed: '.$e->getMessage());
+            }
+            continue;
+        }
+
         $cancel=intl_supplier_order_request($row,'cancel');
         $raw=strtolower((string)($cancel['error'] ?? ''));
         if (empty($cancel['success']) && !preg_match('/already cancelled|already canceled|refunded|expired|not active/', $raw)) {
