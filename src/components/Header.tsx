@@ -268,7 +268,7 @@ export const Header: React.FC<HeaderProps> = ({
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-2 h-2 rounded-full bg-violet-500 shrink-0"></span>
-                      <span className="font-medium">Working Tools & Pictures</span>
+                      <span className="font-medium">Working Tools, Pictures & Gift Packages</span>
                     </div>
                     <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full shrink-0">New</span>
                   </button>
