@@ -152,8 +152,15 @@ if ($method === 'POST' && $action === 'purchase') {
         xtoJson(['success'=>true,'order_reference'=>$orderRef,'supplier_order_id'=>$supplierOrderId,'product_name'=>$productName,'amount'=>$retailPrice,'new_balance'=>$balanceAfter,'status'=>'completed','download_url'=>'/api/xclusive-tools-order.php?action=download&order_reference=' . rawurlencode($orderRef)], 201);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
-        error_log('Xclusive tools checkout failed: ' . $e->getMessage());
-        xtoJson(['success'=>false,'error'=>$e->getMessage()], 502);
+        $supplierError = $e->getMessage();
+        error_log('Xclusive tools checkout failed: ' . $supplierError);
+        // Never expose XclusivePlugs' internal wallet balance or raw supplier errors to customers.
+        // Keep the same neutral purchase-failure wording used by International Numbers.
+        if (stripos($supplierError, 'INSUFFICIENT_BALANCE') !== false ||
+            preg_match('/insufficient\\s+(?:wallet\\s+)?balance/i', $supplierError)) {
+            xtoJson(['success'=>false,'code'=>'SUPPLIER_TEMPORARILY_UNAVAILABLE','error'=>'Failed to complete purchase. Please try again.'], 502);
+        }
+        xtoJson(['success'=>false,'error'=>$supplierError], 502);
     }
 }
 
