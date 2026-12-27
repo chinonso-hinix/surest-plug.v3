@@ -13,7 +13,7 @@ interface XclusiveToolsPageProps {
   initialTab?: 'tool' | 'picture' | 'gift_package';
   currentUser: User | null;
   onNavigate: (route: string) => void;
-  onPurchaseComplete: () => void;
+  onPurchaseComplete: () => void | Promise<void>;
 }
 
 export const XclusiveToolsPage: React.FC<XclusiveToolsPageProps> = ({
@@ -87,7 +87,7 @@ export const XclusiveToolsPage: React.FC<XclusiveToolsPageProps> = ({
         amount: Number(result.amount || item.price),
         download_url: result.download_url
       });
-      onPurchaseComplete();
+      await onPurchaseComplete();
       await loadCatalogue().catch(() => undefined);
     } catch (err) {
       setPurchaseError(err instanceof Error ? err.message : 'Purchase could not be completed. Please try again.');
