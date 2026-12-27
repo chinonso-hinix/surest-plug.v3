@@ -158,7 +158,7 @@ if ($method === 'POST' && $action === 'purchase') {
         // Keep the same neutral purchase-failure wording used by International Numbers.
         if (stripos($supplierError, 'INSUFFICIENT_BALANCE') !== false ||
             (stripos($supplierError, 'insufficient') !== false && stripos($supplierError, 'balance') !== false)) {
-            xtoJson(['success'=>false,'code'=>'SUPPLIER_TEMPORARILY_UNAVAILABLE','error'=>'Failed to complete purchase. Please try again.'], 502);
+            xtoJson(['success'=>false,'code'=>'SUPPLIER_TEMPORARILY_UNAVAILABLE','error'=>'Failed to complete purchase. Please contact support'], 502);
         }
         xtoJson(['success'=>false,'error'=>$supplierError], 502);
     }
