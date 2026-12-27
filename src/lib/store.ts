@@ -873,6 +873,33 @@ class Store {
     }
   }
 
+  /** Merge authenticated MySQL order history into the local cache. Server rows always win. */
+  public syncServerOrders(serverOrders: Order[]): void {
+    if (!Array.isArray(serverOrders)) return;
+    const normalized = serverOrders.map((order: any) => {
+      let details = order.customer_details;
+      if (typeof details === 'string') {
+        try { details = JSON.parse(details); } catch { details = {}; }
+      }
+      if (!details || typeof details !== 'object') details = {};
+      return {
+        ...order,
+        id: Number(order.id),
+        user_id: Number(order.user_id),
+        amount: Number(order.amount || 0),
+        customer_details: details
+      } as Order;
+    });
+    const serverReferences = new Set(normalized.map(order => String(order.order_reference || '')));
+    const serverIds = new Set(normalized.map(order => Number(order.id)));
+    const retainedLocal = this.orders.filter(order =>
+      !serverReferences.has(String(order.order_reference || '')) &&
+      !serverIds.has(Number(order.id))
+    );
+    this.orders = [...normalized, ...retainedLocal];
+    this.save();
+  }
+
   /** Replace the cached deposit list with the authenticated MySQL response. */
   public syncServerDeposits(serverDeposits: Deposit[]): void {
     if (!Array.isArray(serverDeposits)) return;
