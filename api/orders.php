@@ -24,11 +24,62 @@ $method = $_SERVER['REQUEST_METHOD'];
 
 if ($method === 'GET') {
     handleGetOrders($pdo);
+} elseif ($method === 'POST' && ($_GET['action'] ?? '') === 'update-status') {
+    handleUpdateOrderStatus($pdo);
 } elseif ($method === 'POST') {
     handleCreateOrder($pdo);
 } else {
     http_response_code(405);
     echo json_encode(['success' => false, 'error' => 'Method not allowed']);
+}
+
+function handleUpdateOrderStatus(PDO $pdo): void {
+    try {
+        $user = getCurrentUser();
+        if (!$user || ($user['role'] ?? '') !== 'admin') {
+            http_response_code(403);
+            echo json_encode(['success'=>false,'error'=>'Administrator access is required.']);
+            return;
+        }
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $orderId = (int)($input['order_id'] ?? 0);
+        $status = strtolower(trim((string)($input['status'] ?? '')));
+        $allowed = ['pending','processing','completed','cancelled','refunded'];
+        if ($orderId === 0 || !in_array($status, $allowed, true)) {
+            http_response_code(400);
+            echo json_encode(['success'=>false,'error'=>'A valid order and status are required.']);
+            return;
+        }
+        if ($orderId < 0) {
+            $columns = $pdo->query('SHOW COLUMNS FROM international_number_orders')->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('admin_status_override', $columns, true)) {
+                $pdo->exec("ALTER TABLE international_number_orders ADD COLUMN admin_status_override VARCHAR(20) NULL AFTER idempotency_key");
+            }
+            $normalized = ['pending'=>'waiting','processing'=>'waiting','completed'=>'received','cancelled'=>'cancelled','refunded'=>'refunded'][$status];
+            $labels = ['pending'=>'Pending','processing'=>'Waiting for verification code...','completed'=>'Verification code received','cancelled'=>'Cancelled by administrator','refunded'=>'Marked refunded by administrator'];
+            $stmt = $pdo->prepare("UPDATE international_number_orders SET normalized_status=?, status_label=?, provider_status='admin_updated', admin_status_override=?, updated_at=NOW(), last_sync=NOW() WHERE id=?");
+            $stmt->execute([$normalized, $labels[$status], $status, abs($orderId)]);
+            $table = 'international_number_orders';
+        } else {
+            $stmt = $pdo->prepare("UPDATE orders SET status=?, updated_at=NOW() WHERE id=?");
+            $stmt->execute([$status, $orderId]);
+            $table = 'orders';
+        }
+        if ($stmt->rowCount() < 1) {
+            $check = $pdo->prepare("SELECT id FROM {$table} WHERE id=? LIMIT 1");
+            $check->execute([abs($orderId)]);
+            if (!$check->fetchColumn()) {
+                http_response_code(404);
+                echo json_encode(['success'=>false,'error'=>'Order not found.']);
+                return;
+            }
+        }
+        echo json_encode(['success'=>true,'message'=>'Order status saved.']);
+    } catch (Throwable $e) {
+        error_log('Admin order status update failed: '.$e->getMessage());
+        http_response_code(500);
+        echo json_encode(['success'=>false,'error'=>'Unable to save order status.']);
+    }
 }
 
 function handleGetOrders($pdo) {

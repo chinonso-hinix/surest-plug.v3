@@ -795,6 +795,24 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleUpdateOrderStatus = (orderId: number, status: string) => {
+    triggerLoading('Saving order status...', async () => {
+      try {
+        const response = await fetch('/api/orders.php?action=update-status', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order_id: orderId, status })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Failed to update order status.');
+        await refreshOrdersFromServer();
+        refreshData();
+      } catch (error: any) {
+        alert(error?.message || 'Failed to update order status.');
+      }
+    });
+  };
+
   const handleUpdateCustomOrderStatus = (requestId: number, status: string) => {
     triggerLoading('Updating custom request status....', () => {
       store.updateCustomOrderStatus(requestId, status);
@@ -994,6 +1012,7 @@ export const App: React.FC = () => {
                 onApproveDeposit={handleApproveDeposit}
                 onRejectDeposit={handleRejectDeposit}
                 onRefreshDeposits={() => { void refreshDepositsFromServer(); }}
+                onUpdateOrderStatus={handleUpdateOrderStatus}
                 onUpdateCustomOrderStatus={handleUpdateCustomOrderStatus}
                 onUpdateSupportTicketStatus={handleUpdateSupportTicketStatus}
                 onReplyTicket={handleAdminTicketReply}

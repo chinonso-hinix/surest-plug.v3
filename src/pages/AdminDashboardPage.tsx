@@ -35,7 +35,7 @@ import { XclusiveNumbersDashboard } from '../components/XclusiveNumbersDashboard
 import { AdminResellerManagement } from '../components/AdminResellerManagement';
 import { store } from '../lib/store';
 import { useBodyScrollLock } from '../lib/scrollLock';
-import { isTodayInLagos, formatNaira } from '../lib/dateUtils';
+import { isTodayInLagos, formatNaira, formatLagosDateTime, formatLagosDate } from '../lib/dateUtils';
 
 interface AdminDashboardPageProps {
   currentUser: User;
@@ -57,6 +57,7 @@ interface AdminDashboardPageProps {
   onApproveDeposit: (depositId: number) => void;
   onRejectDeposit: (depositId: number) => void;
   onRefreshDeposits: () => void;
+  onUpdateOrderStatus: (orderId: number, status: string) => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
   onUpdateSupportTicketStatus: (ticketId: number, status: 'open' | 'in_progress' | 'answered' | 'closed') => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
@@ -83,6 +84,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onApproveDeposit,
   onRejectDeposit,
   onRefreshDeposits,
+  onUpdateOrderStatus,
   onUpdateCustomOrderStatus,
   onUpdateSupportTicketStatus,
   onReplyTicket,
@@ -888,7 +890,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <div>
                       <span className="font-mono font-bold text-blue-400">{o.order_reference}</span>
                       <h4 className="font-bold text-white text-sm mt-0.5">{o.product_name}</h4>
-                      <p className="text-slate-400 text-[11px]">User ID: {o.user_id} • {new Date(o.created_at).toLocaleDateString()}</p>
+                      <p className="text-slate-400 text-[11px]">User ID: {o.user_id} • {formatLagosDate(o.created_at)}</p>
                     </div>
                     <div className="text-right">
                       <div className="font-black text-white text-base">₦{o.amount.toLocaleString()}</div>
@@ -1258,7 +1260,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           </div>
                           <div className="text-lg font-black text-white mt-1">₦{dep.amount.toLocaleString()}</div>
                           <p className="text-xs text-slate-400 mt-1">
-                            Customer: <span className="text-slate-200 font-medium">{dep.user_name || `User #${dep.user_id}`}</span> ({dep.user_email || `ID: ${dep.user_id}`}) • Method: <span className="text-slate-300 font-semibold">{dep.payment_method}</span> • Date: {new Date(dep.created_at).toLocaleString()}
+                            Customer: <span className="text-slate-200 font-medium">{dep.user_name || `User #${dep.user_id}`}</span> ({dep.user_email || `ID: ${dep.user_id}`}) • Method: <span className="text-slate-300 font-semibold">{dep.payment_method}</span> • Date: {formatLagosDateTime(dep.created_at)}
                           </p>
                           {proofUrl && (
                             <div className="mt-3 flex items-center gap-3">
@@ -1373,7 +1375,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           <h4 className="text-base font-bold text-white">{o.product_name}</h4>
                           
                           <p className="text-slate-400 text-xs">
-                            Customer: <span className="text-slate-200 font-medium">{o.user_name}</span> ({o.user_email || `User #${o.user_id}`}) • Date: {new Date(o.created_at).toLocaleString()}
+                            Customer: <span className="text-slate-200 font-medium">{o.user_name}</span> ({o.user_email || `User #${o.user_id}`}) • Date: {formatLagosDateTime(o.created_at)}
                           </p>
 
                           {isSmm && (
@@ -1421,9 +1423,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </button>
                           )}
 
-                          <span className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold uppercase">
-                            {o.status}
-                          </span>
+                          <label className="flex items-center gap-2 text-slate-400">
+                            <span className="sr-only">Order status</span>
+                            <select
+                              value={o.status}
+                              onChange={(e) => onUpdateOrderStatus(o.id, e.target.value)}
+                              className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-100 rounded-xl text-xs font-semibold uppercase"
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="processing">Processing</option>
+                              <option value="completed">Completed</option>
+                              <option value="cancelled">Cancelled</option>
+                              <option value="refunded">Refunded</option>
+                            </select>
+                          </label>
                         </div>
                       </div>
                     );
@@ -1554,7 +1567,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </span>
                             <span className="text-slate-400 text-xs flex items-center gap-1">
                               <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                              {new Date(req.created_at).toLocaleString()}
+                              {formatLagosDateTime(req.created_at)}
                             </span>
                           </div>
 
@@ -1791,7 +1804,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </div>
 
                         <div className="text-[10px] text-slate-500 text-right">
-                          {new Date(tx.created_at).toLocaleString()}
+                          {formatLagosDateTime(tx.created_at)}
                         </div>
                       </div>
                     ))}
@@ -1833,7 +1846,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                 {tx.status || 'successful'}
                               </span>
                             </td>
-                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{new Date(tx.created_at).toLocaleString()}</td>
+                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{formatLagosDateTime(tx.created_at)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1890,7 +1903,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
                       <h4 className="text-base font-bold text-white">{t.subject}</h4>
                       <p className="text-xs text-slate-400">
-                        From User: <span className="text-slate-200 font-semibold">{t.user_name || `User #${t.user_id}`}</span> (ID: {t.user_id}) • Created: {new Date(t.created_at).toLocaleString()}
+                        From User: <span className="text-slate-200 font-semibold">{t.user_name || `User #${t.user_id}`}</span> (ID: {t.user_id}) • Created: {formatLagosDateTime(t.created_at)}
                       </p>
 
                       <div className="space-y-3 pt-2">
@@ -2046,7 +2059,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             {upd.status}
                           </span>
                           <span className="text-xs text-slate-400 font-mono">
-                            {new Date(upd.created_at).toLocaleDateString()} {new Date(upd.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatLagosDate(upd.created_at)} {new Date(upd.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
 

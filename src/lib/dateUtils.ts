@@ -9,7 +9,9 @@ export const LAGOS_TIMEZONE = 'Africa/Lagos';
  * Returns a 'YYYY-MM-DD' calendar date string for the given ISO/date string or Date object in Africa/Lagos.
  */
 export function getLagosDateString(dateInput?: string | number | Date): string {
-  const date = dateInput ? new Date(dateInput) : new Date();
+  const date = typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(dateInput.trim())
+    ? new Date(dateInput.trim().replace(' ', 'T') + '+01:00')
+    : dateInput ? new Date(dateInput) : new Date();
   if (isNaN(date.getTime())) return '';
 
   return new Intl.DateTimeFormat('en-CA', {
@@ -40,4 +42,38 @@ export function formatNaira(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
+}
+
+
+/**
+ * Format MySQL timestamps as Nigeria local time, independent of the viewer's device timezone.
+ * Naive MySQL DATETIME values are treated as Africa/Lagos; ISO timestamps retain their offset.
+ */
+export function formatLagosDateTime(value?: string | number | Date | null): string {
+  if (value === null || value === undefined || value === '') return '—';
+  let date: Date;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(value.trim())) {
+    date = new Date(value.trim().replace(' ', 'T') + '+01:00');
+  } else {
+    date = new Date(value);
+  }
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-NG', {
+    timeZone: LAGOS_TIMEZONE, year: 'numeric', month: 'short', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: true
+  }).format(date);
+}
+
+export function formatLagosDate(value?: string | number | Date | null): string {
+  if (value === null || value === undefined || value === '') return '—';
+  let date: Date;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(value.trim())) {
+    date = new Date(value.trim().replace(' ', 'T') + '+01:00');
+  } else {
+    date = new Date(value);
+  }
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-NG', {
+    timeZone: LAGOS_TIMEZONE, year: 'numeric', month: 'short', day: '2-digit'
+  }).format(date);
 }

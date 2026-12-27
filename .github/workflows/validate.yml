@@ -9,10 +9,12 @@ on:
       - fix/manual-funding-admin-visibility
       - fix/admin-order-management-newest-first
       - fix/admin-persistence-order-authority
+      - fix/intl-expiry-buy-tab-lagos-admin-status
   pull_request:
     branches:
       - main
       - refactor/international-xclusive-accounts-suppliers
+      - feat/xclusive-tools-pictures
 
 jobs:
   frontend-build:
