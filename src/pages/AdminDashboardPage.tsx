@@ -56,6 +56,7 @@ interface AdminDashboardPageProps {
   onAdjustUserBalance: (userId: number, amount: number, type: 'credit' | 'debit', reason: string) => void;
   onApproveDeposit: (depositId: number) => void;
   onRejectDeposit: (depositId: number) => void;
+  onRefreshDeposits: () => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
   onUpdateSupportTicketStatus: (ticketId: number, status: 'open' | 'in_progress' | 'answered' | 'closed') => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
@@ -81,6 +82,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onAdjustUserBalance,
   onApproveDeposit,
   onRejectDeposit,
+  onRefreshDeposits,
   onUpdateCustomOrderStatus,
   onUpdateSupportTicketStatus,
   onReplyTicket,
@@ -1222,9 +1224,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {/* DEPOSIT APPROVALS TAB */}
         {activeTab === 'deposits' && (
           <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-white">Deposit Approvals</h1>
-              <p className="text-slate-400 text-sm">Review bank transfers and instantly credit user accounts</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-white">Deposit Approvals</h1>
+                <p className="text-slate-400 text-sm">Review bank transfers and instantly credit user accounts</p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshDeposits}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold rounded-xl"
+              >
+                Refresh Requests
+              </button>
             </div>
 
             <div className="bg-slate-900 rounded-3xl border border-slate-800 shadow-xl overflow-hidden">
