@@ -1040,7 +1040,7 @@ if ($route === 'status') {
 
     // A completed cancellation/refund is terminal in MySQL. Do not let a
     // stale supplier status response resurrect it as waiting/processing on refresh.
-    if ((int)$row['refunded'] === 1 || in_array(strtolower((string)$row['normalized_status']), ['cancelled','refunded','expired'], true)) {
+    if (!empty($row['admin_status_override']) || (int)$row['refunded'] === 1 || in_array(strtolower((string)$row['normalized_status']), ['cancelled','refunded','expired'], true)) {
         intl_json(['success'=>true,'data'=>intl_order_row($row)]);
     }
 
