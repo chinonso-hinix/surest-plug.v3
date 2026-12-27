@@ -66,9 +66,14 @@ export const XclusiveToolsPage: React.FC<XclusiveToolsPageProps> = ({
     setPurchaseError('');
     setReceipt(null);
     try {
-      const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : 'sp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 14);
+      const storageKey = `sp_xclusive_checkout_${currentUser.id}_${item.id}`;
+      let key = sessionStorage.getItem(storageKey) || '';
+      if (!key) {
+        key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : 'sp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 14);
+        sessionStorage.setItem(storageKey, key);
+      }
       const response = await fetch('/api/xclusive-tools-order.php?action=purchase', {
         method: 'POST',
         credentials: 'same-origin',
@@ -81,6 +86,7 @@ export const XclusiveToolsPage: React.FC<XclusiveToolsPageProps> = ({
         return;
       }
       if (!response.ok || !result.success) throw new Error(result.error || 'Purchase could not be completed.');
+      sessionStorage.removeItem(storageKey);
       setReceipt({
         order_reference: result.order_reference,
         product_name: result.product_name || item.name,
