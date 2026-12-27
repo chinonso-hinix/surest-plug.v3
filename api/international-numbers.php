@@ -655,7 +655,8 @@ function intl_ensure_number_order_columns(PDO $pdo): void {
         'provider_country_id'=>"ALTER TABLE international_number_orders ADD COLUMN provider_country_id VARCHAR(64) NULL AFTER provider_server_id",
         'provider_service_id'=>"ALTER TABLE international_number_orders ADD COLUMN provider_service_id VARCHAR(100) NULL AFTER provider_country_id",
         'provider_order_raw_id'=>"ALTER TABLE international_number_orders ADD COLUMN provider_order_raw_id VARCHAR(100) NULL AFTER provider_service_id",
-        'idempotency_key'=>"ALTER TABLE international_number_orders ADD COLUMN idempotency_key VARCHAR(128) NULL AFTER provider_order_raw_id"
+        'idempotency_key'=>"ALTER TABLE international_number_orders ADD COLUMN idempotency_key VARCHAR(128) NULL AFTER provider_order_raw_id",
+        'admin_status_override'=>"ALTER TABLE international_number_orders ADD COLUMN admin_status_override VARCHAR(20) NULL AFTER idempotency_key"
     ];
     foreach ($needed as $name=>$sql) if (!isset($cols[$name])) $pdo->exec($sql);
     $pdo->exec("ALTER TABLE international_number_orders MODIFY service_id VARCHAR(100) NOT NULL");
