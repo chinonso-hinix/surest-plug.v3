@@ -14,6 +14,7 @@ on:
     branches:
       - main
       - refactor/international-xclusive-accounts-suppliers
+      - feat/xclusive-tools-pictures
 
 jobs:
   frontend-build:
