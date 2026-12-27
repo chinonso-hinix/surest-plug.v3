@@ -41,3 +41,37 @@ export function formatNaira(amount: number): string {
     maximumFractionDigits: 2
   });
 }
+
+
+/**
+ * Format MySQL timestamps as Nigeria local time, independent of the viewer's device timezone.
+ * Naive MySQL DATETIME values are treated as Africa/Lagos; ISO timestamps retain their offset.
+ */
+export function formatLagosDateTime(value?: string | number | Date | null): string {
+  if (value === null || value === undefined || value === '') return '—';
+  let date: Date;
+  if (typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}$/.test(value.trim())) {
+    date = new Date(value.trim().replace(' ', 'T') + '+01:00');
+  } else {
+    date = new Date(value);
+  }
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-NG', {
+    timeZone: LAGOS_TIMEZONE, year: 'numeric', month: 'short', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: true
+  }).format(date);
+}
+
+export function formatLagosDate(value?: string | number | Date | null): string {
+  if (value === null || value === undefined || value === '') return '—';
+  let date: Date;
+  if (typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}$/.test(value.trim())) {
+    date = new Date(value.trim().replace(' ', 'T') + '+01:00');
+  } else {
+    date = new Date(value);
+  }
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-NG', {
+    timeZone: LAGOS_TIMEZONE, year: 'numeric', month: 'short', day: '2-digit'
+  }).format(date);
+}
