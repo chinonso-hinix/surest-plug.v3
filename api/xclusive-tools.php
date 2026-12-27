@@ -22,7 +22,7 @@ if ($key === '') xtJson(['success'=>false,'code'=>'XCLUSIVE_NOT_CONFIGURED','err
 if (!function_exists('curl_init')) xtJson(['success'=>false,'error'=>'Server HTTP client is unavailable.'],503);
 
 function xtFetchPage(string $key, int $page): array {
-    $ch = curl_init('https://api.xclusiveplugs.com/api/v1/tools?page=' . $page);
+    $ch = curl_init('https://api.xclusiveplugs.com/api/v1/tools?per_page=100&page=' . $page);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER=>true,
         CURLOPT_HTTPHEADER=>['Accept: application/json','Authorization: Bearer '.$key],
@@ -68,7 +68,7 @@ function xtFindLastPage($node, int $depth=0): int {
 try {
     $first=xtFetchPage($key,1);
     $items=xtFindProducts($first);
-    $lastPage=min(20,xtFindLastPage($first));
+    $lastPage=min(100,xtFindLastPage($first));
     for ($page=2;$page<=$lastPage;$page++) {
         $next=xtFetchPage($key,$page);
         $nextItems=xtFindProducts($next);
