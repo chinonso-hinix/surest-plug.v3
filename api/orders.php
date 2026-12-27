@@ -53,8 +53,8 @@ function handleUpdateOrderStatus(PDO $pdo): void {
         if ($orderId < 0) {
             $normalized = ['pending'=>'waiting','processing'=>'waiting','completed'=>'received','cancelled'=>'cancelled','refunded'=>'refunded'][$status];
             $labels = ['pending'=>'Pending','processing'=>'Waiting for verification code...','completed'=>'Verification code received','cancelled'=>'Cancelled by administrator','refunded'=>'Marked refunded by administrator'];
-            $stmt = $pdo->prepare("UPDATE international_number_orders SET normalized_status=?, status_label=?, provider_status='admin_updated', updated_at=NOW(), last_sync=NOW() WHERE id=?");
-            $stmt->execute([$normalized, $labels[$status], abs($orderId)]);
+            $stmt = $pdo->prepare("UPDATE international_number_orders SET normalized_status=?, status_label=?, provider_status='admin_updated', admin_status_override=?, updated_at=NOW(), last_sync=NOW() WHERE id=?");
+            $stmt->execute([$normalized, $labels[$status], $status, abs($orderId)]);
             $table = 'international_number_orders';
         } else {
             $stmt = $pdo->prepare("UPDATE orders SET status=?, updated_at=NOW() WHERE id=?");
