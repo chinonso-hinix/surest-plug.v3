@@ -9,7 +9,7 @@ export const LAGOS_TIMEZONE = 'Africa/Lagos';
  * Returns a 'YYYY-MM-DD' calendar date string for the given ISO/date string or Date object in Africa/Lagos.
  */
 export function getLagosDateString(dateInput?: string | number | Date): string {
-  const date = typeof dateInput === 'string' && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}$/.test(dateInput.trim())
+  const date = typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(dateInput.trim())
     ? new Date(dateInput.trim().replace(' ', 'T') + '+01:00')
     : dateInput ? new Date(dateInput) : new Date();
   if (isNaN(date.getTime())) return '';
@@ -52,7 +52,7 @@ export function formatNaira(amount: number): string {
 export function formatLagosDateTime(value?: string | number | Date | null): string {
   if (value === null || value === undefined || value === '') return '—';
   let date: Date;
-  if (typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}$/.test(value.trim())) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(value.trim())) {
     date = new Date(value.trim().replace(' ', 'T') + '+01:00');
   } else {
     date = new Date(value);
@@ -67,7 +67,7 @@ export function formatLagosDateTime(value?: string | number | Date | null): stri
 export function formatLagosDate(value?: string | number | Date | null): string {
   if (value === null || value === undefined || value === '') return '—';
   let date: Date;
-  if (typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}$/.test(value.trim())) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(value.trim())) {
     date = new Date(value.trim().replace(' ', 'T') + '+01:00');
   } else {
     date = new Date(value);
