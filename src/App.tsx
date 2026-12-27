@@ -944,7 +944,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {(currentRoute === 'xclusive-tools' || currentRoute === 'xclusive-pictures' || currentRoute === 'xclusive-gift-packages') && <XclusiveToolsPage initialTab={currentRoute === 'xclusive-pictures' ? 'picture' : currentRoute === 'xclusive-gift-packages' ? 'gift_package' : 'tool'} />}
+          {(currentRoute === 'xclusive-tools' || currentRoute === 'xclusive-pictures' || currentRoute === 'xclusive-gift-packages') && <XclusiveToolsPage initialTab={currentRoute === 'xclusive-pictures' ? 'picture' : currentRoute === 'xclusive-gift-packages' ? 'gift_package' : 'tool'} currentUser={currentUser} onNavigate={handleNavigate} onPurchaseComplete={() => { void refreshOrdersFromServer(); refreshData(); }} />}
 
           {(currentRoute === 'social-logs' || currentRoute === 'logs' || currentRoute === 'accounts') && (
             <SocialMediaLogsPage
