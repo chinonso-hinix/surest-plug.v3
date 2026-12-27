@@ -359,6 +359,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  id="sidebar-nav-gift-packages"
+                  onClick={() => handleItemClick('xclusive-gift-packages')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left ${
+                    currentRoute === 'xclusive-gift-packages'
+                      ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-blue-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-base">🎁</span>
+                    <span>Gift Packages</span>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                    currentRoute === 'xclusive-gift-packages' ? 'bg-white text-blue-600' : 'bg-amber-100 text-amber-700'
+                  }`}>New</span>
+                </button>
+
                 <button 
                   type="button"
                   id="sidebar-nav-reseller-api"
