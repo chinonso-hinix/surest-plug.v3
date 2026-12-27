@@ -9,7 +9,9 @@ export const LAGOS_TIMEZONE = 'Africa/Lagos';
  * Returns a 'YYYY-MM-DD' calendar date string for the given ISO/date string or Date object in Africa/Lagos.
  */
 export function getLagosDateString(dateInput?: string | number | Date): string {
-  const date = dateInput ? new Date(dateInput) : new Date();
+  const date = typeof dateInput === 'string' && /^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}$/.test(dateInput.trim())
+    ? new Date(dateInput.trim().replace(' ', 'T') + '+01:00')
+    : dateInput ? new Date(dateInput) : new Date();
   if (isNaN(date.getTime())) return '';
 
   return new Intl.DateTimeFormat('en-CA', {
