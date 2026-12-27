@@ -57,6 +57,7 @@ interface AdminDashboardPageProps {
   onApproveDeposit: (depositId: number) => void;
   onRejectDeposit: (depositId: number) => void;
   onRefreshDeposits: () => void;
+  onUpdateOrderStatus: (orderId: number, status: string) => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
   onUpdateSupportTicketStatus: (ticketId: number, status: 'open' | 'in_progress' | 'answered' | 'closed') => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
@@ -83,6 +84,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onApproveDeposit,
   onRejectDeposit,
   onRefreshDeposits,
+  onUpdateOrderStatus,
   onUpdateCustomOrderStatus,
   onUpdateSupportTicketStatus,
   onReplyTicket,
@@ -1421,9 +1423,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </button>
                           )}
 
-                          <span className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold uppercase">
-                            {o.status}
-                          </span>
+                          <label className="flex items-center gap-2 text-slate-400">
+                            <span className="sr-only">Order status</span>
+                            <select
+                              value={o.status}
+                              onChange={(e) => onUpdateOrderStatus(o.id, e.target.value)}
+                              className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-100 rounded-xl text-xs font-semibold uppercase"
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="processing">Processing</option>
+                              <option value="completed">Completed</option>
+                              <option value="cancelled">Cancelled</option>
+                              <option value="refunded">Refunded</option>
+                            </select>
+                          </label>
                         </div>
                       </div>
                     );
