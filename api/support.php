@@ -58,6 +58,25 @@ try {
 
     if ($method !== 'POST') supportJson(['success'=>false,'error'=>'Method not allowed.'],405);
     $input = supportInput();
+
+    // Ticket status changes must be persisted in MySQL, never only in the browser cache.
+    if ($action === 'status') {
+        if (($user['role'] ?? '') !== 'admin') supportJson(['success'=>false,'error'=>'Administrator access is required.'],403);
+        $ticketId = (int)($input['ticket_id'] ?? 0);
+        $status = strtolower(trim((string)($input['status'] ?? '')));
+        if ($ticketId <= 0 || !in_array($status, ['open','in_progress','answered','closed'], true)) {
+            supportJson(['success'=>false,'error'=>'A valid ticket and status are required.'],400);
+        }
+        $update = $pdo->prepare("UPDATE support_tickets SET status=?,updated_at=NOW() WHERE id=?");
+        $update->execute([$status,$ticketId]);
+        if ($update->rowCount() === 0) {
+            $check = $pdo->prepare("SELECT id FROM support_tickets WHERE id=? LIMIT 1");
+            $check->execute([$ticketId]);
+            if (!$check->fetchColumn()) supportJson(['success'=>false,'error'=>'Support ticket not found.'],404);
+        }
+        supportJson(['success'=>true,'ticket'=>supportTicketPayload($pdo,$ticketId)]);
+    }
+
     $message = trim((string)($input['message'] ?? ''));
     $messageType = (($input['message_type'] ?? 'text') === 'voice') ? 'voice' : 'text';
     $audioData = isset($input['audio_data']) ? (string)$input['audio_data'] : null;
