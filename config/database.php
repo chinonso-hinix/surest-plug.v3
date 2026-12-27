@@ -4,6 +4,9 @@
  * InfinityFree Shared Hosting / MySQL PDO Connection
  */
 
+// Use Nigeria time consistently for PHP date() and database-generated timestamps.
+date_default_timezone_set('Africa/Lagos');
+
 $serverConfig = [];
 $serverConfigPath = __DIR__ . '/server_config.php';
 
@@ -34,6 +37,8 @@ function getDBConnection() {
 
         try {
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            // Fixed offset works even when MySQL timezone tables are unavailable.
+            $pdo->exec("SET time_zone = '+01:00'");
         } catch (PDOException $e) {
             error_log("Database Connection Error: " . $e->getMessage());
             die("Database connection failed. If you haven't run the installer yet, please visit <a href='/install.php'>install.php</a>.");
