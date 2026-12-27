@@ -17,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/auth.php';
 
 $pdo = getDBConnection();
 $method = $_SERVER['REQUEST_METHOD'];
@@ -32,38 +33,95 @@ if ($method === 'GET') {
 
 function handleGetOrders($pdo) {
     try {
-        $userId = isset($_GET['user_id']) ? intval($_GET['user_id']) : 0;
-        $role = isset($_GET['role']) ? $_GET['role'] : 'user';
-
-        $query = "SELECT o.*, u.full_name, u.email FROM `orders` o JOIN `users` u ON o.user_id = u.id";
-        $params = [];
-
-        if ($role !== 'admin' && $userId > 0) {
-            $query .= " WHERE o.user_id = ?";
-            $params[] = $userId;
+        $user = getCurrentUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'error' => 'Please sign in to view orders.']);
+            return;
         }
-
-        $query .= " ORDER BY o.id DESC";
-
-        $stmt = $pdo->prepare($query);
-        $stmt->execute($params);
-        $orders = $stmt->fetchAll();
-
-        foreach ($orders as &$o) {
-            $o['amount'] = (float)$o['amount'];
-            if (!empty($o['customer_details'])) {
-                $o['customer_details'] = json_decode($o['customer_details'], true);
+        $isAdmin = ($user['role'] ?? '') === 'admin';
+        $where = $isAdmin ? '' : ' WHERE o.user_id = ?';
+        $stmt = $pdo->prepare(
+            "SELECT o.*, u.full_name AS user_name, u.email AS user_email
+             FROM orders o JOIN users u ON u.id=o.user_id" . $where . "
+             ORDER BY o.created_at DESC, o.id DESC"
+        );
+        $stmt->execute($isAdmin ? [] : [(int)$user['id']]);
+        $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $seen = [];
+        foreach ($orders as &$order) {
+            $order['id'] = (int)$order['id'];
+            $order['user_id'] = (int)$order['user_id'];
+            $order['amount'] = (float)$order['amount'];
+            if (!empty($order['customer_details'])) {
+                $decoded = json_decode((string)$order['customer_details'], true);
+                $order['customer_details'] = is_array($decoded) ? $decoded : [];
+            } else {
+                $order['customer_details'] = [];
             }
+            $seen[(string)$order['order_reference']] = true;
         }
+        unset($order);
 
-        echo json_encode(['success' => true, 'orders' => $orders]);
-    } catch (Exception $e) {
+        // International-number activations live in their own authoritative table.
+        // Include them in the shared order history for both users and administrators.
+        $intlWhere = $isAdmin ? '' : ' WHERE n.user_id = ?';
+        $intlStmt = $pdo->prepare(
+            "SELECT n.*, u.full_name AS user_name, u.email AS user_email
+             FROM international_number_orders n JOIN users u ON u.id=n.user_id" . $intlWhere . "
+             ORDER BY n.created_at DESC, n.id DESC"
+        );
+        $intlStmt->execute($isAdmin ? [] : [(int)$user['id']]);
+        foreach ($intlStmt->fetchAll(PDO::FETCH_ASSOC) as $number) {
+            $reference = (string)$number['order_reference'];
+            if (isset($seen[$reference])) continue;
+            $normalized = strtolower((string)$number['normalized_status']);
+            $status = in_array($normalized, ['cancelled','refunded','expired'], true) || (int)$number['refunded'] === 1
+                ? 'cancelled'
+                : ($normalized === 'received' ? 'completed' : 'processing');
+            $orders[] = [
+                'id' => -1 * (int)$number['id'],
+                'order_reference' => $reference,
+                'user_id' => (int)$number['user_id'],
+                'user_name' => $number['user_name'],
+                'user_email' => $number['user_email'],
+                'product_id' => null,
+                'product_name' => trim((string)($number['service_name'] ?? 'International Number') . ' - ' . (string)($number['country_name'] ?? '')),
+                'category' => 'international_number',
+                'amount' => (float)$number['customer_price'],
+                'status' => $status,
+                'payment_status' => (int)$number['refunded'] === 1 ? 'refunded' : 'paid',
+                'customer_details' => [
+                    'provider_order_id' => $number['provider_order_id'],
+                    'phone_number' => $number['phone_number'],
+                    'country_name' => $number['country_name'],
+                    'service_name' => $number['service_name'],
+                    'provider_status' => $number['provider_status'],
+                    'normalized_status' => $normalized,
+                    'status_label' => $number['status_label'],
+                    'provider_cancelled' => (bool)$number['provider_cancelled'],
+                    'refunded' => (bool)$number['refunded'],
+                    'cancelled_at' => $number['cancelled_at'],
+                    'expires_at' => $number['expires_at'],
+                    'verification_code' => $number['sms']
+                ],
+                'created_at' => $number['created_at'],
+                'updated_at' => $number['updated_at']
+            ];
+        }
+        usort($orders, static function ($a, $b) {
+            $aTime = strtotime((string)($a['created_at'] ?? '')) ?: 0;
+            $bTime = strtotime((string)($b['created_at'] ?? '')) ?: 0;
+            return ($bTime <=> $aTime) ?: ((int)$b['id'] <=> (int)$a['id']);
+        });
+
+        echo json_encode(['success' => true, 'orders' => $orders], JSON_UNESCAPED_SLASHES);
+    } catch (Throwable $e) {
         error_log("Orders GET Error: " . $e->getMessage());
         http_response_code(500);
         echo json_encode(['success' => false, 'error' => 'Failed to load orders']);
     }
 }
-
 function handleCreateOrder($pdo) {
     try {
         $input = json_decode(file_get_contents('php://input'), true);

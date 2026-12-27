@@ -56,8 +56,9 @@ interface AdminDashboardPageProps {
   onAdjustUserBalance: (userId: number, amount: number, type: 'credit' | 'debit', reason: string) => void;
   onApproveDeposit: (depositId: number) => void;
   onRejectDeposit: (depositId: number) => void;
-  onUpdateOrderStatus: (orderId: number, status: string) => void;
+  onRefreshDeposits: () => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
+  onUpdateSupportTicketStatus: (ticketId: number, status: 'open' | 'in_progress' | 'answered' | 'closed') => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
 }
@@ -81,8 +82,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onAdjustUserBalance,
   onApproveDeposit,
   onRejectDeposit,
-  onUpdateOrderStatus,
+  onRefreshDeposits,
   onUpdateCustomOrderStatus,
+  onUpdateSupportTicketStatus,
   onReplyTicket,
   onUpdateSettings
 }) => {
@@ -1222,9 +1224,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {/* DEPOSIT APPROVALS TAB */}
         {activeTab === 'deposits' && (
           <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-white">Deposit Approvals</h1>
-              <p className="text-slate-400 text-sm">Review bank transfers and instantly credit user accounts</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-white">Deposit Approvals</h1>
+                <p className="text-slate-400 text-sm">Review bank transfers and instantly credit user accounts</p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshDeposits}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold rounded-xl"
+              >
+                Refresh Requests
+              </button>
             </div>
 
             <div className="bg-slate-900 rounded-3xl border border-slate-800 shadow-xl overflow-hidden">
@@ -1410,16 +1421,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </button>
                           )}
 
-                          <select
-                            value={o.status}
-                            onChange={(e) => onUpdateOrderStatus(o.id, e.target.value)}
-                            className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-white rounded-xl text-xs focus:outline-none"
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="processing">Processing</option>
-                            <option value="completed">Completed</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
+                          <span className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold uppercase">
+                            {o.status}
+                          </span>
                         </div>
                       </div>
                     );
@@ -1436,7 +1440,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             orders={orders}
             settings={settings}
             onUpdateSettings={onUpdateSettings}
-            onUpdateOrderStatus={onUpdateOrderStatus}
           />
         )}
 
@@ -1874,7 +1877,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         <select
                           value={t.status}
                           onChange={(e) => {
-                            store.updateSupportTicketStatus(t.id, e.target.value as any);
+                            onUpdateSupportTicketStatus(t.id, e.target.value as 'open' | 'in_progress' | 'answered' | 'closed');
                           }}
                           className="px-2.5 py-1 bg-slate-800 border border-slate-700 text-white rounded-lg text-xs"
                         >

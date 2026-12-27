@@ -1037,6 +1037,12 @@ if ($route === 'status') {
     $row=$stmt->fetch();
     if (!$row) intl_json(['success'=>false,'error'=>'Order not found.'],404);
 
+    // A completed cancellation/refund is terminal in MySQL. Do not let a
+    // stale supplier status response resurrect it as waiting/processing on refresh.
+    if ((int)$row['refunded'] === 1 || in_array(strtolower((string)$row['normalized_status']), ['cancelled','refunded','expired'], true)) {
+        intl_json(['success'=>true,'data'=>intl_order_row($row)]);
+    }
+
     $provider=intl_supplier_order_request($row,'status');
     if (!empty($provider['success'])) {
         [$normalized,$label,$code,$fullSms]=intl_sync_status($pdo,$row,$provider);

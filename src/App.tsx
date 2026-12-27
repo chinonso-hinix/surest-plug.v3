@@ -148,6 +148,23 @@ export const App: React.FC = () => {
     }
   };
 
+  const refreshOrdersFromServer = async () => {
+    try {
+      const response = await fetch('/api/orders.php', { cache: 'no-store', credentials: 'include' });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.orders)) {
+        throw new Error(result.error || 'Unable to load order history.');
+      }
+      store.syncServerOrders(result.orders as Order[]);
+      const user = store.getCurrentUser();
+      setOrders(user?.role === 'admin' ? store.getOrders() : user ? store.getUserOrders(user.id) : []);
+      return true;
+    } catch (error) {
+      console.warn('[Orders] MySQL order history sync failed:', error);
+      return false;
+    }
+  };
+
   const refreshDepositsFromServer = async () => {
     try {
       const response = await fetch('/api/deposits.php', { cache: 'no-store', credentials: 'include' });
@@ -166,15 +183,25 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!currentUser?.id || (currentRoute !== 'admin' && currentRoute !== 'dashboard')) return;
-    void Promise.all([refreshSupportTicketsFromServer(), refreshDepositsFromServer()]);
+    const refreshAdminData = () => {
+      void Promise.all([
+        refreshSupportTicketsFromServer(),
+        refreshDepositsFromServer(),
+        refreshOrdersFromServer()
+      ]);
+    };
+    refreshAdminData();
+    window.addEventListener('focus', refreshAdminData);
 
-    // Keep the Admin deposit queue current while the dashboard is open.
+    // Keep admin queues and cross-user order history current while the panel is open.
     if (currentRoute === 'admin' && currentUser.role === 'admin') {
-      const refreshTimer = window.setInterval(() => {
-        void refreshDepositsFromServer();
-      }, 15000);
-      return () => window.clearInterval(refreshTimer);
+      const refreshTimer = window.setInterval(refreshAdminData, 15000);
+      return () => {
+        window.clearInterval(refreshTimer);
+        window.removeEventListener('focus', refreshAdminData);
+      };
     }
+    return () => window.removeEventListener('focus', refreshAdminData);
   }, [currentUser?.id, currentUser?.role, currentRoute]);
 
   // Subscribe to store updates and enforce a 10-minute idle/away session timeout.
@@ -768,13 +795,6 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleUpdateOrderStatus = (orderId: number, status: string) => {
-    triggerLoading('Updating order status....', () => {
-      store.updateOrderStatus(orderId, status);
-      refreshData();
-    });
-  };
-
   const handleUpdateCustomOrderStatus = (requestId: number, status: string) => {
     triggerLoading('Updating custom request status....', () => {
       store.updateCustomOrderStatus(requestId, status);
@@ -802,6 +822,29 @@ export const App: React.FC = () => {
         await refreshSupportTicketsFromServer();
       } catch (error: any) {
         alert(error?.message || 'Support reply could not be sent. Please try again.');
+      }
+    });
+  };
+
+  const handleUpdateSupportTicketStatus = (
+    ticketId: number,
+    status: 'open' | 'in_progress' | 'answered' | 'closed'
+  ) => {
+    triggerLoading('Updating support ticket....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=status', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket_id: ticketId, status })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.error || 'Support ticket status could not be saved.');
+        }
+        await refreshSupportTicketsFromServer();
+      } catch (error: any) {
+        alert(error?.message || 'Support ticket status could not be saved.');
       }
     });
   };
@@ -950,8 +993,9 @@ export const App: React.FC = () => {
                 onAdjustUserBalance={handleAdjustUserBalance}
                 onApproveDeposit={handleApproveDeposit}
                 onRejectDeposit={handleRejectDeposit}
-                onUpdateOrderStatus={handleUpdateOrderStatus}
+                onRefreshDeposits={() => { void refreshDepositsFromServer(); }}
                 onUpdateCustomOrderStatus={handleUpdateCustomOrderStatus}
+                onUpdateSupportTicketStatus={handleUpdateSupportTicketStatus}
                 onReplyTicket={handleAdminTicketReply}
                 onUpdateSettings={handleUpdateSettings}
               />

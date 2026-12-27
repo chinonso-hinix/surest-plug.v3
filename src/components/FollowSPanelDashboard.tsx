@@ -20,14 +20,12 @@ interface FollowSPanelDashboardProps {
   orders: Order[];
   settings: SystemSettings;
   onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
-  onUpdateOrderStatus: (orderId: number, status: string) => void;
 }
 
 export const FollowSPanelDashboard: React.FC<FollowSPanelDashboardProps> = ({
   orders,
   settings,
   onUpdateSettings,
-  onUpdateOrderStatus
 }) => {
   // Provider balance & connection state
   const [balance, setBalance] = useState<string | null>(null);
@@ -775,16 +773,9 @@ export const FollowSPanelDashboard: React.FC<FollowSPanelDashboardProps> = ({
 
                       {/* Local Status */}
                       <td className="p-3.5 text-center whitespace-nowrap">
-                        <select
-                          value={ord.status}
-                          onChange={(e) => onUpdateOrderStatus(ord.id, e.target.value)}
-                          className="px-2 py-1 bg-slate-950 border border-slate-800 text-white rounded-lg text-[11px] focus:outline-none"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="processing">Processing</option>
-                          <option value="completed">Completed</option>
-                          <option value="cancelled">Cancelled</option>
-                        </select>
+                        <span className="inline-flex px-2 py-1 bg-slate-950 border border-slate-800 text-slate-200 rounded-lg text-[11px] font-semibold uppercase">
+                          {ord.status}
+                        </span>
                       </td>
 
                       {/* Actions */}
