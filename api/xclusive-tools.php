@@ -75,10 +75,11 @@ try {
         if (!$nextItems) throw new RuntimeException('The supplier returned an unexpected catalogue page format.');
         $items=array_merge($items,$nextItems);
     }
-    $tools=[]; $pictures=[]; $typeCounts=[];
+    $tools=[]; $pictures=[]; $giftPackages=[]; $typeCounts=[];
     foreach ($items as $item) {
         if (!is_array($item)) continue;
-        $type=strtolower(trim((string)($item['type']??$item['product_type']??'')));
+        $type=strtolower(trim((string)($item['type']??$item['product_type']??$item['category']??'')));
+        $typeKey=str_replace([' ','-'], '_', $type);
         $typeCounts[$type]=($typeCounts[$type]??0)+1;
         $supplierPrice=(float)($item['price']??$item['amount']??0);
         // Surest Plug retail markup tiers, based on the supplier's original NGN price.
@@ -98,17 +99,19 @@ try {
             'number_of_videos'=>(int)($item['number_of_videos']??0),
             'available'=>filter_var($item['available']??$item['is_available']??true,FILTER_VALIDATE_BOOLEAN)
         ];
-        if ($type==='tool' || $type==='tools') $tools[]=$clean;
-        elseif ($type==='picture' || $type==='pictures') $pictures[]=$clean;
+        if ($typeKey==='tool' || $typeKey==='tools' || $typeKey==='working_tools') $tools[]=$clean;
+        elseif ($typeKey==='picture' || $typeKey==='pictures' || $typeKey==='working_pictures') $pictures[]=$clean;
+        elseif (in_array($typeKey,['gift','gift_package','gift_packages','giftpackage','giftpackages','gift_pack','gift_packs'],true)) $giftPackages[]=$clean;
     }
     usort($tools,fn($a,$b)=>$a['price']<=>$b['price']);
     usort($pictures,fn($a,$b)=>$a['price']<=>$b['price']);
+    usort($giftPackages,fn($a,$b)=>$a['price']<=>$b['price']);
     if (!$items) {
         $topKeys=array_slice(array_keys($first),0,20);
         error_log('Xclusive tools empty catalogue parse; top-level keys: '.implode(',', $topKeys));
         xtJson(['success'=>false,'code'=>'XCLUSIVE_CATALOGUE_FORMAT','error'=>'The supplier catalogue format could not be read.','diagnostic'=>['top_level_keys'=>$topKeys,'pages_detected'=>$lastPage]],502);
     }
-    xtJson(['success'=>true,'data'=>['tools'=>$tools,'pictures'=>$pictures,'total'=>count($tools)+count($pictures),'pages_fetched'=>$lastPage,'type_counts'=>$typeCounts]]);
+    xtJson(['success'=>true,'data'=>['tools'=>$tools,'pictures'=>$pictures,'gift_packages'=>$giftPackages,'total'=>count($tools)+count($pictures)+count($giftPackages),'pages_fetched'=>$lastPage,'type_counts'=>$typeCounts]]);
 } catch (Throwable $e) {
     error_log('Xclusive tools catalogue error: '.$e->getMessage());
     xtJson(['success'=>false,'error'=>$e->getMessage()],503);
