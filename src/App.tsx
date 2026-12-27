@@ -993,6 +993,7 @@ export const App: React.FC = () => {
                 onAdjustUserBalance={handleAdjustUserBalance}
                 onApproveDeposit={handleApproveDeposit}
                 onRejectDeposit={handleRejectDeposit}
+                onRefreshDeposits={() => { void refreshDepositsFromServer(); }}
                 onUpdateCustomOrderStatus={handleUpdateCustomOrderStatus}
                 onUpdateSupportTicketStatus={handleUpdateSupportTicketStatus}
                 onReplyTicket={handleAdminTicketReply}
