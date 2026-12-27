@@ -1149,6 +1149,7 @@ if ($route === 'process-expired' && $method === 'POST') {
         WHERE user_id=?
           AND refunded=0
           AND normalized_status NOT IN ('received','completed','cancelled','refunded','expired')
+          AND (admin_status_override IS NULL OR admin_status_override='')
           AND expires_at <= NOW()
         ORDER BY expires_at ASC
         LIMIT 20
