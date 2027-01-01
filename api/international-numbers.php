@@ -655,7 +655,8 @@ function intl_ensure_number_order_columns(PDO $pdo): void {
         'provider_country_id'=>"ALTER TABLE international_number_orders ADD COLUMN provider_country_id VARCHAR(64) NULL AFTER provider_server_id",
         'provider_service_id'=>"ALTER TABLE international_number_orders ADD COLUMN provider_service_id VARCHAR(100) NULL AFTER provider_country_id",
         'provider_order_raw_id'=>"ALTER TABLE international_number_orders ADD COLUMN provider_order_raw_id VARCHAR(100) NULL AFTER provider_service_id",
-        'idempotency_key'=>"ALTER TABLE international_number_orders ADD COLUMN idempotency_key VARCHAR(128) NULL AFTER provider_order_raw_id"
+        'idempotency_key'=>"ALTER TABLE international_number_orders ADD COLUMN idempotency_key VARCHAR(128) NULL AFTER provider_order_raw_id",
+        'admin_status_override'=>"ALTER TABLE international_number_orders ADD COLUMN admin_status_override VARCHAR(20) NULL AFTER idempotency_key"
     ];
     foreach ($needed as $name=>$sql) if (!isset($cols[$name])) $pdo->exec($sql);
     $pdo->exec("ALTER TABLE international_number_orders MODIFY service_id VARCHAR(100) NOT NULL");
@@ -1037,6 +1038,12 @@ if ($route === 'status') {
     $row=$stmt->fetch();
     if (!$row) intl_json(['success'=>false,'error'=>'Order not found.'],404);
 
+    // A completed cancellation/refund is terminal in MySQL. Do not let a
+    // stale supplier status response resurrect it as waiting/processing on refresh.
+    if (!empty($row['admin_status_override']) || (int)$row['refunded'] === 1 || in_array(strtolower((string)$row['normalized_status']), ['cancelled','refunded','expired'], true)) {
+        intl_json(['success'=>true,'data'=>intl_order_row($row)]);
+    }
+
     $provider=intl_supplier_order_request($row,'status');
     if (!empty($provider['success'])) {
         [$normalized,$label,$code,$fullSms]=intl_sync_status($pdo,$row,$provider);
@@ -1135,12 +1142,14 @@ if ($route === 'orders') {
 if ($route === 'process-expired' && $method === 'POST') {
     $user=intl_user();
     $pdo=getDBConnection();
+    intl_ensure_number_order_columns($pdo);
 
     $stmt=$pdo->prepare("
         SELECT * FROM international_number_orders
         WHERE user_id=?
           AND refunded=0
           AND normalized_status NOT IN ('received','completed','cancelled','refunded','expired')
+          AND (admin_status_override IS NULL OR admin_status_override='')
           AND expires_at <= NOW()
         ORDER BY expires_at ASC
         LIMIT 20
@@ -1176,6 +1185,32 @@ if ($route === 'process-expired' && $method === 'POST') {
                 } catch (Throwable $e) {
                     if ($pdo->inTransaction()) $pdo->rollBack();
                 }
+            }
+            continue;
+        }
+
+        // Legacy InstantNums activations can remain in a permanent cancellation-pending
+        // state when the retired supplier no longer accepts requests. Once such an
+        // activation is over 24 hours past its saved expiry, finalize it locally and
+        // refund it (the provider status check above still gets first chance to return an OTP).
+        $isLegacyInstantNums = strtolower((string)($row['provider_key'] ?? 'instantnums')) === 'instantnums';
+        $expiryTime = strtotime((string)($row['expires_at'] ?? '')) ?: 0;
+        if ($isLegacyInstantNums && $expiryTime > 0 && $expiryTime <= (time() - 86400)) {
+            try {
+                $pdo->beginTransaction();
+                $fresh=$pdo->prepare("SELECT * FROM international_number_orders WHERE id=? FOR UPDATE");
+                $fresh->execute([(int)$row['id']]);
+                $locked=$fresh->fetch();
+                if ($locked && !$locked['refunded'] && empty($locked['sms']) && empty($locked['full_sms'])) {
+                    $ref=intl_refund_locked($pdo,$locked,'Legacy InstantNums activation expired');
+                    $pdo->prepare("UPDATE international_number_orders SET normalized_status='expired',status_label='Expired',provider_status='expired',provider_cancelled=1,refunded=1,refund_transaction_reference=?,cancelled_at=IFNULL(cancelled_at,NOW()),cancellation_pending=0,last_sync=NOW(),last_checked=NOW(),updated_at=NOW() WHERE id=?")
+                        ->execute([$ref,(int)$row['id']]);
+                }
+                $pdo->commit();
+                $processed++;
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                error_log('Legacy InstantNums expiry finalization failed: '.$e->getMessage());
             }
             continue;
         }

@@ -15,7 +15,7 @@ import {
   onFirebaseAuthStateChanged 
 } from './lib/firebase';
 import { User, Product, Order, Transaction, Deposit, CustomOrder, SupportTicket, SystemSettings } from './types';
-import { loginWithPHP, registerWithPHP, getPHPCurrentUser } from './lib/phpAuth';
+import { loginWithPHP, registerWithPHP, getPHPCurrentUser, getPHPUsers, logoutPHP } from './lib/phpAuth';
 
 // Components
 import { Header } from './components/Header';
@@ -34,6 +34,7 @@ import { MarketplacePage } from './pages/MarketplacePage';
 import { CustomWebsitePage } from './pages/CustomWebsitePage';
 import { BoostingPage } from './pages/BoostingPage';
 import { SocialMediaLogsPage } from './pages/SocialMediaLogsPage';
+import { XclusiveToolsPage } from './pages/XclusiveToolsPage';
 import { InternationalNumbersPage } from './pages/InternationalNumbersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
@@ -43,7 +44,15 @@ import { DeploymentZipPage } from './pages/DeploymentZipPage';
 
 export const App: React.FC = () => {
   // Navigation & UI State
-  const [currentRoute, setCurrentRoute] = useState<string>('home');
+  const [currentRoute, setCurrentRoute] = useState<string>(() => {
+    try {
+      if (sessionStorage.getItem('sp_force_login_after_timeout') === '1') {
+        sessionStorage.removeItem('sp_force_login_after_timeout');
+        return 'login';
+      }
+    } catch {}
+    return 'home';
+  });
   const [dashboardTab, setDashboardTab] = useState<string>('dashboard');
   const [adminTab, setAdminTab] = useState<string>('overview');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -123,41 +132,224 @@ export const App: React.FC = () => {
     }
   };
 
-  // Subscribe to store updates and listen to Firebase auth changes
+  const refreshSupportTicketsFromServer = async () => {
+    try {
+      const response = await fetch('/api/support.php', { cache: 'no-store', credentials: 'same-origin' });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.tickets)) {
+        throw new Error(result.error || 'Unable to load support tickets.');
+      }
+      store.syncServerSupportTickets(result.tickets as SupportTicket[]);
+      setSupportTickets(store.getSupportTickets());
+      return true;
+    } catch (error) {
+      console.warn('[Support] MySQL ticket sync failed:', error);
+      return false;
+    }
+  };
+
+  const refreshOrdersFromServer = async () => {
+    try {
+      const response = await fetch('/api/orders.php', { cache: 'no-store', credentials: 'include' });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.orders)) {
+        throw new Error(result.error || 'Unable to load order history.');
+      }
+      store.syncServerOrders(result.orders as Order[]);
+      const user = store.getCurrentUser();
+      setOrders(user?.role === 'admin' ? store.getOrders() : user ? store.getUserOrders(user.id) : []);
+      return true;
+    } catch (error) {
+      console.warn('[Orders] MySQL order history sync failed:', error);
+      return false;
+    }
+  };
+
+  const refreshDepositsFromServer = async () => {
+    try {
+      const response = await fetch('/api/deposits.php', { cache: 'no-store', credentials: 'include' });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.deposits)) {
+        throw new Error(result.error || 'Unable to load funding requests.');
+      }
+      store.syncServerDeposits(result.deposits as Deposit[]);
+      setDeposits(store.getDeposits());
+      return true;
+    } catch (error) {
+      console.warn('[Deposits] MySQL funding request sync failed:', error);
+      return false;
+    }
+  };
+
   useEffect(() => {
+    if (!currentUser?.id || (currentRoute !== 'admin' && currentRoute !== 'dashboard')) return;
+    const refreshAdminData = () => {
+      void Promise.all([
+        refreshSupportTicketsFromServer(),
+        refreshDepositsFromServer(),
+        refreshOrdersFromServer()
+      ]);
+    };
+    refreshAdminData();
+    window.addEventListener('focus', refreshAdminData);
+
+    // Keep admin queues and cross-user order history current while the panel is open.
+    if (currentRoute === 'admin' && currentUser.role === 'admin') {
+      const refreshTimer = window.setInterval(refreshAdminData, 15000);
+      return () => {
+        window.clearInterval(refreshTimer);
+        window.removeEventListener('focus', refreshAdminData);
+      };
+    }
+    return () => window.removeEventListener('focus', refreshAdminData);
+  }, [currentUser?.id, currentUser?.role, currentRoute]);
+
+  // Subscribe to store updates and enforce a 10-minute idle/away session timeout.
+  useEffect(() => {
+    const SESSION_TIMEOUT_MS = 10 * 60 * 1000;
+    const LAST_ACTIVITY_KEY = 'sp_auth_last_activity';
+    let unsubscribeFirebase: (() => void) | null = null;
+    let expired = false;
+    let lastStorageWrite = 0;
+
+    const expireSession = async () => {
+      if (expired) return;
+      expired = true;
+      try {
+        localStorage.removeItem(LAST_ACTIVITY_KEY);
+      } catch {}
+      await Promise.allSettled([logoutPHP(), logoutFirebase()]);
+      store.logout();
+      setCurrentUser(null);
+      setCurrentRoute('login');
+      if (typeof window !== 'undefined') {
+        try { sessionStorage.setItem('sp_force_login_after_timeout', '1'); } catch {}
+        window.history.replaceState(
+          { route: 'login', dashboardTab: 'dashboard', adminTab: 'overview' },
+          '',
+          window.location.pathname
+        );
+        window.location.reload();
+      }
+    };
+
+    const checkSessionAge = () => {
+      if (expired || !store.getCurrentUser()) return;
+      let lastActivity = 0;
+      try {
+        lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+      } catch {}
+      if (lastActivity > 0 && Date.now() - lastActivity >= SESSION_TIMEOUT_MS) {
+        void expireSession();
+      }
+    };
+
+    const markActivity = () => {
+      if (expired || !store.getCurrentUser()) return;
+      const now = Date.now();
+      let lastActivity = now;
+      try {
+        lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || now);
+      } catch {}
+      if (now - lastActivity >= SESSION_TIMEOUT_MS) {
+        void expireSession();
+        return;
+      }
+      if (now - lastStorageWrite >= 1000) {
+        try {
+          localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        } catch {}
+        lastStorageWrite = now;
+      }
+    };
+
     const unsubscribeStore = store.subscribe(() => {
       refreshData();
     });
 
-    getPHPCurrentUser().then(async (res) => {
-    if (res.success && res.user) {
-      const syncedUser = store.syncServerUser(res.user);
-      setCurrentUser(syncedUser);
-      refreshData();
-      await store.syncAccountsLogsOrders(syncedUser.id);
-      refreshData();
-    }
-  }).catch(() => {});
+    let startupLastActivity = 0;
+    try {
+      startupLastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+    } catch {}
 
-  const unsubscribeFirebase = onFirebaseAuthStateChanged((fbUser) => {
-      if (fbUser && fbUser.email) {
-        const syncedUser = store.syncFirebaseUser(
-          fbUser.uid,
-          fbUser.email,
-          fbUser.displayName || 'Surest Plug User',
-          fbUser.photoURL || undefined
-        );
-        setCurrentUser(syncedUser);
-        store.hydrateAuthenticatedUserFromFirestore(fbUser.uid).then(() => refreshData());
+    if (
+      startupLastActivity > 0 &&
+      Date.now() - startupLastActivity >= SESSION_TIMEOUT_MS
+    ) {
+      void expireSession();
+    } else {
+      if (store.getCurrentUser() && !startupLastActivity) {
+        try {
+          localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+        } catch {}
       }
-      refreshData();
+
+      getPHPCurrentUser().then(async (res) => {
+        if (expired) return;
+        if (res.success && res.user) {
+          try {
+            localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+          } catch {}
+          const syncedUser = store.syncServerUser(res.user);
+          setCurrentUser(syncedUser);
+          refreshData();
+
+          // The MySQL users table is authoritative for the admin user list.
+          // Never rely on this device's cached/local user array for admin counts.
+          if (syncedUser.role === 'admin') {
+            const usersResult = await getPHPUsers();
+            if (!expired && usersResult.success && Array.isArray(usersResult.users)) {
+              store.syncServerUsers(usersResult.users);
+              refreshData();
+            }
+          }
+
+          await store.syncAccountsLogsOrders(syncedUser.id);
+          refreshData();
+        }
+      }).catch(() => {});
+
+      unsubscribeFirebase = onFirebaseAuthStateChanged((fbUser) => {
+        if (expired) return;
+        if (fbUser && fbUser.email) {
+          try {
+            localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+          } catch {}
+          const syncedUser = store.syncFirebaseUser(
+            fbUser.uid,
+            fbUser.email,
+            fbUser.displayName || 'Surest Plug User',
+            fbUser.photoURL || undefined
+          );
+          setCurrentUser(syncedUser);
+          store.hydrateAuthenticatedUserFromFirestore(fbUser.uid).then(() => refreshData());
+        }
+        refreshData();
+      });
+    }
+
+    const activityEvents = ['pointerdown', 'keydown', 'touchstart', 'scroll', 'click'];
+    activityEvents.forEach((eventName) => {
+      window.addEventListener(eventName, markActivity, { passive: true });
     });
+    const interval = window.setInterval(checkSessionAge, 5000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkSessionAge();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', checkSessionAge);
 
     refreshData();
 
     return () => {
       unsubscribeStore();
-      unsubscribeFirebase();
+      if (unsubscribeFirebase) unsubscribeFirebase();
+      activityEvents.forEach((eventName) => {
+        window.removeEventListener(eventName, markActivity);
+      });
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', checkSessionAge);
     };
   }, []);
 
@@ -203,7 +395,8 @@ export const App: React.FC = () => {
   const handleNavigate = (route: string, params?: any) => {
     if (route === 'logout') {
       triggerLoading('Signing out of Surest Plug....', async () => {
-        await logoutFirebase();
+        await Promise.allSettled([logoutPHP(), logoutFirebase()]);
+        try { localStorage.removeItem('sp_auth_last_activity'); } catch {}
         store.logout();
         setCurrentUser(null);
         setCurrentRoute('home');
@@ -292,6 +485,7 @@ export const App: React.FC = () => {
       const res = await loginWithPHP(email, pass);
 
       if (res.success && res.user) {
+        try { localStorage.setItem('sp_auth_last_activity', String(Date.now())); } catch {}
         const syncedUser = store.syncServerUser(res.user);
         setCurrentUser(syncedUser);
         refreshData();
@@ -316,6 +510,7 @@ export const App: React.FC = () => {
       const res = await registerWithPHP(name, email, pass, phone, referralCode);
 
       if (res.success && res.user) {
+        try { localStorage.setItem('sp_auth_last_activity', String(Date.now())); } catch {}
         const syncedUser = store.syncServerUser(res.user);
         setCurrentUser(syncedUser);
         refreshData();
@@ -420,23 +615,39 @@ export const App: React.FC = () => {
     });
   };
 
-  // Deposit Submit Handler
-  const handleDepositSubmit = (amount: number, method: string, reference?: string, proof?: string) => {
-    if (!currentUser) return;
-    if (!amount || isNaN(amount) || amount < 1000) {
-      alert('Minimum funding amount is ₦1,000.');
-      return;
-    }
-    triggerLoading('Submitting deposit for review....', () => {
-      const res = store.createDeposit(currentUser.id, amount, method, reference, proof);
-      if (res && res.error) {
-        alert(res.error);
-        return;
+  // Manual bank funding requests are written to MySQL so every Admin session can review them.
+  const handleDepositSubmit = async (
+    amount: number, method: string, reference?: string, proof?: string
+  ): Promise<string> => {
+    if (!currentUser) throw new Error('Please sign in again before submitting a funding request.');
+    if (!amount || !Number.isFinite(amount) || amount < 1000) throw new Error('Minimum funding amount is ₦1,000.');
+    setLoadingMessage('Submitting deposit for review....');
+    setIsLoading(true);
+    try {
+      const response = await fetch('/api/deposits.php', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          payment_method: method,
+          payment_reference: reference || '',
+          proof_image: proof || ''
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !result.deposit) {
+        throw new Error(result.error || 'Funding request could not be submitted.');
       }
+      const savedDeposit = store.syncPendingDepositFromServer(result.deposit as Deposit, currentUser.firebase_uid);
       refreshData();
+      setDeposits(store.getDeposits());
       setDashboardTab('transactions');
       setCurrentRoute('dashboard');
-    });
+      return savedDeposit.deposit_reference;
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Support Ticket Handlers
@@ -448,10 +659,20 @@ export const App: React.FC = () => {
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Submitting support request....', () => {
-      store.createSupportTicket(currentUser.id, subject, message, 'medium', messageType, audioData, audioDuration);
-      refreshData();
-      alert('Support ticket submitted! An agent will respond promptly.');
+    triggerLoading('Submitting support request....', async () => {
+      try {
+        const response = await fetch('/api/support.php', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subject, message, message_type: messageType, audio_data: audioData, audio_duration: audioDuration })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Support ticket could not be submitted.');
+        await refreshSupportTicketsFromServer();
+        alert('Support ticket submitted! An agent will respond promptly.');
+      } catch (error: any) {
+        alert(error?.message || 'Support ticket could not be submitted. Please try again.');
+      }
     });
   };
 
@@ -463,9 +684,19 @@ export const App: React.FC = () => {
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Sending response....', () => {
-      store.replySupportTicket(ticketId, currentUser.id, message, messageType, audioData, audioDuration);
-      refreshData();
+    triggerLoading('Sending response....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=reply', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket_id: ticketId, message, message_type: messageType, audio_data: audioData, audio_duration: audioDuration })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Reply could not be sent.');
+        await refreshSupportTicketsFromServer();
+      } catch (error: any) {
+        alert(error?.message || 'Reply could not be sent. Please try again.');
+      }
     });
   };
 
@@ -521,28 +752,64 @@ export const App: React.FC = () => {
   };
 
   const handleApproveDeposit = (depositId: number) => {
-    triggerLoading('Approving deposit and crediting user....', () => {
-      const res = store.approveDeposit(depositId);
-      refreshData();
-      if (res.success) {
+    triggerLoading('Approving deposit and crediting user....', async () => {
+      try {
+        const response = await fetch('/api/deposits.php?action=approve', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deposit_id: depositId })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true || !result.deposit) {
+          throw new Error(result.error || 'Failed to approve deposit.');
+        }
+        store.syncApprovedDepositFromServer(result.deposit as Deposit);
+        const usersResult = await getPHPUsers();
+        if (usersResult.success && Array.isArray(usersResult.users)) store.syncServerUsers(usersResult.users);
+        await refreshDepositsFromServer();
+        refreshData();
         alert('Deposit approved and user wallet balance credited!');
-      } else {
-        alert(res.error || 'Failed to approve deposit.');
+      } catch (error: any) {
+        alert(error?.message || 'Failed to approve deposit. No wallet balance was changed.');
       }
     });
   };
 
   const handleRejectDeposit = (depositId: number) => {
-    triggerLoading('Rejecting deposit....', () => {
-      store.rejectDeposit(depositId);
-      refreshData();
+    triggerLoading('Rejecting deposit....', async () => {
+      try {
+        const response = await fetch('/api/deposits.php?action=reject', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deposit_id: depositId })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.error || 'Failed to reject deposit.');
+        }
+        await refreshDepositsFromServer();
+        refreshData();
+      } catch (error: any) {
+        alert(error?.message || 'Failed to reject deposit.');
+      }
     });
   };
 
   const handleUpdateOrderStatus = (orderId: number, status: string) => {
-    triggerLoading('Updating order status....', () => {
-      store.updateOrderStatus(orderId, status);
-      refreshData();
+    triggerLoading('Saving order status...', async () => {
+      try {
+        const response = await fetch('/api/orders.php?action=update-status', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order_id: orderId, status })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Failed to update order status.');
+        await refreshOrdersFromServer();
+        refreshData();
+      } catch (error: any) {
+        alert(error?.message || 'Failed to update order status.');
+      }
     });
   };
 
@@ -561,9 +828,42 @@ export const App: React.FC = () => {
     audioDuration?: number
   ) => {
     if (!currentUser) return;
-    triggerLoading('Submitting resolution....', () => {
-      store.replySupportTicket(ticketId, currentUser.id, message, messageType, audioData, audioDuration);
-      refreshData();
+    triggerLoading('Submitting resolution....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=reply', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket_id: ticketId, message, message_type: messageType, audio_data: audioData, audio_duration: audioDuration })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) throw new Error(result.error || 'Support reply could not be sent.');
+        await refreshSupportTicketsFromServer();
+      } catch (error: any) {
+        alert(error?.message || 'Support reply could not be sent. Please try again.');
+      }
+    });
+  };
+
+  const handleUpdateSupportTicketStatus = (
+    ticketId: number,
+    status: 'open' | 'in_progress' | 'answered' | 'closed'
+  ) => {
+    triggerLoading('Updating support ticket....', async () => {
+      try {
+        const response = await fetch('/api/support.php?action=status', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket_id: ticketId, status })
+        });
+        const result = await response.json();
+        if (!response.ok || result.success !== true) {
+          throw new Error(result.error || 'Support ticket status could not be saved.');
+        }
+        await refreshSupportTicketsFromServer();
+      } catch (error: any) {
+        alert(error?.message || 'Support ticket status could not be saved.');
+      }
     });
   };
 
@@ -644,6 +944,8 @@ export const App: React.FC = () => {
             />
           )}
 
+          {(currentRoute === 'xclusive-tools' || currentRoute === 'xclusive-pictures' || currentRoute === 'xclusive-gift-packages') && <XclusiveToolsPage initialTab={currentRoute === 'xclusive-pictures' ? 'picture' : currentRoute === 'xclusive-gift-packages' ? 'gift_package' : 'tool'} currentUser={currentUser} onNavigate={handleNavigate} onPurchaseComplete={async () => { await refreshOrdersFromServer(); const fresh = await getPHPCurrentUser(); if (fresh.success && fresh.user) { const synced = store.syncServerUser(fresh.user); setCurrentUser(synced); } }} />}
+
           {(currentRoute === 'social-logs' || currentRoute === 'logs' || currentRoute === 'accounts') && (
             <SocialMediaLogsPage
               currentUser={currentUser}
@@ -709,8 +1011,10 @@ export const App: React.FC = () => {
                 onAdjustUserBalance={handleAdjustUserBalance}
                 onApproveDeposit={handleApproveDeposit}
                 onRejectDeposit={handleRejectDeposit}
+                onRefreshDeposits={() => { void refreshDepositsFromServer(); }}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
                 onUpdateCustomOrderStatus={handleUpdateCustomOrderStatus}
+                onUpdateSupportTicketStatus={handleUpdateSupportTicketStatus}
                 onReplyTicket={handleAdminTicketReply}
                 onUpdateSettings={handleUpdateSettings}
               />
@@ -750,7 +1054,7 @@ export const App: React.FC = () => {
           )}
 
           {/* Ultimate Fallback: if route is unknown, render Home */}
-          {!['home', 'marketplace', 'custom-website', 'boosting', 'social-logs', 'logs', 'accounts', 'international-numbers', 'numbers', 'otp', 'dashboard', 'admin', 'login', 'register', 'about', 'how-it-works', 'contact', 'terms', 'privacy', 'refund', 'deploy-zip'].includes(currentRoute) && (
+          {!['home', 'marketplace', 'custom-website', 'boosting', 'xclusive-tools', 'xclusive-pictures', 'xclusive-gift-packages', 'social-logs', 'logs', 'accounts', 'international-numbers', 'numbers', 'otp', 'dashboard', 'admin', 'login', 'register', 'about', 'how-it-works', 'contact', 'terms', 'privacy', 'refund', 'deploy-zip'].includes(currentRoute) && (
             <HomePage
               products={products}
               currentUser={currentUser}

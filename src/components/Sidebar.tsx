@@ -319,6 +319,67 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                 <button 
                   type="button"
+                  id="sidebar-nav-working-tools"
+                  onClick={() => handleItemClick('xclusive-tools')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left ${
+                    currentRoute === 'xclusive-tools'
+                      ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-blue-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-base">🧰</span>
+                    <span>Working Tools</span>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                    currentRoute === 'xclusive-tools' ? 'bg-white text-blue-600' : 'bg-violet-100 text-violet-700'
+                  }`}>
+                    New
+                  </span>
+                </button>
+
+                <button 
+                  type="button"
+                  id="sidebar-nav-working-pictures"
+                  onClick={() => handleItemClick('xclusive-pictures')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left ${
+                    currentRoute === 'xclusive-pictures'
+                      ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-blue-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-base">🖼️</span>
+                    <span>Working Pictures</span>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                    currentRoute === 'xclusive-pictures' ? 'bg-white text-blue-600' : 'bg-fuchsia-100 text-fuchsia-700'
+                  }`}>
+                    New
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  id="sidebar-nav-gift-packages"
+                  onClick={() => handleItemClick('xclusive-gift-packages')}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left ${
+                    currentRoute === 'xclusive-gift-packages'
+                      ? 'bg-blue-600 text-white font-semibold shadow-xs'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-blue-600'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-base">🎁</span>
+                    <span>Gift Packages</span>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                    currentRoute === 'xclusive-gift-packages' ? 'bg-white text-blue-600' : 'bg-amber-100 text-amber-700'
+                  }`}>New</span>
+                </button>
+
+                <button 
+                  type="button"
                   id="sidebar-nav-reseller-api"
                   onClick={() => handleItemClick('reseller-api')}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer text-left ${

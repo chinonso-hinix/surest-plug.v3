@@ -262,6 +262,16 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                     <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full shrink-0">New</span>
                   </button>
+                  <button
+                    onClick={() => navigateAndClose('xclusive-tools')}
+                    className="w-full text-left flex items-center justify-between px-4 py-2.5 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-600 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-2 h-2 rounded-full bg-violet-500 shrink-0"></span>
+                      <span className="font-medium">Working Tools, Pictures & Gift Packages</span>
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full shrink-0">New</span>
+                  </button>
                   <button 
                     onClick={() => navigateAndClose('international-numbers')}
                     className="w-full text-left flex items-center justify-between px-4 py-2.5 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-600 cursor-pointer transition-colors"

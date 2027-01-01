@@ -42,7 +42,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </ScrollReveal>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
             
             {/* 1. Ready-Made Websites */}
             <ScrollReveal direction="up" delay={0}>
@@ -195,6 +195,71 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
                   </svg>
+                </div>
+              </div>
+            </ScrollReveal>
+
+            {/* 6. Working Tools */}
+            <ScrollReveal direction="up" delay={400}>
+              <div
+                onClick={() => onNavigate('xclusive-tools')}
+                className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-violet-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
+              >
+                <div>
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mb-4 sm:mb-5 group-hover:scale-110 group-hover:bg-violet-600 group-hover:text-white transition-all shadow-xs">
+                    <svg className="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v3m0 12v3m9-9h-3M6 12H3m15.364-6.364-2.121 2.121M7.757 16.243l-2.121 2.121m12.728 0-2.121-2.121M7.757 7.757 5.636 5.636" />
+                    </svg>
+                  </div>
+                  <span className="inline-flex items-center whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-violet-600 bg-violet-50 px-2 py-0.5 rounded-full mb-1.5 sm:mb-2">Available Now</span>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-violet-600 transition-colors">Working Tools</h3>
+                  <p className="text-slate-500 text-xs mt-1.5 leading-relaxed">Browse practical tools, tutorials and digital resources.</p>
+                </div>
+                <div className="pt-4 sm:pt-5 flex items-center text-xs font-semibold text-violet-600 group-hover:translate-x-1 transition-transform">
+                  <span className="whitespace-nowrap">Browse Tools</span>
+                  <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+                </div>
+              </div>
+            </ScrollReveal>
+
+            {/* 7. Working Pictures */}
+            <ScrollReveal direction="up" delay={480}>
+              <div
+                onClick={() => onNavigate('xclusive-tools')}
+                className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-fuchsia-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
+              >
+                <div>
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-fuchsia-50 text-fuchsia-600 flex items-center justify-center mb-4 sm:mb-5 group-hover:scale-110 group-hover:bg-fuchsia-600 group-hover:text-white transition-all shadow-xs">
+                    <svg className="w-6 h-6 sm:w-7 sm:h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 5a2 2 0 012-2h12a2 2 0 012 2v14H4V5zm4 4h.01M20 15l-5-5L5 20" />
+                    </svg>
+                  </div>
+                  <span className="inline-flex items-center whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-fuchsia-600 bg-fuchsia-50 px-2 py-0.5 rounded-full mb-1.5 sm:mb-2">Available Now</span>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-fuchsia-600 transition-colors">Working Pictures</h3>
+                  <p className="text-slate-500 text-xs mt-1.5 leading-relaxed">Explore picture collections and visual content packages.</p>
+                </div>
+                <div className="pt-4 sm:pt-5 flex items-center text-xs font-semibold text-fuchsia-600 group-hover:translate-x-1 transition-transform">
+                  <span className="whitespace-nowrap">Browse Pictures</span>
+                  <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
+                </div>
+              </div>
+            </ScrollReveal>
+
+            {/* 8. Gift Packages */}
+            <ScrollReveal direction="up" delay={560}>
+              <div
+                onClick={() => onNavigate('xclusive-gift-packages')}
+                className="h-full group relative bg-white p-4.5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-xl hover:border-amber-300 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col justify-between text-left"
+              >
+                <div>
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4 sm:mb-5 group-hover:scale-110 group-hover:bg-amber-500 group-hover:text-white transition-all shadow-xs text-2xl">🎁</div>
+                  <span className="inline-flex items-center whitespace-nowrap text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full mb-1.5 sm:mb-2">Available Now</span>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-amber-600 transition-colors">Gift Packages</h3>
+                  <p className="text-slate-500 text-xs mt-1.5 leading-relaxed">Browse available digital gift packages from our supplier.</p>
+                </div>
+                <div className="pt-4 sm:pt-5 flex items-center text-xs font-semibold text-amber-600 group-hover:translate-x-1 transition-transform">
+                  <span className="whitespace-nowrap">Browse Gift Packages</span>
+                  <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
                 </div>
               </div>
             </ScrollReveal>

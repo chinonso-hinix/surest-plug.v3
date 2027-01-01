@@ -643,14 +643,7 @@ export const InternationalNumbersPage: React.FC<InternationalNumbersPageProps> =
     );
     setUserOrders(myOrders);
 
-    // If there's an active waiting order, switch to active tab
-    const hasWaiting = myOrders.some(
-      o => o.status === 'processing' && !(o.customer_details as any)?.verification_code
-    );
-    if (hasWaiting && activeTab === 'buy') {
-      setActiveTab('active');
-    }
-  }, [currentUser, activeTab]);
+  }, [currentUser]);
 
   useEffect(() => {
     refreshOrders();

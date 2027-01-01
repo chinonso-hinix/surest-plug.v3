@@ -873,6 +873,46 @@ class Store {
     }
   }
 
+  /** Merge authenticated MySQL order history into the local cache. Server rows always win. */
+  public syncServerOrders(serverOrders: Order[]): void {
+    if (!Array.isArray(serverOrders)) return;
+    const normalized = serverOrders.map((order: any) => {
+      let details = order.customer_details;
+      if (typeof details === 'string') {
+        try { details = JSON.parse(details); } catch { details = {}; }
+      }
+      if (!details || typeof details !== 'object') details = {};
+      return {
+        ...order,
+        id: Number(order.id),
+        user_id: Number(order.user_id),
+        amount: Number(order.amount || 0),
+        customer_details: details
+      } as Order;
+    });
+    const serverReferences = new Set(normalized.map(order => String(order.order_reference || '')));
+    const serverIds = new Set(normalized.map(order => Number(order.id)));
+    const retainedLocal = this.orders.filter(order =>
+      !serverReferences.has(String(order.order_reference || '')) &&
+      !serverIds.has(Number(order.id))
+    );
+    this.orders = [...normalized, ...retainedLocal];
+    this.save();
+  }
+
+  /** Replace the cached deposit list with the authenticated MySQL response. */
+  public syncServerDeposits(serverDeposits: Deposit[]): void {
+    if (!Array.isArray(serverDeposits)) return;
+    this.deposits = serverDeposits.map((deposit) => ({
+      ...deposit,
+      id: Number(deposit.id),
+      user_id: Number(deposit.user_id),
+      amount: Number(deposit.amount),
+      reviewed_by: deposit.reviewed_by ? Number(deposit.reviewed_by) : undefined
+    }));
+    this.save();
+  }
+
   /**
    * Synchronize an already-approved MySQL deposit into the local cache.
    * The PHP/MySQL endpoint remains authoritative for the actual wallet credit.
@@ -3185,8 +3225,20 @@ class Store {
     const isUsaCountry = /usa|united states/.test(countryLabel);
     const isUsaWhatsApp = isUsaCountry && /whatsapp/.test(serviceLabel);
 
-    // Idempotency: if already cancelled/refunded, return early without repeating refund
+    // Idempotency: normalize the local order state even when a previous request
+    // already completed the supplier refund. Never leave a refunded order active.
     if (order.status === 'cancelled' || order.status === 'refunded' || details?.refunded === true) {
+      details.refunded = true;
+      details.status = 'cancelled';
+      details.normalized_status = 'cancelled';
+      details.provider_status = 'cancelled';
+      details.provider_cancelled = true;
+      details.cancellation_pending = false;
+      details.status_label = details.status_label || 'Cancelled (Refunded)';
+      order.status = 'cancelled';
+      order.customer_details = details;
+      this.orders[orderIndex] = order;
+      this.save();
       return { success: true, order };
     }
 
@@ -3208,8 +3260,20 @@ class Store {
       return { success: false, error: resData.error || 'Unable to cancel this number with provider.' };
     }
 
-    // Double check idempotency after await
+    // A parallel refresh may have completed the refund while the supplier
+    // request was in flight. Normalize local status instead of returning stale state.
     if ((order.status as string) === 'cancelled' || Boolean((details as any)?.refunded)) {
+      details.refunded = true;
+      details.status = 'cancelled';
+      details.normalized_status = 'cancelled';
+      details.provider_status = 'cancelled';
+      details.provider_cancelled = true;
+      details.cancellation_pending = false;
+      details.status_label = details.status_label || 'Cancelled (Refunded)';
+      order.status = 'cancelled';
+      order.customer_details = details;
+      this.orders[orderIndex] = order;
+      this.save();
       return { success: true, order };
     }
 
@@ -3254,6 +3318,11 @@ class Store {
 
     details.refunded = true;
     details.status = 'cancelled';
+    details.normalized_status = 'cancelled';
+    details.provider_status = 'cancelled';
+    details.provider_cancelled = true;
+    details.cancellation_pending = false;
+    details.cancelled_at = new Date().toISOString();
     details.status_label = 'Cancelled (Refunded)';
     details.last_sync = new Date().toISOString();
 

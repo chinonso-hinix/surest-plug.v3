@@ -80,6 +80,13 @@ const PLATFORMS: PlatformOption[] = [
   { id: 'all', label: 'All Services', icon: '🌐', keywords: [] }
 ];
 
+const formatSmmCategoryLabel = (category: string): string =>
+  category
+    .replace(/\bfollows[\s_-]*panel\b/gi, 'Surest Plug')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^\s*[-:|•]\s*|\s*[-:|•]\s*$/g, '')
+    .trim();
+
 export const BoostingPage: React.FC<BoostingPageProps> = ({
   currentUser,
   onSubmitSmmOrder,
@@ -160,6 +167,15 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
         String(s.service).includes(q)
       );
     }
+
+    // Show FollowSPanel services from the lowest customer-facing rate to the highest.
+    // Sorting happens after platform/category/search filters, so each category is
+    // ordered independently without changing provider IDs, rates, or order handling.
+    list = [...list].sort((a, b) => {
+      const priceA = calculateSellingPrice(parseFloat(a.rate) || 0);
+      const priceB = calculateSellingPrice(parseFloat(b.rate) || 0);
+      return priceA - priceB || Number(a.service) - Number(b.service);
+    });
 
     return list;
   }, [services, selectedPlatform, selectedCategory, searchFilter]);
@@ -417,7 +433,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 font-medium'
                     }`}
                   >
-                    {cat}
+                    {formatSmmCategoryLabel(cat)}
                   </button>
                 ))}
               </div>
@@ -466,7 +482,7 @@ export const BoostingPage: React.FC<BoostingPageProps> = ({
                                 #{service.service}
                               </span>
                               <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
-                                {service.category}
+                                {formatSmmCategoryLabel(service.category)}
                               </span>
                               {service.refill && (
                                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">

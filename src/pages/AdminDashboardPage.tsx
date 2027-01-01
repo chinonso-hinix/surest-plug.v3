@@ -30,12 +30,12 @@ import { AdminSidebar } from '../components/AdminSidebar';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 import { VoiceNotePlayer } from '../components/VoiceNotePlayer';
 import { FollowSPanelDashboard } from '../components/FollowSPanelDashboard';
-import { CartlogsDashboard } from '../components/CartlogsDashboard';
-import { InternationalNumbersDashboard } from '../components/InternationalNumbersDashboard';
+import { LogsPanelDashboard } from '../components/LogsPanelDashboard';
+import { XclusiveNumbersDashboard } from '../components/XclusiveNumbersDashboard';
 import { AdminResellerManagement } from '../components/AdminResellerManagement';
 import { store } from '../lib/store';
 import { useBodyScrollLock } from '../lib/scrollLock';
-import { isTodayInLagos, formatNaira } from '../lib/dateUtils';
+import { isTodayInLagos, formatNaira, formatLagosDateTime, formatLagosDate } from '../lib/dateUtils';
 
 interface AdminDashboardPageProps {
   currentUser: User;
@@ -56,8 +56,10 @@ interface AdminDashboardPageProps {
   onAdjustUserBalance: (userId: number, amount: number, type: 'credit' | 'debit', reason: string) => void;
   onApproveDeposit: (depositId: number) => void;
   onRejectDeposit: (depositId: number) => void;
+  onRefreshDeposits: () => void;
   onUpdateOrderStatus: (orderId: number, status: string) => void;
   onUpdateCustomOrderStatus: (requestId: number, status: string) => void;
+  onUpdateSupportTicketStatus: (ticketId: number, status: 'open' | 'in_progress' | 'answered' | 'closed') => void;
   onReplyTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
 }
@@ -81,8 +83,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   onAdjustUserBalance,
   onApproveDeposit,
   onRejectDeposit,
+  onRefreshDeposits,
   onUpdateOrderStatus,
   onUpdateCustomOrderStatus,
+  onUpdateSupportTicketStatus,
   onReplyTicket,
   onUpdateSettings
 }) => {
@@ -131,8 +135,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     'products': 'Products Catalog',
     'orders': 'Orders Management',
     'followspanel': 'FollowSPanel SMM',
-    'cartlogs': 'Cartlogs Logs',
-    'numbers': 'International Numbers',
+    'cartlogs': 'LogsPanel Dashboard',
+    'numbers': 'Xclusive Numbers Dashboard',
     'reseller': 'Reseller API & Margins',
     'deposits': 'Deposit Approvals',
     'custom-orders': 'Custom Web Requests',
@@ -516,6 +520,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
+  const sortedTransactions = React.useMemo(
+    () => [...transactions].sort((a, b) => {
+      const dateDiff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      return Number.isFinite(dateDiff) && dateDiff !== 0 ? dateDiff : Number(b.id) - Number(a.id);
+    }),
+    [transactions]
+  );
+
+  // Keep the Admin order queue newest-first even when an imported order has
+  // a missing or invalid timestamp; use the monotonically increasing order ID
+  // as a deterministic fallback without mutating the source array.
+  const sortedOrders = React.useMemo(
+    () => [...orders].sort((a, b) => {
+      const aTime = new Date(a.created_at || '').getTime();
+      const bTime = new Date(b.created_at || '').getTime();
+      const aValid = Number.isFinite(aTime);
+      const bValid = Number.isFinite(bTime);
+      if (aValid && bValid && aTime !== bTime) return bTime - aTime;
+      if (aValid !== bValid) return aValid ? -1 : 1;
+      return Number(b.id) - Number(a.id);
+    }),
+    [orders]
+  );
+
   // Metrics
   // Today's Total Sales: calculates all completed/paid sales made during CURRENT CALENDAR DAY in Africa/Lagos
   const isSaleTransaction = (t: Transaction) => {
@@ -862,7 +890,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     <div>
                       <span className="font-mono font-bold text-blue-400">{o.order_reference}</span>
                       <h4 className="font-bold text-white text-sm mt-0.5">{o.product_name}</h4>
-                      <p className="text-slate-400 text-[11px]">User ID: {o.user_id} • {new Date(o.created_at).toLocaleDateString()}</p>
+                      <p className="text-slate-400 text-[11px]">User ID: {o.user_id} • {formatLagosDate(o.created_at)}</p>
                     </div>
                     <div className="text-right">
                       <div className="font-black text-white text-base">₦{o.amount.toLocaleString()}</div>
@@ -1198,9 +1226,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {/* DEPOSIT APPROVALS TAB */}
         {activeTab === 'deposits' && (
           <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold text-white">Deposit Approvals</h1>
-              <p className="text-slate-400 text-sm">Review bank transfers and instantly credit user accounts</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-bold text-white">Deposit Approvals</h1>
+                <p className="text-slate-400 text-sm">Review bank transfers and instantly credit user accounts</p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshDeposits}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold rounded-xl"
+              >
+                Refresh Requests
+              </button>
             </div>
 
             <div className="bg-slate-900 rounded-3xl border border-slate-800 shadow-xl overflow-hidden">
@@ -1223,7 +1260,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           </div>
                           <div className="text-lg font-black text-white mt-1">₦{dep.amount.toLocaleString()}</div>
                           <p className="text-xs text-slate-400 mt-1">
-                            Customer: <span className="text-slate-200 font-medium">{dep.user_name || `User #${dep.user_id}`}</span> ({dep.user_email || `ID: ${dep.user_id}`}) • Method: <span className="text-slate-300 font-semibold">{dep.payment_method}</span> • Date: {new Date(dep.created_at).toLocaleString()}
+                            Customer: <span className="text-slate-200 font-medium">{dep.user_name || `User #${dep.user_id}`}</span> ({dep.user_email || `ID: ${dep.user_id}`}) • Method: <span className="text-slate-300 font-semibold">{dep.payment_method}</span> • Date: {formatLagosDateTime(dep.created_at)}
                           </p>
                           {proofUrl && (
                             <div className="mt-3 flex items-center gap-3">
@@ -1312,7 +1349,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 {orders.length === 0 ? (
                   <div className="p-12 text-center text-slate-400">No customer orders recorded yet.</div>
                 ) : (
-                  orders.map((o, oIdx) => {
+                  sortedOrders.map((o, oIdx) => {
                     const isSmm = o.category === 'boosting' || Boolean(o.customer_details?.smm_order_id);
                     const smmId = o.customer_details?.smm_order_id;
                     const providerCost = typeof o.customer_details?.provider_cost === 'number' ? o.customer_details.provider_cost : (isSmm ? o.amount * 0.7 : 0);
@@ -1338,7 +1375,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                           <h4 className="text-base font-bold text-white">{o.product_name}</h4>
                           
                           <p className="text-slate-400 text-xs">
-                            Customer: <span className="text-slate-200 font-medium">{o.user_name}</span> ({o.user_email || `User #${o.user_id}`}) • Date: {new Date(o.created_at).toLocaleString()}
+                            Customer: <span className="text-slate-200 font-medium">{o.user_name}</span> ({o.user_email || `User #${o.user_id}`}) • Date: {formatLagosDateTime(o.created_at)}
                           </p>
 
                           {isSmm && (
@@ -1386,16 +1423,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </button>
                           )}
 
-                          <select
-                            value={o.status}
-                            onChange={(e) => onUpdateOrderStatus(o.id, e.target.value)}
-                            className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-white rounded-xl text-xs focus:outline-none"
-                          >
-                            <option value="pending">Pending</option>
-                            <option value="processing">Processing</option>
-                            <option value="completed">Completed</option>
-                            <option value="cancelled">Cancelled</option>
-                          </select>
+                          <label className="flex items-center gap-2 text-slate-400">
+                            <span className="sr-only">Order status</span>
+                            <select
+                              value={o.status}
+                              onChange={(e) => onUpdateOrderStatus(o.id, e.target.value)}
+                              className="px-3 py-1.5 bg-slate-800 border border-slate-700 text-slate-100 rounded-xl text-xs font-semibold uppercase"
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="processing">Processing</option>
+                              <option value="completed">Completed</option>
+                              <option value="cancelled">Cancelled</option>
+                              <option value="refunded">Refunded</option>
+                            </select>
+                          </label>
                         </div>
                       </div>
                     );
@@ -1412,24 +1453,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             orders={orders}
             settings={settings}
             onUpdateSettings={onUpdateSettings}
-            onUpdateOrderStatus={onUpdateOrderStatus}
           />
         )}
 
         {/* CARTLOGS PROVIDER DASHBOARD TAB */}
         {activeTab === 'cartlogs' && (
-          <CartlogsDashboard
-            orders={orders}
-            onNavigate={onNavigate}
-          />
+          <LogsPanelDashboard orders={orders} />
         )}
 
         {/* INTERNATIONAL NUMBERS DASHBOARD TAB */}
         {activeTab === 'numbers' && (
-          <InternationalNumbersDashboard
-            orders={orders}
-            onNavigate={onNavigate}
-          />
+          <XclusiveNumbersDashboard orders={orders} />
         )}
 
         {/* RESELLER API MANAGEMENT TAB */}
@@ -1533,7 +1567,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             </span>
                             <span className="text-slate-400 text-xs flex items-center gap-1">
                               <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                              {new Date(req.created_at).toLocaleString()}
+                              {formatLagosDateTime(req.created_at)}
                             </span>
                           </div>
 
@@ -1738,7 +1772,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <>
                   {/* Mobile Cards for Transactions */}
                   <div className="block md:hidden divide-y divide-slate-800">
-                    {transactions.map((tx, txIdx) => (
+                    {sortedTransactions.map((tx, txIdx) => (
                       <div key={`admin-tx-mob-${tx.id}-${txIdx}`} className="p-4 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -1770,7 +1804,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </div>
 
                         <div className="text-[10px] text-slate-500 text-right">
-                          {new Date(tx.created_at).toLocaleString()}
+                          {formatLagosDateTime(tx.created_at)}
                         </div>
                       </div>
                     ))}
@@ -1791,7 +1825,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800">
-                        {transactions.map((tx, txIdx) => (
+                        {sortedTransactions.map((tx, txIdx) => (
                           <tr key={`admin-tx-${tx.id}-${txIdx}`} className="hover:bg-slate-850">
                             <td className="p-4 pl-6 font-mono font-bold text-blue-400 whitespace-nowrap">{tx.reference}</td>
                             <td className="p-4 whitespace-nowrap">
@@ -1812,7 +1846,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                 {tx.status || 'successful'}
                               </span>
                             </td>
-                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{new Date(tx.created_at).toLocaleString()}</td>
+                            <td className="p-4 pr-6 text-slate-400 whitespace-nowrap">{formatLagosDateTime(tx.created_at)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1856,7 +1890,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         <select
                           value={t.status}
                           onChange={(e) => {
-                            store.updateSupportTicketStatus(t.id, e.target.value as any);
+                            onUpdateSupportTicketStatus(t.id, e.target.value as 'open' | 'in_progress' | 'answered' | 'closed');
                           }}
                           className="px-2.5 py-1 bg-slate-800 border border-slate-700 text-white rounded-lg text-xs"
                         >
@@ -1869,7 +1903,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
                       <h4 className="text-base font-bold text-white">{t.subject}</h4>
                       <p className="text-xs text-slate-400">
-                        From User: <span className="text-slate-200 font-semibold">{t.user_name || `User #${t.user_id}`}</span> (ID: {t.user_id}) • Created: {new Date(t.created_at).toLocaleString()}
+                        From User: <span className="text-slate-200 font-semibold">{t.user_name || `User #${t.user_id}`}</span> (ID: {t.user_id}) • Created: {formatLagosDateTime(t.created_at)}
                       </p>
 
                       <div className="space-y-3 pt-2">
@@ -2025,7 +2059,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                             {upd.status}
                           </span>
                           <span className="text-xs text-slate-400 font-mono">
-                            {new Date(upd.created_at).toLocaleDateString()} {new Date(upd.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {formatLagosDate(upd.created_at)} {new Date(upd.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
 

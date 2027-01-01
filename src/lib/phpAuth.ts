@@ -68,6 +68,23 @@ export function getPHPCurrentUser() {
   });
 }
 
+export async function getPHPUsers(): Promise<{ success: boolean; users?: User[]; error?: string }> {
+  try {
+    const response = await fetch('/api/auth/users', {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success !== true || !Array.isArray(data.users)) {
+      return { success: false, error: data.error || 'Unable to load registered users.' };
+    }
+    return { success: true, users: data.users as User[] };
+  } catch {
+    return { success: false, error: 'Unable to connect while loading registered users.' };
+  }
+}
+
 export function logoutPHP() {
   return request('/api/auth/logout', {
     method: 'POST'

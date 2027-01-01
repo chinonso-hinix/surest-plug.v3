@@ -90,6 +90,27 @@ try {
         ], 201);
     }
 
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'users') {
+        $admin = getCurrentUser();
+        if (!$admin || ($admin['role'] ?? '') !== 'admin') {
+            jsonResponse(['success' => false, 'error' => 'Administrator access is required.'], 403);
+        }
+
+        $pdo = getDBConnection();
+        $stmt = $pdo->query(
+            "SELECT id, full_name, email, phone, profile_image, role, balance, account_status,
+                    referral_code, referral_unlocked, referred_by, referred_by_code,
+                    welcome_seen, admin_welcome_seen, created_at, updated_at
+             FROM users ORDER BY created_at DESC, id DESC"
+        );
+        $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        jsonResponse([
+            'success' => true,
+            'users' => array_map('publicUser', $users),
+            'total' => count($users)
+        ]);
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'me') {
         $user = getCurrentUser();
 

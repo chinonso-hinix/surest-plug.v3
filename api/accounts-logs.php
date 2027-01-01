@@ -99,15 +99,19 @@ function alSellingPrice(float $cost): float {
 function alCatalog(int $server, int $page = 1): array {
     $provider = alProvider($server);
     if (!$provider || $provider['key'] === '') return ['ok' => false, 'error' => 'This account server is not configured yet.'];
+
     $all = [];
-    $pages = $server === 1 ? 1 : 20;
-    for ($p=1; $p<=$pages; $p++) {
+    $maxPages = $server === 1 ? 1 : 20;
+    // Keep LogsPanel catalogue requests sequential: its API may reject or
+    // return incomplete data when several pages are requested simultaneously.
+    for ($p = 1; $p <= $maxPages; $p++) {
         $query = $server === 1 ? '/logs/categories?all=1' : '/logs/categories?per_page=100&page=' . $p;
         $response = alRequest($provider, $query);
         if (!$response['ok']) return ['ok' => false, 'error' => $response['error']];
         $data = alData($response['body']);
         $rows = alRows($data);
         foreach ($rows as $row) if (is_array($row)) $all[] = $row;
+
         $meta = is_array($data['meta'] ?? null) ? $data['meta'] : [];
         $pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : [];
         $last = (int)($data['last_page'] ?? $data['total_pages'] ?? $data['pages'] ?? $meta['last_page'] ?? $meta['total_pages'] ?? $pagination['last_page'] ?? $pagination['total_pages'] ?? 0);
@@ -226,7 +230,7 @@ try {
             }
             $pdo->prepare("UPDATE accounts_logs_orders SET status='failed',failure_reason=?,updated_at=NOW() WHERE id=?")->execute([substr((string)$providerResult['error'],0,2000),$ledgerId]);
             $refunded=lpRefundReservation($pdo,$ledgerId,(string)$providerResult['error']);
-            alJson(['success'=>false,'code'=>$refunded?'ORDER_FAILED_REFUNDED':'ORDER_FAILED_REFUND_PENDING','order_reference'=>$orderReference,'error'=>'The account order failed. '.($refunded?'Your wallet has been refunded.':'Your refund is being processed.'),'refunded'=>$refunded],$refunded?400:202);
+            alJson(['success'=>false,'code'=>$refunded?'ORDER_FAILED_REFUNDED':'ORDER_FAILED_REFUND_PENDING','order_reference'=>$orderReference,'error'=>'The account order failed. '.($refunded?'Your wallet has been refunded, Please contact support':'Your refund is being processed.'),'refunded'=>$refunded],$refunded?400:202);
         }
         $persisted=alOrderResponse($pdo,['id'=>$ledgerId,'product_id'=>$productId,'order_reference'=>$orderReference],$providerResult['body']);
         $orderStmt=$pdo->prepare('SELECT id,created_at FROM orders WHERE order_reference=? LIMIT 1');$orderStmt->execute([$orderReference]);$orderRow=$orderStmt->fetch(PDO::FETCH_ASSOC)?:[];

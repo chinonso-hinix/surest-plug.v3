@@ -252,7 +252,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               </span>
             </button>
 
-            {/* 6. Cartlogs Logs */}
+            {/* 6. LogsPanel Dashboard */}
             <button 
               onClick={() => handleItemClick('cartlogs')}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer text-left min-h-[44px] ${
@@ -269,7 +269,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               </span>
             </button>
 
-            {/* 7. International Numbers Provider */}
+            {/* 7. Xclusive Numbers Provider */}
             <button 
               onClick={() => handleItemClick('numbers')}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer text-left min-h-[44px] ${

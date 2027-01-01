@@ -5,10 +5,18 @@ on:
       - main
       - refactor/international-xclusive-accounts-suppliers
       - fix/international-number-server2-discovery
+      - fix/admin-support-transactions-number-cancel
+      - fix/manual-funding-admin-visibility
+      - fix/admin-order-management-newest-first
+      - fix/admin-persistence-order-authority
+      - fix/intl-expiry-buy-tab-lagos-admin-status
+      - feat/xclusive-gift-packages
+      - fix/xclusive-insufficient-supplier-balance-message
   pull_request:
     branches:
       - main
       - refactor/international-xclusive-accounts-suppliers
+      - feat/xclusive-tools-pictures
 
 jobs:
   frontend-build:

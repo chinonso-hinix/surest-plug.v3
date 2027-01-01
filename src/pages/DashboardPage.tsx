@@ -17,6 +17,30 @@ import { openPaystackPayment } from '../lib/paystack';
 import { useBodyScrollLock } from '../lib/scrollLock';
 import { ScrollReveal } from '../components/ScrollReveal';
 
+/**
+ * Estimate Paystack's Nigerian local transaction pass-through total.
+ * Fees are calculated on the gross amount itself; iterate in kobo to match
+ * Paystack's two-decimal fee rounding. Local pricing: 1.5%, plus ₦100
+ * for net deposits of ₦2,500 and above, capped at ₦2,000.
+ */
+const calculatePaystackCustomerTotal = (netAmountNaira: number): number => {
+  const netKobo = Math.round(netAmountNaira * 100);
+  if (!Number.isFinite(netKobo) || netKobo <= 0) return 0;
+
+  const flatFeeKobo = netKobo < 250000 ? 0 : 10000;
+  const applicableFeeOnNet = Math.round(netKobo * 0.015) + flatFeeKobo;
+  if (applicableFeeOnNet >= 200000) return (netKobo + 200000) / 100;
+
+  let grossKobo = netKobo;
+  for (let i = 0; i < 20; i += 1) {
+    const feeKobo = Math.min(200000, Math.round(grossKobo * 0.015) + flatFeeKobo);
+    const nextGrossKobo = netKobo + feeKobo;
+    if (nextGrossKobo === grossKobo) break;
+    grossKobo = nextGrossKobo;
+  }
+  return grossKobo / 100;
+};
+
 interface DashboardPageProps {
   currentUser: User;
   orders: Order[];
@@ -27,7 +51,7 @@ interface DashboardPageProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   onNavigate: (route: string) => void;
-  onSubmitDeposit: (amount: number, method: string, reference?: string, proof?: string) => void;
+  onSubmitDeposit: (amount: number, method: string, reference?: string, proof?: string) => Promise<string>;
   onCreateSupportTicket: (subject: string, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onReplySupportTicket: (ticketId: number, message: string, messageType?: 'text' | 'voice', audioData?: string, audioDuration?: number) => void;
   onUpdateProfile: (updates: Partial<User>) => void;
@@ -55,6 +79,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const currentSettings = store.getSettings();
   const [fundingTab, setFundingTab] = useState<'paystack' | 'bank'>('paystack');
   const [paystackAmount, setPaystackAmount] = useState<string>('5000');
+  const paystackNetAmount = Number(paystackAmount);
+  const paystackCustomerTotal = Number.isFinite(paystackNetAmount) && paystackNetAmount > 0
+    ? calculatePaystackCustomerTotal(paystackNetAmount)
+    : 0;
+  const paystackEstimatedFee = Math.max(0, paystackCustomerTotal - (Number.isFinite(paystackNetAmount) ? paystackNetAmount : 0));
   const [isPaystackProcessing, setIsPaystackProcessing] = useState(false);
   const [paystackStatusMessage, setPaystackStatusMessage] = useState<string>('');
   const [paystackSuccessNotice, setPaystackSuccessNotice] = useState<{ reference: string; amount: number; message: string } | null>(null);
@@ -191,7 +220,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setProofUploadError('');
   };
 
-  const handleDepositSubmit = (e: React.FormEvent) => {
+  const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setDepositErrorNotice(null);
     setDepositSuccessNotice(null);
@@ -211,24 +240,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setProofUploadError('Please upload a payment receipt image proof.');
       return;
     }
-    
-    onSubmitDeposit(amountNum, depositMethod, depositRef, depositProof);
-    
-    const submittedRef = depositRef || `SP-DEP-${Math.floor(100000 + Math.random() * 900000)}`;
-    setDepositSuccessNotice({
-      reference: submittedRef,
-      amount: amountNum
-    });
 
-    setDepositRef('');
-    setDepositProof('');
-    setProofFileName('');
-    setProofFileSize('');
-    
-    // Smoothly switch tab to transactions so the user immediately sees their ledger entry
-    setTimeout(() => {
-      onTabChange('transactions');
-    }, 1500);
+    try {
+      const submittedRef = await onSubmitDeposit(amountNum, depositMethod, depositRef, depositProof);
+      setDepositSuccessNotice({ reference: submittedRef, amount: amountNum });
+      setDepositRef('');
+      setDepositProof('');
+      setProofFileName('');
+      setProofFileSize('');
+      setTimeout(() => onTabChange('transactions'), 1500);
+    } catch (error: any) {
+      setDepositErrorNotice(error?.message || 'Funding request could not be submitted. Please try again.');
+    }
   };
 
   const handlePaystackPayment = async (e?: React.FormEvent) => {
@@ -252,6 +275,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
     await openPaystackPayment({
       amount: amountNum,
+      expectedPaymentAmount: calculatePaystackCustomerTotal(amountNum),
       email: currentUser.email,
       fullName: currentUser.full_name,
       userId: currentUser.id,
@@ -630,7 +654,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <ScrollReveal direction="up">
               <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs">
                 <h3 className="text-sm font-bold text-slate-900 mb-4">Quick Marketplace Actions</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   <button
                     id="quick-action-buy-number"
                     onClick={() => onNavigate('international-numbers')}
@@ -662,6 +686,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   >
                     <span className="text-xl">🚀</span>
                     <span>SMM Boosting</span>
+                  </button>
+                  <button
+                    id="quick-action-working-tools"
+                    onClick={() => onNavigate('xclusive-tools')}
+                    className="p-4 rounded-2xl bg-violet-50 hover:bg-violet-100 text-violet-700 font-semibold text-xs transition-colors flex flex-col items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-xl">🧰</span>
+                    <span>Working Tools</span>
+                  </button>
+                  <button
+                    id="quick-action-working-pictures"
+                    onClick={() => onNavigate('xclusive-pictures')}
+                    className="p-4 rounded-2xl bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-700 font-semibold text-xs transition-colors flex flex-col items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-xl">🖼️</span>
+                    <span>Working Pictures</span>
                   </button>
                 </div>
               </div>
@@ -870,7 +910,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="space-y-6 animate-tab-enter">
             <div>
               <h1 className="text-2xl font-bold text-slate-900">My Orders</h1>
-              <p className="text-slate-500 text-sm">All ready-made website downloads and boosting purchases</p>
+              <p className="text-slate-500 text-sm">Your digital purchases, downloads and service orders</p>
             </div>
 
             <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -1079,6 +1119,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 ₦{order.amount.toLocaleString()}
                               </div>
                             </div>
+
+                            {(order.category === 'xclusive_tool' || order.category === 'xclusive_picture') && order.status === 'completed' && (
+                              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                  <p className="text-sm font-bold text-emerald-900">Your purchase is ready</p>
+                                  <p className="text-xs text-emerald-800 mt-1">XclusivePlugs has confirmed delivery. You can download your files securely here.</p>
+                                </div>
+                                <a
+                                  href={`/api/xclusive-tools-order.php?action=download&order_reference=${encodeURIComponent(order.order_reference)}`}
+                                  className="inline-flex items-center justify-center px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shrink-0"
+                                >
+                                  Download Files
+                                </a>
+                              </div>
+                            )}
 
                             {order.customer_details && (
                               <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600 font-mono space-y-1.5 border border-slate-100">
@@ -1583,12 +1638,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                     <div className="flex items-center justify-between text-xs text-slate-500 mt-1.5">
                       <span>Minimum funding amount: ₦1,000</span>
-                      {parseFloat(paystackAmount) > 0 && (
+                      {paystackCustomerTotal > 0 && (
                         <span className="font-semibold text-blue-700">
-                          You will pay: ₦{parseFloat(paystackAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          Wallet credit: ₦{paystackNetAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                         </span>
                       )}
                     </div>
+                    {paystackCustomerTotal > 0 && (
+                      <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Wallet funding amount</span>
+                          <span className="font-semibold">₦{paystackNetAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Estimated Paystack fee</span>
+                          <span className="font-semibold">₦{paystackEstimatedFee.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-blue-100 pt-2 text-slate-900">
+                          <span className="font-bold">Estimated total to pay</span>
+                          <span className="font-extrabold text-blue-700">₦{paystackCustomerTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <p className="text-[10px] leading-relaxed text-slate-500">
+                          The fee is an estimate based on Paystack's local NGN pricing. Your wallet receives only the funding amount above.
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Verified Customer Summary */}
@@ -1632,7 +1706,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                         </svg>
                         <span>
-                          Pay ₦{parseFloat(paystackAmount || '0') > 0 ? parseFloat(paystackAmount).toLocaleString('en-US') : '0'} with Paystack
+                          Pay ₦{paystackCustomerTotal > 0 ? paystackCustomerTotal.toLocaleString('en-US', { minimumFractionDigits: 2 }) : '0'} with Paystack
                         </span>
                       </>
                     )}
