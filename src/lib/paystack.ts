@@ -110,7 +110,8 @@ async function createPaystackPopInstance(): Promise<any> {
 }
 
 export interface PaystackPaymentOptions {
-  amount: number; // in Naira
+  amount: number; // Wallet amount to credit, in Naira
+  expectedPaymentAmount?: number; // Gross amount expected after Paystack fee pass-through, in Naira
   email: string;
   fullName?: string;
   userId?: string | number;
@@ -133,6 +134,7 @@ export interface PaystackPaymentOptions {
 export async function openPaystackPayment(options: PaystackPaymentOptions): Promise<void> {
   const {
     amount,
+    expectedPaymentAmount,
     email,
     fullName,
     userId,
@@ -174,7 +176,11 @@ export async function openPaystackPayment(options: PaystackPaymentOptions): Prom
         amount,
         email: email.trim().toLowerCase(),
         name: fullName,
-        userId
+        userId,
+        metadata: {
+          wallet_amount: Number(amount.toFixed(2)),
+          expected_customer_payment: Number((expectedPaymentAmount || amount).toFixed(2))
+        }
       })
     });
 
@@ -228,6 +234,8 @@ export async function openPaystackPayment(options: PaystackPaymentOptions): Prom
           body: JSON.stringify({
             reference: verifiedRef,
             amount,
+            expectedAmount: expectedPaymentAmount || amount,
+            walletAmount: amount,
             userId,
             email: email.trim().toLowerCase()
           })
@@ -236,7 +244,7 @@ export async function openPaystackPayment(options: PaystackPaymentOptions): Prom
         const verifyData = await verifyResponse.json();
 
         if (verifyData.success && verifyData.verified) {
-          const finalAmount = verifyData.amount || amount;
+          const finalAmount = amount;
           onSuccess({
             reference: verifyData.reference || verifiedRef,
             amount: finalAmount,
