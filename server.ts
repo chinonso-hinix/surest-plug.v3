@@ -457,7 +457,7 @@ app.get('/api/admin/cartlogs/capabilities', async (req, res) => {
 // 1. Initialize Paystack Payment
 app.post('/api/paystack/initialize', async (req, res) => {
   try {
-    const { amount, email, userId, name } = req.body || {};
+    const { amount, email, userId, name, metadata } = req.body || {};
     const amountNum = Number(amount);
     if (!amount || isNaN(amountNum) || amountNum <= 0) {
       return res.status(400).json({
@@ -477,7 +477,8 @@ app.post('/api/paystack/initialize', async (req, res) => {
       amount: amountNum,
       email,
       userId,
-      name
+      name,
+      metadata: metadata && typeof metadata === 'object' ? metadata : {}
     });
     res.status(result.success ? 200 : 400).json(result);
   } catch (err: any) {
@@ -491,7 +492,7 @@ app.post('/api/paystack/initialize', async (req, res) => {
 // 2. Server-side Verify Paystack Payment
 app.post('/api/paystack/verify', async (req, res) => {
   try {
-    const { reference, amount, userId, email } = req.body || {};
+    const { reference, amount, expectedAmount, userId, email } = req.body || {};
     if (!reference) {
       return res.status(400).json({
         success: false,
@@ -501,7 +502,7 @@ app.post('/api/paystack/verify', async (req, res) => {
 
     const result = await verifyPaystackTransaction(
       reference,
-      amount ? Number(amount) : undefined,
+      expectedAmount ? Number(expectedAmount) : (amount ? Number(amount) : undefined),
       userId,
       email
     );

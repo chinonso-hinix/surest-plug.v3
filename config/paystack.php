@@ -229,22 +229,28 @@ function paystack_verify(
                         $paidNaira = round($paidKobo / 100, 2);
 
                         if ($expectedAmountInNaira !== null && $expectedAmountInNaira > 0) {
-                            $expectedInt = (int)round($expectedAmountInNaira);
-                            $paidInt = (int)round($paidNaira);
-                            if (abs($paidInt - $expectedInt) > 1) {
+                            $expectedKobo = (int)round((float)$expectedAmountInNaira * 100);
+                            if (abs($paidKobo - $expectedKobo) > 1) {
                                 return [
                                     'success' => false,
                                     'verified' => false,
-                                    'error' => "Paid amount (₦{$paidNaira}) did not match expected amount (₦{$expectedAmountInNaira})."
+                                    'error' => "Paid amount (₦{$paidNaira}) did not match expected amount (₦" . number_format((float)$expectedAmountInNaira, 2) . ")."
                                 ];
                             }
                         }
+
+                        // Paystack's verified transaction metadata records the wallet
+                        // amount separately from the gross amount paid by the customer.
+                        $walletAmount = isset($txData['metadata']['wallet_amount'])
+                            ? round((float)$txData['metadata']['wallet_amount'], 2)
+                            : ($expectedAmountInNaira !== null ? round((float)$expectedAmountInNaira, 2) : $paidNaira);
 
                         return [
                             'success' => true,
                             'verified' => true,
                             'reference' => $cleanRef,
-                            'amount' => $paidNaira,
+                            'amount' => $walletAmount,
+                            'paidAmount' => $paidNaira,
                             'amountInKobo' => $paidKobo,
                             'currency' => $txData['currency'] ?? 'NGN',
                             'paidAt' => $txData['paid_at'] ?? date('c'),

@@ -53,7 +53,8 @@ export interface PaystackVerifyResult {
   verified: boolean;
   alreadyProcessed?: boolean;
   reference?: string;
-  amount?: number; // In Naira
+  amount?: number; // Wallet amount credited, in Naira
+  paidAmount?: number; // Gross amount collected by Paystack
   amountInKobo?: number;
   currency?: string;
   paidAt?: string;
@@ -133,6 +134,8 @@ export async function initializePaystackTransaction(params: PaystackInitParams):
       purpose: 'wallet_funding',
       site: 'Surest Plug',
       reference,
+      wallet_amount: Number(amountInNaira.toFixed(2)),
+      expected_customer_payment: Number((metadata.expected_customer_payment || amountInNaira).toFixed(2)),
       custom_fields: [
         {
           display_name: 'Customer Name',
@@ -294,8 +297,11 @@ export async function verifyPaystackTransaction(
         // Verify amount in Kobo
         const paidKobo = Number(txData.amount);
         const paidNaira = paidKobo / 100;
+        const walletCreditAmount = Number(
+          txData.metadata?.wallet_amount ?? expectedAmountInNaira ?? paidNaira
+        );
 
-        if (paidNaira < 1000) {
+        if (walletCreditAmount < 1000) {
           return {
             success: false,
             verified: false,
@@ -325,7 +331,7 @@ export async function verifyPaystackTransaction(
         const verifiedUserId = userId || txData.metadata?.userId || txData.metadata?.user_id || 'unknown';
 
         // Atomically mark reference as processed
-        markReferenceAsProcessed(cleanRef, verifiedUserId, paidNaira, 'success');
+        markReferenceAsProcessed(cleanRef, verifiedUserId, walletCreditAmount, 'success');
         if (processedReferences.has(cleanRef)) {
           const entry = processedReferences.get(cleanRef);
           if (entry) entry.customerEmail = verifiedEmail;
@@ -336,7 +342,8 @@ export async function verifyPaystackTransaction(
           verified: true,
           alreadyProcessed: false,
           reference: cleanRef,
-          amount: paidNaira,
+          amount: walletCreditAmount,
+          paidAmount: paidNaira,
           amountInKobo: paidKobo,
           currency: txData.currency || 'NGN',
           paidAt: txData.paid_at || new Date().toISOString(),
