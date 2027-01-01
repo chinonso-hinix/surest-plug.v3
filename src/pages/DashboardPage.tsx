@@ -17,6 +17,30 @@ import { openPaystackPayment } from '../lib/paystack';
 import { useBodyScrollLock } from '../lib/scrollLock';
 import { ScrollReveal } from '../components/ScrollReveal';
 
+/**
+ * Estimate Paystack's Nigerian local transaction pass-through total.
+ * Fees are calculated on the gross amount itself; iterate in kobo to match
+ * Paystack's two-decimal fee rounding. Local pricing: 1.5%, plus ₦100
+ * for net deposits of ₦2,500 and above, capped at ₦2,000.
+ */
+const calculatePaystackCustomerTotal = (netAmountNaira: number): number => {
+  const netKobo = Math.round(netAmountNaira * 100);
+  if (!Number.isFinite(netKobo) || netKobo <= 0) return 0;
+
+  const flatFeeKobo = netKobo < 250000 ? 0 : 10000;
+  const applicableFeeOnNet = Math.round(netKobo * 0.015) + flatFeeKobo;
+  if (applicableFeeOnNet >= 200000) return (netKobo + 200000) / 100;
+
+  let grossKobo = netKobo;
+  for (let i = 0; i < 20; i += 1) {
+    const feeKobo = Math.min(200000, Math.round(grossKobo * 0.015) + flatFeeKobo);
+    const nextGrossKobo = netKobo + feeKobo;
+    if (nextGrossKobo === grossKobo) break;
+    grossKobo = nextGrossKobo;
+  }
+  return grossKobo / 100;
+};
+
 interface DashboardPageProps {
   currentUser: User;
   orders: Order[];
@@ -55,6 +79,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const currentSettings = store.getSettings();
   const [fundingTab, setFundingTab] = useState<'paystack' | 'bank'>('paystack');
   const [paystackAmount, setPaystackAmount] = useState<string>('5000');
+  const paystackNetAmount = Number(paystackAmount);
+  const paystackCustomerTotal = Number.isFinite(paystackNetAmount) && paystackNetAmount > 0
+    ? calculatePaystackCustomerTotal(paystackNetAmount)
+    : 0;
+  const paystackEstimatedFee = Math.max(0, paystackCustomerTotal - (Number.isFinite(paystackNetAmount) ? paystackNetAmount : 0));
   const [isPaystackProcessing, setIsPaystackProcessing] = useState(false);
   const [paystackStatusMessage, setPaystackStatusMessage] = useState<string>('');
   const [paystackSuccessNotice, setPaystackSuccessNotice] = useState<{ reference: string; amount: number; message: string } | null>(null);
@@ -246,6 +275,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
     await openPaystackPayment({
       amount: amountNum,
+      expectedPaymentAmount: calculatePaystackCustomerTotal(amountNum),
       email: currentUser.email,
       fullName: currentUser.full_name,
       userId: currentUser.id,
@@ -1608,12 +1638,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                     <div className="flex items-center justify-between text-xs text-slate-500 mt-1.5">
                       <span>Minimum funding amount: ₦1,000</span>
-                      {parseFloat(paystackAmount) > 0 && (
+                      {paystackCustomerTotal > 0 && (
                         <span className="font-semibold text-blue-700">
-                          You will pay: ₦{parseFloat(paystackAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          Wallet credit: ₦{paystackNetAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                         </span>
                       )}
                     </div>
+                    {paystackCustomerTotal > 0 && (
+                      <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Wallet funding amount</span>
+                          <span className="font-semibold">₦{paystackNetAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Estimated Paystack fee</span>
+                          <span className="font-semibold">₦{paystackEstimatedFee.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-blue-100 pt-2 text-slate-900">
+                          <span className="font-bold">Estimated total to pay</span>
+                          <span className="font-extrabold text-blue-700">₦{paystackCustomerTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                        <p className="text-[10px] leading-relaxed text-slate-500">
+                          The fee is an estimate based on Paystack's local NGN pricing. Your wallet receives only the funding amount above.
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Verified Customer Summary */}
@@ -1657,7 +1706,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                         </svg>
                         <span>
-                          Pay ₦{parseFloat(paystackAmount || '0') > 0 ? parseFloat(paystackAmount).toLocaleString('en-US') : '0'} with Paystack
+                          Pay ₦{paystackCustomerTotal > 0 ? paystackCustomerTotal.toLocaleString('en-US', { minimumFractionDigits: 2 }) : '0'} with Paystack
                         </span>
                       </>
                     )}
